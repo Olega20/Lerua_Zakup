@@ -481,7 +481,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
     child: Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.isCompletedRecord ? 'Редактирование заказ' : 'Заказ',
+          widget.isCompletedRecord ? 'Редактирование заказа' : 'Заказ',
         ),
         leading: IconButton(
           tooltip: 'Сохранить и выйти',
