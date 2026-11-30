@@ -22,7 +22,7 @@ class AppDatabase {
     final db = await _factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 8,
+        version: 9,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
@@ -125,6 +125,23 @@ class AppDatabase {
             }
             await db.insert('schema_migrations', {
               'version': 8,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
+          if (oldVersion < 9) {
+            for (final column in [
+              'warehouse_id INTEGER REFERENCES warehouses(id) ON DELETE SET NULL',
+              'warehouse_name_snapshot TEXT',
+              'storage_location_id INTEGER REFERENCES storage_locations(id) ON DELETE SET NULL',
+              'storage_location_name_snapshot TEXT',
+              'supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL',
+              'supplier_name_snapshot TEXT',
+            ]) {
+              await db.execute('ALTER TABLE business_operation_lines ADD COLUMN $column');
+            }
+            await db.execute('ALTER TABLE business_operations ADD COLUMN calendar_date TEXT');
+            await db.insert('schema_migrations', {
+              'version': 9,
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
           }
