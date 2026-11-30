@@ -1126,8 +1126,11 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
   void initState() {
     super.initState();
     relevanceStatus = widget.supplier['relevance_status'] as String;
-    phoneController = TextEditingController(text: widget.supplier['phone'] as String? ?? '');
-    preferredContactMethod = widget.supplier['preferred_contact_method'] as String? ?? 'share';
+    phoneController = TextEditingController(
+      text: widget.supplier['phone'] as String? ?? '',
+    );
+    preferredContactMethod =
+        widget.supplier['preferred_contact_method'] as String? ?? 'share';
     load();
   }
 
@@ -1141,8 +1144,11 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
         methods = m;
         details = d;
         if (d.isNotEmpty) {
-          phoneController.text = d.first['phone'] as String? ?? phoneController.text;
-          preferredContactMethod = d.first['preferred_contact_method'] as String? ?? preferredContactMethod;
+          phoneController.text =
+              d.first['phone'] as String? ?? phoneController.text;
+          preferredContactMethod =
+              d.first['preferred_contact_method'] as String? ??
+              preferredContactMethod;
         }
       });
     }
@@ -1166,24 +1172,43 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
             widget.supplier['name'] as String,
             style: Theme.of(c).textTheme.headlineSmall,
           ),
-          TextField(controller: phoneController, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Номер телефона')),
+          TextField(
+            controller: phoneController,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Номер телефона'),
+          ),
           DropdownButtonFormField<String>(
             initialValue: preferredContactMethod,
-            decoration: const InputDecoration(labelText: 'Предпочтительный способ связи'),
+            decoration: const InputDecoration(
+              labelText: 'Предпочтительный способ связи',
+            ),
             items: const [
               DropdownMenuItem(value: 'telegram', child: Text('Telegram')),
               DropdownMenuItem(value: 'sms', child: Text('SMS')),
-              DropdownMenuItem(value: 'share', child: Text('Системное меню «Поделиться»')),
+              DropdownMenuItem(
+                value: 'share',
+                child: Text('Системное меню «Поделиться»'),
+              ),
             ],
-            onChanged: (value) { if (value != null) setState(() => preferredContactMethod = value); },
+            onChanged: (value) {
+              if (value != null) setState(() => preferredContactMethod = value);
+            },
           ),
           const SizedBox(height: 8),
           FilledButton.icon(
             onPressed: () async {
-              await widget.repository.updateSupplierContact(supplierId: widget.supplier['id'] as int, phone: phoneController.text, method: preferredContactMethod);
-              if (mounted) ScaffoldMessenger.of(c).showSnackBar(const SnackBar(content: Text('Контактные данные сохранены')));
+              await widget.repository.updateSupplierContact(
+                supplierId: widget.supplier['id'] as int,
+                phone: phoneController.text,
+                method: preferredContactMethod,
+              );
+              if (mounted)
+                ScaffoldMessenger.of(c).showSnackBar(
+                  const SnackBar(content: Text('Контактные данные сохранены')),
+                );
             },
-            icon: const Icon(Icons.save), label: const Text('Сохранить контактные данные'),
+            icon: const Icon(Icons.save),
+            label: const Text('Сохранить контактные данные'),
           ),
           DropdownButtonFormField<String>(
             initialValue: relevanceStatus,
