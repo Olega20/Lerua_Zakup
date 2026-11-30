@@ -417,7 +417,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('Завершить закупку?'),
           content: const Text(
-            'После завершения закупка появится в списке сохранённых записей и будет доступна только для просмотра.',
+            'После завершения закупку появится в сохранённых записях и календаре. Позже её можно будет открыть и отредактировать.',
           ),
           actions: [
             TextButton(
