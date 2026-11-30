@@ -2,7 +2,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/app/app.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
+import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _EmptyCalendarRepository extends CalendarRepository {
+  _EmptyCalendarRepository() : super(database: AppDatabase());
+
+  @override
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async => [];
+}
 
 AppDatabase _testAppDatabase() => AppDatabase(
   databaseFactory: databaseFactoryFfi,
@@ -20,6 +28,8 @@ void main() {
       await tester.pumpWidget(
         LeruaZakupApp(
           appDatabase: _testAppDatabase(),
+        calendarRepository: _EmptyCalendarRepository(),
+          calendarRepository: _EmptyCalendarRepository(),
           appVersionOverride: '1.0.0+1',
           startApiTaskDispatcher: false,
         ),
