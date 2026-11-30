@@ -277,6 +277,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
   bool saving = false;
   bool leaving = false;
   bool allowPop = false;
+  bool listMode = true;
+  int index = 0;
 
   @override
   void initState() {
@@ -425,6 +427,25 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     super.dispose();
   }
 
+  Widget _quantityField(Map<String, Object?> line) {
+    final id = line['id'] as int;
+    return SizedBox(
+      width: 124,
+      child: TextField(
+        key: ValueKey('purchase-quantity-$id'),
+        controller: controllers[id],
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textAlign: TextAlign.end,
+        decoration: const InputDecoration(
+          labelText: 'Количество',
+          isDense: true,
+          border: OutlineInputBorder(),
+        ),
+        onChanged: (value) => quantityChanged(id, value),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: allowPop,
@@ -439,6 +460,15 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           onPressed: leaving ? null : leave,
           icon: const Icon(Icons.arrow_back),
         ),
+        actions: [
+          IconButton(
+            tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
+            onPressed: lines.isEmpty
+                ? null
+                : () => setState(() => listMode = !listMode),
+            icon: Icon(listMode ? Icons.view_agenda_outlined : Icons.list_alt),
+          ),
+        ],
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
@@ -453,41 +483,79 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                 Expanded(
                   child: lines.isEmpty
                       ? const Center(child: Text('В черновике нет товаров'))
-                      : ListView.separated(
+                      : listMode
+                      ? ListView.separated(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                           itemCount: lines.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final line = lines[index];
-                            final id = line['id'] as int;
+                          itemBuilder: (context, itemIndex) {
+                            final line = lines[itemIndex];
                             return ListTile(
-                              title: Text(
-                                line['product_name_snapshot'] as String,
-                              ),
-                              subtitle: Text(
-                                line['uom_name_snapshot'] as String,
-                              ),
-                              trailing: SizedBox(
-                                width: 112,
-                                child: TextField(
-                                  key: ValueKey('purchase-quantity-$id'),
-                                  controller: controllers[id],
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  textAlign: TextAlign.end,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Количество',
-                                    isDense: true,
-                                    border: OutlineInputBorder(),
-                                  ),
-                                  onChanged: (value) =>
-                                      quantityChanged(id, value),
-                                ),
-                              ),
+                              title: Text(line['product_name_snapshot'] as String),
+                              subtitle: Text(line['uom_name_snapshot'] as String),
+                              trailing: _quantityField(line),
+                              onTap: () => setState(() {
+                                index = itemIndex;
+                                listMode = false;
+                              }),
                             );
                           },
+                        )
+                      : Column(
+                          children: [
+                            Expanded(
+                              child: Center(
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${index + 1} из ${lines.length}',
+                                        style: Theme.of(context).textTheme.labelLarge,
+                                      ),
+                                      const SizedBox(height: 16),
+                                      Text(
+                                        lines[index]['product_name_snapshot'] as String,
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context).textTheme.headlineSmall,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(lines[index]['uom_name_snapshot'] as String),
+                                      const SizedBox(height: 24),
+                                      _quantityField(lines[index]),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: index == 0
+                                          ? null
+                                          : () => setState(() => index--),
+                                      child: const Text('Назад'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: FilledButton(
+                                      onPressed: index >= lines.length - 1
+                                          ? () => setState(() => listMode = true)
+                                          : () => setState(() => index++),
+                                      child: Text(
+                                        index >= lines.length - 1 ? 'К списку' : 'Далее',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                 ),
                 SafeArea(
@@ -509,7 +577,6 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             ),
     ),
   );
-}
 
 class PurchaseRecordDialog extends StatelessWidget {
   const PurchaseRecordDialog({
