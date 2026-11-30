@@ -141,7 +141,9 @@ class _BackupScreenState extends State<BackupScreen> {
         ListTile(
           leading: const Icon(Icons.folder_outlined),
           title: const Text('Папка приложения'),
-          subtitle: Text('Копии хранятся во внутреннем хранилище приложения. Всего: $count'),
+          subtitle: Text(
+            'Копии хранятся во внутреннем хранилище приложения. Всего: $count',
+          ),
         ),
         ListTile(
           leading: const Icon(Icons.history),
