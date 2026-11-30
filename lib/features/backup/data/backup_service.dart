@@ -28,7 +28,8 @@ class BackupService {
             description: 'Ошибка резервного копирования или экспорта данных.',
             component: component,
             errorCode: 'BACKUP_OPERATION_FAILED',
-            recommendedAction: 'Проверьте свободное место на устройстве и повторите операцию.',
+            recommendedAction:
+                'Проверьте свободное место на устройстве и повторите операцию.',
             technicalDetails: error.runtimeType.toString(),
           ),
         );
