@@ -45,7 +45,7 @@ class TransferRepository {
         where: "operation_type = 'transfer' AND business_status = 'draft'",
       );
       if (drafts.length >= 3) {
-        throw StateError('Можно иметь не более трёх черновиков закупки.');
+        throw StateError('Можно иметь не более трёх черновиков перемещения.');
       }
 
       final products = await txn.query(
@@ -99,7 +99,7 @@ class TransferRepository {
         limit: 1,
       );
       if (operations.isEmpty) {
-        throw StateError('Черновик закупки не найден или уже завершён.');
+        throw StateError('Черновик перемещения не найден или уже завершён.');
       }
       final changed = await txn.update(
         'business_operation_lines',
@@ -107,7 +107,7 @@ class TransferRepository {
         where: 'id = ? AND operation_id = ?',
         whereArgs: [lineId, operationId],
       );
-      if (changed != 1) throw StateError('Строка закупки не найдена.');
+      if (changed != 1) throw StateError('Строка перемещения не найдена.');
       await txn.update(
         'business_operations',
         {'updated_at': DateTime.now().millisecondsSinceEpoch},
@@ -129,7 +129,7 @@ class TransferRepository {
       whereArgs: [operationId],
     );
     if (changed != 1) {
-      throw StateError('Черновик закупки не найден или уже завершён.');
+      throw StateError('Черновик перемещения не найден или уже завершён.');
     }
   }
 
@@ -141,7 +141,7 @@ class TransferRepository {
       whereArgs: [operationId],
     );
     if (changed != 1) {
-      throw StateError('Перемещение не найдена или её нельзя удалить.');
+      throw StateError('Перемещение не найдено или его нельзя удалить.');
     }
   }
 }
