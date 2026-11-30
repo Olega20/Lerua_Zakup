@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/app/app.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
+import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
 import 'package:lerua_zakup/core/storage/preferences_store.dart';
 import 'package:lerua_zakup/core/storage/secure_token_store.dart';
 import 'package:lerua_zakup/features/settings/data/settings_repository.dart';
@@ -49,6 +50,13 @@ class _TestWarehouseLogStorage implements WarehouseLogStorage {
   Future<void> clear() async => entries.clear();
 }
 
+class _EmptyCalendarRepository extends CalendarRepository {
+  _EmptyCalendarRepository() : super(database: AppDatabase());
+
+  @override
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async => [];
+}
+
 AppDatabase _testAppDatabase() => AppDatabase(
   databaseFactory: databaseFactoryFfi,
   databasePath: inMemoryDatabasePath,
@@ -83,6 +91,7 @@ void main() {
     await tester.pumpWidget(
       LeruaZakupApp(
         appDatabase: _testAppDatabase(),
+        calendarRepository: _EmptyCalendarRepository(),
         settingsRepository: _testRepository(),
         warehouseLogRepository: WarehouseLogRepository(
           storage: _TestWarehouseLogStorage(),
