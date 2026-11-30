@@ -88,7 +88,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Удалить черновик заказы?'),
+        title: const Text('Удалить черновик заказа?'),
         content: const Text(
           'Все введённые в этом черновике количества будут удалены.',
         ),
@@ -201,7 +201,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
                     child: ListTile(
                       leading: const Icon(Icons.edit_note),
                       title: Text(
-                        'Черновик заказы ${_orderDate(draft['created_at'])}',
+                        'Черновик заказа ${_orderDate(draft['created_at'])}',
                       ),
                       subtitle: Text(
                         'Сохранён ${_orderDateTime(draft['updated_at'])}',
@@ -387,7 +387,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('Завершить заказ?'),
           content: const Text(
-            'После завершения заказ появится в списке сохранённых записей и будет доступна только для просмотра.',
+            'После завершения заказ появится в списке сохранённых записей и будет доступен только для просмотра.',
           ),
           actions: [
             TextButton(
