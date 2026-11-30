@@ -137,9 +137,13 @@ class AppDatabase {
               'supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL',
               'supplier_name_snapshot TEXT',
             ]) {
-              await db.execute('ALTER TABLE business_operation_lines ADD COLUMN $column');
+              await db.execute(
+                'ALTER TABLE business_operation_lines ADD COLUMN $column',
+              );
             }
-            await db.execute('ALTER TABLE business_operations ADD COLUMN calendar_date TEXT');
+            await db.execute(
+              'ALTER TABLE business_operations ADD COLUMN calendar_date TEXT',
+            );
             await db.insert('schema_migrations', {
               'version': 9,
               'applied_at': DateTime.now().millisecondsSinceEpoch,

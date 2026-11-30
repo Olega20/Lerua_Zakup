@@ -41,11 +41,7 @@ class PurchaseRepository {
   }) async {
     final db = await _db;
     final nowDate = DateTime.now();
-    final calendarDate = DateTime(
-      nowDate.year,
-      nowDate.month,
-      nowDate.day + 0,
-    );
+    final calendarDate = DateTime(nowDate.year, nowDate.month, nowDate.day + 0);
     final dateText =
         '${calendarDate.year.toString().padLeft(4, '0')}-${calendarDate.month.toString().padLeft(2, '0')}-${calendarDate.day.toString().padLeft(2, '0')}';
     final now = nowDate.millisecondsSinceEpoch;
@@ -67,9 +63,11 @@ class PurchaseRepository {
         throw StateError('Можно иметь не более трёх черновиков закупки.');
       }
 
-      final placeholders = List.filled(selectedLocationIds.length, '?').join(',');
-      final products = await txn.rawQuery(
-        '''
+      final placeholders = List.filled(
+        selectedLocationIds.length,
+        '?',
+      ).join(',');
+      final products = await txn.rawQuery('''
         SELECT p.id,p.moysklad_id,p.name,p.uom_name,
                psa.warehouse_id,w.name AS warehouse_name,
                psa.storage_location_id,sl.name AS storage_location_name,
@@ -87,9 +85,7 @@ class PurchaseRepository {
           AND sl.is_active=1
           AND psa.storage_location_id IN ($placeholders)
         ORDER BY s.name COLLATE NOCASE,w.name COLLATE NOCASE,p.name COLLATE NOCASE
-        ''',
-        selectedLocationIds,
-      );
+        ''', selectedLocationIds);
       if (products.isEmpty) {
         throw StateError(
           'В выбранных местах хранения нет актуальных товаров с маркером «Закупка».',

@@ -608,7 +608,11 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                       child: FilledButton.icon(
                         onPressed: saving || leaving ? null : complete,
                         icon: const Icon(Icons.check),
-                        label: Text(widget.isCompletedRecord ? 'Сохранить изменения' : 'Завершить заказ'),
+                        label: Text(
+                          widget.isCompletedRecord
+                              ? 'Сохранить изменения'
+                              : 'Завершить заказ',
+                        ),
                       ),
                     ),
                   ),

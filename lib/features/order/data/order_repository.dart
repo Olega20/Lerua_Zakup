@@ -41,11 +41,7 @@ class OrderRepository {
   }) async {
     final db = await _db;
     final nowDate = DateTime.now();
-    final calendarDate = DateTime(
-      nowDate.year,
-      nowDate.month,
-      nowDate.day + 1,
-    );
+    final calendarDate = DateTime(nowDate.year, nowDate.month, nowDate.day + 1);
     final dateText =
         '${calendarDate.year.toString().padLeft(4, '0')}-${calendarDate.month.toString().padLeft(2, '0')}-${calendarDate.day.toString().padLeft(2, '0')}';
     final now = nowDate.millisecondsSinceEpoch;
@@ -67,9 +63,11 @@ class OrderRepository {
         throw StateError('Можно иметь не более трёх черновиков заказа.');
       }
 
-      final placeholders = List.filled(selectedLocationIds.length, '?').join(',');
-      final products = await txn.rawQuery(
-        '''
+      final placeholders = List.filled(
+        selectedLocationIds.length,
+        '?',
+      ).join(',');
+      final products = await txn.rawQuery('''
         SELECT p.id,p.moysklad_id,p.name,p.uom_name,
                psa.warehouse_id,w.name AS warehouse_name,
                psa.storage_location_id,sl.name AS storage_location_name,
@@ -87,9 +85,7 @@ class OrderRepository {
           AND sl.is_active=1
           AND psa.storage_location_id IN ($placeholders)
         ORDER BY s.name COLLATE NOCASE,w.name COLLATE NOCASE,p.name COLLATE NOCASE
-        ''',
-        selectedLocationIds,
-      );
+        ''', selectedLocationIds);
       if (products.isEmpty) {
         throw StateError(
           'В выбранных местах хранения нет актуальных товаров с маркером «Заказ».',
@@ -141,8 +137,7 @@ class OrderRepository {
       final operations = await txn.query(
         'business_operations',
         columns: ['id'],
-        where:
-            "id = ? AND operation_type = 'order' AND business_status IN ('draft', 'completed')",
+        where: "id = ? AND operation_type = 'order' AND business_status IN ('draft', 'completed')",
         whereArgs: [operationId],
         limit: 1,
       );

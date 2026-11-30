@@ -612,7 +612,11 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                       child: FilledButton.icon(
                         onPressed: saving || leaving ? null : complete,
                         icon: const Icon(Icons.check),
-                        label: Text(widget.isCompletedRecord ? 'Сохранить изменения' : 'Завершить перемещение'),
+                        label: Text(
+                          widget.isCompletedRecord
+                              ? 'Сохранить изменения'
+                              : 'Завершить перемещение',
+                        ),
                       ),
                     ),
                   ),
