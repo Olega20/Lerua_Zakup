@@ -15,6 +15,7 @@ class HomeScreen extends StatefulWidget {
     this.connectivityStatuses,
     this.onOpenOtherActions,
     this.onOpenInventory,
+    this.onOpenPurchase,
   });
 
   final DateTime now;
@@ -25,6 +26,7 @@ class HomeScreen extends StatefulWidget {
   final Stream<ApiConnectionState>? connectivityStatuses;
   final VoidCallback? onOpenOtherActions;
   final VoidCallback? onOpenInventory;
+  final VoidCallback? onOpenPurchase;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -138,6 +140,9 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                             if (label == 'Прочие действия' &&
                                 widget.onOpenOtherActions != null) {
                               widget.onOpenOtherActions!.call();
+                            } else if (label == 'Закупка' &&
+                                widget.onOpenPurchase != null) {
+                              widget.onOpenPurchase!.call();
                             } else if (label == 'Инвентаризация' &&
                                 widget.onOpenInventory != null) {
                               widget.onOpenInventory!.call();
