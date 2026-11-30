@@ -754,15 +754,25 @@ class ProductSequenceScreen extends StatefulWidget {
 class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
   late int index = widget.index;
   bool saving = false;
+  bool purchaseMarked = false;
+  bool orderMarked = false;
+  bool transferMarked = false;
   List<Map<String, Object?>> assignments = [];
   List<Map<String, Object?>> warehouseOverview = [];
   Map<String, Object?>? supplier;
   String? detailsError;
   Map<String, Object?> get product => widget.items[index];
 
+  void syncOperationMarkersFromProduct() {
+    purchaseMarked = product['is_purchase'] == 1;
+    orderMarked = product['is_order'] == 1;
+    transferMarked = product['is_transfer'] == 1;
+  }
+
   @override
   void initState() {
     super.initState();
+    syncOperationMarkersFromProduct();
     loadProductDetails();
   }
 
@@ -793,7 +803,14 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
 
   Future<void> moveTo(int nextIndex) async {
     if (nextIndex < 0 || nextIndex >= widget.items.length) return;
-    setState(() => index = nextIndex);
+    setState(() {
+      index = nextIndex;
+      syncOperationMarkersFromProduct();
+      assignments = [];
+      warehouseOverview = [];
+      supplier = null;
+      detailsError = null;
+    });
     await loadProductDetails();
   }
 
@@ -813,6 +830,41 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Не удалось сохранить статус: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> updateOperationMarkers({
+    bool? purchase,
+    bool? order,
+    bool? transfer,
+  }) async {
+    if (saving) return;
+    final nextPurchase = purchase ?? purchaseMarked;
+    final nextOrder = order ?? orderMarked;
+    final nextTransfer = transfer ?? transferMarked;
+    setState(() => saving = true);
+    try {
+      await widget.repository.setProductOperationFlags(
+        product['id'] as int,
+        purchase: nextPurchase,
+        order: nextOrder,
+        transfer: nextTransfer,
+      );
+      if (mounted) {
+        setState(() {
+          purchaseMarked = nextPurchase;
+          orderMarked = nextOrder;
+          transferMarked = nextTransfer;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось сохранить маркеры: $error')),
         );
       }
     } finally {
@@ -931,6 +983,38 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
         Text(
           product['name'] as String,
           style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Маркеры операций',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        CheckboxListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: purchaseMarked,
+          title: const Text('Закупка'),
+          onChanged: saving
+              ? null
+              : (value) => updateOperationMarkers(purchase: value ?? false),
+        ),
+        CheckboxListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: orderMarked,
+          title: const Text('Заказ'),
+          onChanged: saving
+              ? null
+              : (value) => updateOperationMarkers(order: value ?? false),
+        ),
+        CheckboxListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: transferMarked,
+          title: const Text('Перемещение'),
+          onChanged: saving
+              ? null
+              : (value) => updateOperationMarkers(transfer: value ?? false),
         ),
         const SizedBox(height: 12),
         const Text(
