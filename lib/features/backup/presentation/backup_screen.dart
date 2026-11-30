@@ -16,6 +16,7 @@ class _BackupScreenState extends State<BackupScreen> {
   String? folder;
   DateTime? last;
   int count = 0;
+  List<Map<String, dynamic>> backups = [];
   int retentionDays = 30;
   bool busy = false;
   String table = 'products', format = 'json';
@@ -56,6 +57,7 @@ class _BackupScreenState extends State<BackupScreen> {
           folder = f;
           last = l;
           count = b.length;
+          backups = b;
           retentionDays = retention;
         });
       }
@@ -138,18 +140,8 @@ class _BackupScreenState extends State<BackupScreen> {
       children: [
         ListTile(
           leading: const Icon(Icons.folder_outlined),
-          title: Text(
-            folder == null
-                ? 'Папка не выбрана'
-                : 'Папка резервного копирования выбрана',
-          ),
-          subtitle: Text('Успешных копий: $count'),
-          trailing: TextButton(
-            onPressed: busy
-                ? null
-                : () => run(widget.service.chooseFolder, 'Папка сохранена'),
-            child: const Text('Выбрать'),
-          ),
+          title: const Text('Папка приложения'),
+          subtitle: Text('Копии хранятся во внутреннем хранилище приложения. Всего: $count'),
         ),
         ListTile(
           leading: const Icon(Icons.history),
@@ -171,6 +163,32 @@ class _BackupScreenState extends State<BackupScreen> {
           icon: const Icon(Icons.settings_backup_restore),
           label: const Text('Восстановить из файла'),
         ),
+        if (backups.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('Сохранённые копии', style: Theme.of(c).textTheme.titleLarge),
+          ...backups.map((backup) {
+            final name = backup['name'] as String;
+            final modified = DateTime.fromMillisecondsSinceEpoch(
+              backup['modified'] as int,
+            ).toLocal();
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.insert_drive_file_outlined),
+              title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(modified.toString()),
+              trailing: IconButton(
+                tooltip: 'Поделиться',
+                onPressed: busy
+                    ? null
+                    : () => run(
+                        () => widget.service.shareBackup(name),
+                        'Открыто меню отправки резервной копии',
+                      ),
+                icon: const Icon(Icons.share_outlined),
+              ),
+            );
+          }),
+        ],
         const Divider(height: 32),
         const Divider(height: 32),
         Text(
