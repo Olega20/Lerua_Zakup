@@ -54,7 +54,8 @@ class OperationScopePicker {
                       final warehouseId = warehouse['id'] as int;
                       final locations = locationsByWarehouse[warehouseId]!;
                       final chosen = selected[warehouseId] ?? <int>{};
-                      final allSelected = locations.isNotEmpty &&
+                      final allSelected =
+                          locations.isNotEmpty &&
                           chosen.length == locations.length;
                       return Card(
                         margin: const EdgeInsets.symmetric(vertical: 4),
@@ -67,8 +68,8 @@ class OperationScopePicker {
                                 chosen.isEmpty
                                     ? 'Склад не выбран'
                                     : allSelected
-                                        ? 'Все места хранения'
-                                        : '${chosen.length} из ${locations.length} мест хранения',
+                                    ? 'Все места хранения'
+                                    : '${chosen.length} из ${locations.length} мест хранения',
                               ),
                               onChanged: (value) {
                                 setDialogState(() {
@@ -129,11 +130,11 @@ class OperationScopePicker {
               onPressed: selected.isEmpty
                   ? null
                   : () => Navigator.pop(
-                        dialogContext,
-                        selected.map(
-                          (key, value) => MapEntry(key, Set<int>.from(value)),
-                        ),
+                      dialogContext,
+                      selected.map(
+                        (key, value) => MapEntry(key, Set<int>.from(value)),
                       ),
+                    ),
               child: const Text('Продолжить'),
             ),
           ],

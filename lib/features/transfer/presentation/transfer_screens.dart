@@ -484,7 +484,11 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     },
     child: Scaffold(
       appBar: AppBar(
-        title: Text(widget.isCompletedRecord ? 'Редактирование перемещение' : 'Перемещение'),
+        title: Text(
+          widget.isCompletedRecord
+              ? 'Редактирование перемещение'
+              : 'Перемещение',
+        ),
         leading: IconButton(
           tooltip: 'Сохранить и выйти',
           onPressed: leaving ? null : leave,

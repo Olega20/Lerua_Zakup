@@ -7,59 +7,55 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
 
-  test(
-    'calendar returns completed operation lines grouped by supplier and warehouse snapshots',
-    () async {
-      final database = AppDatabase(
-        databaseFactory: databaseFactoryFfi,
-        databasePath: inMemoryDatabasePath,
+  test('calendar returns completed operation lines grouped by supplier and warehouse snapshots', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'supplier-1',
+        'name': 'Поставщик 1',
+      });
+      final warehouseId = await db.insert('warehouses', {
+        'moysklad_id': 'warehouse-1',
+        'name': 'Склад 1',
+      });
+      final operationId = await db.insert('business_operations', {
+        'operation_uid': 'purchase-calendar-test',
+        'operation_type': 'purchase',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'calendar_date': '2026-11-30',
+        'created_at': 1,
+        'updated_at': 2,
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': operationId,
+        'product_moysklad_id_snapshot': 'product-1',
+        'product_name_snapshot': 'Шуруп',
+        'quantity': 6,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик 1',
+        'warehouse_id': warehouseId,
+        'warehouse_name_snapshot': 'Склад 1',
+      });
+
+      final repository = CalendarRepository(database: database);
+      final rows = await repository.operationsForDate(DateTime(2026, 11, 30));
+
+      expect(rows, hasLength(1));
+      expect(rows.single['supplier_name_snapshot'], 'Поставщик 1');
+      expect(rows.single['warehouse_name_snapshot'], 'Склад 1');
+      expect(rows.single['product_name_snapshot'], 'Шуруп');
+      expect(
+        await repository.operationsForDate(DateTime(2026, 12, 1)),
+        isEmpty,
       );
-      try {
-        final db = await database.database;
-        final supplierId = await db.insert('suppliers', {
-          'moysklad_id': 'supplier-1',
-          'name': 'Поставщик 1',
-        });
-        final warehouseId = await db.insert('warehouses', {
-          'moysklad_id': 'warehouse-1',
-          'name': 'Склад 1',
-        });
-        final operationId = await db.insert('business_operations', {
-          'operation_uid': 'purchase-calendar-test',
-          'operation_type': 'purchase',
-          'business_status': 'completed',
-          'payload_json': '{}',
-          'calendar_date': '2026-11-30',
-          'created_at': 1,
-          'updated_at': 2,
-        });
-        await db.insert('business_operation_lines', {
-          'operation_id': operationId,
-          'product_moysklad_id_snapshot': 'product-1',
-          'product_name_snapshot': 'Шуруп',
-          'quantity': 6,
-          'uom_name_snapshot': 'шт',
-          'supplier_id': supplierId,
-          'supplier_name_snapshot': 'Поставщик 1',
-          'warehouse_id': warehouseId,
-          'warehouse_name_snapshot': 'Склад 1',
-        });
-
-        final repository = CalendarRepository(database: database);
-        final rows = await repository.operationsForDate(DateTime(2026, 11, 30));
-
-        expect(rows, hasLength(1));
-        expect(rows.single['supplier_name_snapshot'], 'Поставщик 1');
-        expect(rows.single['warehouse_name_snapshot'], 'Склад 1');
-        expect(rows.single['product_name_snapshot'], 'Шуруп');
-        expect(
-          await repository.operationsForDate(DateTime(2026, 12, 1)),
-          isEmpty,
-        );
-      } finally {
-        await database.close();
-      }
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }

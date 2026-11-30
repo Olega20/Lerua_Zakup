@@ -174,7 +174,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                   }
                   if (snapshot.hasError) {
                     return Center(
-                      child: Text('Не удалось загрузить календарь: ${snapshot.error}'),
+                      child: Text(
+                        'Не удалось загрузить календарь: ${snapshot.error}',
+                      ),
                     );
                   }
                   final groups = <String, List<Map<String, Object?>>>{};
@@ -207,8 +209,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           builder: (context) {
                             final supplierLines = entry.value;
                             final productsCount = supplierLines
-                                .map((line) =>
-                                    line['product_moysklad_id_snapshot'])
+                                .map(
+                                  (line) =>
+                                      line['product_moysklad_id_snapshot'],
+                                )
                                 .toSet()
                                 .length;
                             final warehouses =
@@ -216,7 +220,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                             for (final line in supplierLines) {
                               final warehouseKey =
                                   '${line['warehouse_id'] ?? 'none'}:${line['warehouse_name_snapshot'] ?? 'Без склада'}';
-                              warehouses.putIfAbsent(warehouseKey, () => []).add(line);
+                              warehouses
+                                  .putIfAbsent(warehouseKey, () => [])
+                                  .add(line);
                             }
                             return Card(
                               child: ExpansionTile(
@@ -228,18 +234,26 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 children: [
                                   for (final warehouse in warehouses.entries)
                                     ExpansionTile(
-                                      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                                      tilePadding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                      ),
                                       title: Text(
-                                        warehouse.value.first['warehouse_name_snapshot'] as String? ??
+                                        warehouse
+                                                    .value
+                                                    .first['warehouse_name_snapshot']
+                                                as String? ??
                                             'Без склада',
                                       ),
-                                      subtitle: Text('${warehouse.value.length} позиций'),
+                                      subtitle: Text(
+                                        '${warehouse.value.length} позиций',
+                                      ),
                                       children: [
                                         for (final line in warehouse.value)
                                           ListTile(
                                             dense: true,
                                             title: Text(
-                                              line['product_name_snapshot'] as String,
+                                              line['product_name_snapshot']
+                                                  as String,
                                             ),
                                             subtitle: Text(
                                               '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['quantity'], line['uom_name_snapshot'])}',
@@ -327,8 +341,10 @@ String _dateLabel(DateTime date) =>
 
 String _warehouseWord(int count) {
   if (count % 10 == 1 && count % 100 != 11) return 'склад';
-  if (count % 10 >= 2 && count % 10 <= 4 &&
-      (count % 100 < 12 || count % 100 > 14)) return 'склада';
+  if (count % 10 >= 2 &&
+      count % 10 <= 4 &&
+      (count % 100 < 12 || count % 100 > 14))
+    return 'склада';
   return 'складов';
 }
 

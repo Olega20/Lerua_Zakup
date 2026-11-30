@@ -8,14 +8,22 @@ class _EmptyCalendarRepository extends CalendarRepository {
   _EmptyCalendarRepository() : super(database: AppDatabase());
 
   @override
-  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async => [];
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async =>
+      [];
 }
 
 void main() {
   final now = DateTime(2026, 11, 19);
 
   Future<void> pumpCalendar(WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(home: FullCalendarScreen(now: now, repository: _EmptyCalendarRepository())));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullCalendarScreen(
+          now: now,
+          repository: _EmptyCalendarRepository(),
+        ),
+      ),
+    );
   }
 
   testWidgets('opens on the current month and selects today', (tester) async {
