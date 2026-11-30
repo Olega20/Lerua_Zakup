@@ -121,6 +121,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pumpWidget(
       LeruaZakupApp(
+        appDatabase: _testAppDatabase(),
         startApiTaskDispatcher: false,
         settingsRepository: repository,
         appVersionOverride: '1.0.0+1',
