@@ -143,6 +143,12 @@ class CalendarRepository {
       whereArgs: [line['operation_id'], supplierId],
       limit: 1,
     );
+    final oldCard = await db.query(
+      'business_operation_supplier_cards',
+      where: 'operation_id=? AND supplier_id=?',
+      whereArgs: [line['operation_id'], line['supplier_id']],
+      limit: 1,
+    );
     final matchingSupplierCards = oldCard.isEmpty
         ? <Map<String, Object?>>[]
         : await db.query(
@@ -151,12 +157,6 @@ class CalendarRepository {
             whereArgs: [supplierId, oldCard.first['calendar_date']],
             limit: 1,
           );
-    final oldCard = await db.query(
-      'business_operation_supplier_cards',
-      where: 'operation_id=? AND supplier_id=?',
-      whereArgs: [line['operation_id'], line['supplier_id']],
-      limit: 1,
-    );
     await db.transaction((txn) async {
       await txn.update(
         'business_operation_lines',
