@@ -129,21 +129,31 @@ class AppDatabase {
             });
           }
           if (oldVersion < 9) {
-            for (final column in [
-              'warehouse_id INTEGER REFERENCES warehouses(id) ON DELETE SET NULL',
-              'warehouse_name_snapshot TEXT',
-              'storage_location_id INTEGER REFERENCES storage_locations(id) ON DELETE SET NULL',
-              'storage_location_name_snapshot TEXT',
-              'supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL',
-              'supplier_name_snapshot TEXT',
-            ]) {
+            final operationTables = await db.rawQuery(
+              "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('business_operations','business_operation_lines')",
+            );
+            final tableNames = operationTables
+                .map((row) => row['name'] as String)
+                .toSet();
+            if (tableNames.contains('business_operation_lines')) {
+              for (final column in [
+                'warehouse_id INTEGER REFERENCES warehouses(id) ON DELETE SET NULL',
+                'warehouse_name_snapshot TEXT',
+                'storage_location_id INTEGER REFERENCES storage_locations(id) ON DELETE SET NULL',
+                'storage_location_name_snapshot TEXT',
+                'supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL',
+                'supplier_name_snapshot TEXT',
+              ]) {
+                await db.execute(
+                  'ALTER TABLE business_operation_lines ADD COLUMN $column',
+                );
+              }
+            }
+            if (tableNames.contains('business_operations')) {
               await db.execute(
-                'ALTER TABLE business_operation_lines ADD COLUMN $column',
+                'ALTER TABLE business_operations ADD COLUMN calendar_date TEXT',
               );
             }
-            await db.execute(
-              'ALTER TABLE business_operations ADD COLUMN calendar_date TEXT',
-            );
             await db.insert('schema_migrations', {
               'version': 9,
               'applied_at': DateTime.now().millisecondsSinceEpoch,
