@@ -5,6 +5,7 @@ import 'package:lerua_zakup/core/storage/preferences_store.dart';
 import 'package:lerua_zakup/core/storage/secure_token_store.dart';
 import 'package:lerua_zakup/features/settings/data/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _SmokePreferencesStore implements PreferencesStore {
   ThemeMode? theme;
@@ -44,6 +45,8 @@ class _SmokeSecureTokenStore implements SecureTokenStore {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
 
   testWidgets('offline app smoke flow and theme persistence', (tester) async {
     SharedPreferences.setMockInitialValues({
@@ -83,6 +86,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Настройки'));
     await tester.tap(find.text('Настройки'));
     await tester.pumpAndSettle();
     expect(find.text('Тема оформления'), findsOneWidget);
