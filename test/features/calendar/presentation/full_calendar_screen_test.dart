@@ -1,12 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lerua_zakup/core/storage/app_database.dart';
+import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
 import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.dart';
+
+class _EmptyCalendarRepository extends CalendarRepository {
+  _EmptyCalendarRepository() : super(database: AppDatabase());
+
+  @override
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async => [];
+}
 
 void main() {
   final now = DateTime(2026, 11, 19);
 
   Future<void> pumpCalendar(WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(home: FullCalendarScreen(now: now)));
+    await tester.pumpWidget(MaterialApp(home: FullCalendarScreen(now: now, repository: _EmptyCalendarRepository())));
   }
 
   testWidgets('opens on the current month and selects today', (tester) async {
