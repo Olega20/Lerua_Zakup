@@ -71,7 +71,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.text('Закупка'));
+    await tester.tap(find.text('Заказ'));
     await tester.pump();
     expect(find.text('Функция находится в разработке'), findsOneWidget);
 
