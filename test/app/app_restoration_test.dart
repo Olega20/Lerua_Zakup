@@ -29,7 +29,8 @@ void main() {
       expect(app.restorationScopeId, 'lerua_zakup_app');
 
       await tester.tap(find.byKey(const ValueKey('expand-calendar')));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('Нет операций за этот день'), findsOneWidget);
     },
