@@ -9,6 +9,7 @@ import '../core/storage/preferences_store.dart';
 import '../core/storage/app_database.dart';
 import '../core/storage/secure_token_store.dart';
 import '../features/calendar/presentation/full_calendar_screen.dart';
+import '../features/calendar/data/calendar_repository.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/settings/data/settings_repository.dart';
 import '../features/settings/presentation/settings_screen.dart';
@@ -105,6 +106,9 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     warehouseLog: _warehouseLogRepository,
   );
   late final AppDatabase _appDatabase = AppDatabase();
+  late final CalendarRepository _calendarRepository = CalendarRepository(
+    database: _appDatabase,
+  );
   late final PurchaseRepository _purchaseRepository = PurchaseRepository(
     database: _appDatabase,
   );
@@ -333,10 +337,15 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     Navigator.restorablePush<void>(context, _settingsRoute);
   }
 
-  static Route<void> _calendarRoute(BuildContext context, Object? arguments) =>
-      MaterialPageRoute<void>(
-        builder: (_) => FullCalendarScreen(now: DateTime.now()),
-      );
+  static Route<void> _calendarRoute(BuildContext context, Object? arguments) {
+    final dependencies = _AppDependencies.of(context);
+    return MaterialPageRoute<void>(
+      builder: (_) => FullCalendarScreen(
+        now: DateTime.now(),
+        repository: dependencies.calendarRepository,
+      ),
+    );
+  }
 
   static Route<void> _settingsRoute(BuildContext context, Object? arguments) {
     final dependencies = _AppDependencies.of(context);
@@ -439,6 +448,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       referenceDataRepository: _referenceDataRepository,
       warehouseJournalRepository: _warehouseJournalRepository,
       backupService: _backupService,
+      calendarRepository: _calendarRepository,
       purchaseRepository: _purchaseRepository,
       orderRepository: _orderRepository,
       transferRepository: _transferRepository,
@@ -471,6 +481,7 @@ class _AppDependencies extends InheritedWidget {
     required this.referenceDataRepository,
     required this.warehouseJournalRepository,
     required this.backupService,
+    required this.calendarRepository,
     required this.purchaseRepository,
     required this.orderRepository,
     required this.transferRepository,
@@ -488,6 +499,7 @@ class _AppDependencies extends InheritedWidget {
   final ReferenceDataRepository referenceDataRepository;
   final WarehouseJournalRepository warehouseJournalRepository;
   final BackupService backupService;
+  final CalendarRepository calendarRepository;
   final PurchaseRepository purchaseRepository;
   final OrderRepository orderRepository;
   final TransferRepository transferRepository;
