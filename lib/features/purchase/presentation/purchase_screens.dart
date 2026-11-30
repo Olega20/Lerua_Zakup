@@ -1,0 +1,535 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../data/purchase_repository.dart';
+
+class PurchaseHomeScreen extends StatefulWidget {
+  const PurchaseHomeScreen({super.key, required this.repository});
+
+  final PurchaseRepository repository;
+
+  @override
+  State<PurchaseHomeScreen> createState() => _PurchaseHomeScreenState();
+}
+
+class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
+  List<Map<String, Object?>> drafts = [];
+  List<Map<String, Object?>> completed = [];
+  bool loading = true;
+  bool creating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final values = await Future.wait([
+        widget.repository.drafts(),
+        widget.repository.completedPurchases(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        drafts = values[0];
+        completed = values[1];
+        loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось загрузить закупки: $error')),
+      );
+    }
+  }
+
+  Future<void> createDraft() async {
+    if (creating || drafts.length >= 3) return;
+    setState(() => creating = true);
+    try {
+      final id = await widget.repository.createDraft();
+      if (!mounted) return;
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PurchaseDraftScreen(
+            repository: widget.repository,
+            operationId: id,
+          ),
+        ),
+      );
+      await load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось создать закупку: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => creating = false);
+    }
+  }
+
+  Future<void> openDraft(int id) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PurchaseDraftScreen(
+          repository: widget.repository,
+          operationId: id,
+        ),
+      ),
+    );
+    await load();
+  }
+
+  Future<void> deleteDraft(int id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Удалить черновик закупки?'),
+        content: const Text('Все введённые в этом черновике количества будут удалены.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.repository.deletePurchase(id);
+      await load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось удалить черновик: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> openCompleted(Map<String, Object?> operation) async {
+    final id = operation['id'] as int;
+    final deleteRequested = await showDialog<bool>(
+      context: context,
+      builder: (_) => PurchaseRecordDialog(
+        repository: widget.repository,
+        operation: operation,
+      ),
+    );
+    if (deleteRequested != true || !mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Удалить закупку?'),
+        content: const Text('Запись и все сохранённые в ней позиции будут удалены без возможности восстановления.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.repository.deletePurchase(id);
+      await load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось удалить закупку: $error')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Закупка'),
+      actions: [
+        IconButton(
+          tooltip: 'Обновить список',
+          onPressed: loading ? null : load,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: creating || drafts.length >= 3 ? null : createDraft,
+      icon: creating
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.add),
+      label: const Text('Новая закупка'),
+    ),
+    body: loading
+        ? const Center(child: CircularProgressIndicator())
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+            children: [
+              if (drafts.isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(4, 8, 4, 8),
+                  child: Text(
+                    'Черновики',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                ...drafts.map((draft) {
+                  final id = draft['id'] as int;
+                  return Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.edit_note),
+                      title: Text('Черновик закупки ${_purchaseDate(draft['created_at'])}'),
+                      subtitle: Text('Сохранён ${_purchaseDateTime(draft['updated_at'])}'),
+                      trailing: IconButton(
+                        tooltip: 'Удалить черновик',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => deleteDraft(id),
+                      ),
+                      onTap: () => openDraft(id),
+                    ),
+                  );
+                }),
+              ],
+              if (drafts.length >= 3)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text('Достигнут лимит: одновременно можно хранить не более трёх черновиков.'),
+                ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
+                child: Text(
+                  'Завершённые закупки',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              if (completed.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('Завершённых закупок пока нет'),
+                ),
+              ...completed.map((operation) => Card(
+                child: ListTile(
+                  leading: const Icon(Icons.shopping_cart_outlined),
+                  title: Text('Закупка ${_purchaseDate(operation['updated_at'])}'),
+                  subtitle: Text('Завершена ${_purchaseDateTime(operation['updated_at'])}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openCompleted(operation),
+                ),
+              )),
+            ],
+          ),
+  );
+}
+
+class PurchaseDraftScreen extends StatefulWidget {
+  const PurchaseDraftScreen({
+    super.key,
+    required this.repository,
+    required this.operationId,
+  });
+
+  final PurchaseRepository repository;
+  final int operationId;
+
+  @override
+  State<PurchaseDraftScreen> createState() => _PurchaseDraftScreenState();
+}
+
+class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
+  List<Map<String, Object?>> lines = [];
+  final Map<int, TextEditingController> controllers = {};
+  Future<void> saveQueue = Future<void>.value();
+  bool loading = true;
+  bool saving = false;
+  bool leaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final rows = await widget.repository.lines(widget.operationId);
+      if (!mounted) return;
+      for (final controller in controllers.values) {
+        controller.dispose();
+      }
+      controllers.clear();
+      for (final line in rows) {
+        final id = line['id'] as int;
+        final quantity = (line['quantity'] as num).toString();
+        controllers[id] = TextEditingController(text: quantity == '0.0' ? '0' : quantity);
+      }
+      setState(() {
+        lines = rows;
+        loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось открыть черновик: $error')),
+      );
+    }
+  }
+
+  void quantityChanged(int lineId, String value) {
+    final quantity = double.tryParse(value.trim().replaceAll(',', '.'));
+    if (quantity == null || !quantity.isFinite || quantity < 0) return;
+    saveQueue = saveQueue.then((_) async {
+      await widget.repository.updateQuantity(
+        operationId: widget.operationId,
+        lineId: lineId,
+        quantity: quantity,
+      );
+    }).catchError((Object error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось сохранить количество: $error')),
+        );
+      }
+    });
+  }
+
+  Future<void> persistAll() async {
+    await saveQueue;
+    for (final line in lines) {
+      final id = line['id'] as int;
+      final raw = controllers[id]?.text.trim().replaceAll(',', '.') ?? '';
+      if (raw.isEmpty) continue;
+      final quantity = double.tryParse(raw);
+      if (quantity == null || !quantity.isFinite || quantity < 0) {
+        throw StateError('Проверьте количество товара «${line['product_name_snapshot']}».');
+      }
+      await widget.repository.updateQuantity(
+        operationId: widget.operationId,
+        lineId: id,
+        quantity: quantity,
+      );
+    }
+  }
+
+  Future<void> leave() async {
+    if (leaving) return;
+    leaving = true;
+    try {
+      await persistAll();
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      leaving = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Черновик не удалось сохранить: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> complete() async {
+    if (saving || leaving) return;
+    setState(() => saving = true);
+    try {
+      await persistAll();
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Завершить закупку?'),
+          content: const Text('После завершения закупка появится в списке сохранённых записей и будет доступна только для просмотра.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Продолжить позже'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Завершить'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await widget.repository.completeDraft(widget.operationId);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось завершить закупку: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop) unawaited(leave());
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        title: const Text('Закупка'),
+        leading: IconButton(
+          tooltip: 'Сохранить и выйти',
+          onPressed: leaving ? null : leave,
+          icon: const Icon(Icons.arrow_back),
+        ),
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: Text('Актуальные товары с маркером «Закупка». Введённые количества сохраняются автоматически.'),
+                ),
+                Expanded(
+                  child: lines.isEmpty
+                      ? const Center(child: Text('В черновике нет товаров'))
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                          itemCount: lines.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final line = lines[index];
+                            final id = line['id'] as int;
+                            return ListTile(
+                              title: Text(line['product_name_snapshot'] as String),
+                              subtitle: Text(line['uom_name_snapshot'] as String),
+                              trailing: SizedBox(
+                                width: 112,
+                                child: TextField(
+                                  key: ValueKey('purchase-quantity-$id'),
+                                  controller: controllers[id],
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  textAlign: TextAlign.end,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Количество',
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  onChanged: (value) => quantityChanged(id, value),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: saving || leaving ? null : complete,
+                        icon: const Icon(Icons.check),
+                        label: const Text('Завершить закупку'),
+                      ),
+                    ),
+                  ),
+                ),
+                if (saving) const LinearProgressIndicator(),
+              ],
+            ),
+    ),
+  );
+}
+
+class PurchaseRecordDialog extends StatelessWidget {
+  const PurchaseRecordDialog({
+    super.key,
+    required this.repository,
+    required this.operation,
+  });
+
+  final PurchaseRepository repository;
+  final Map<String, Object?> operation;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Закупка ${_purchaseDate(operation['updated_at'])}'),
+    content: SizedBox(
+      width: 480,
+      height: 420,
+      child: FutureBuilder<List<Map<String, Object?>>>(
+        future: repository.lines(operation['id'] as int),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Text('Не удалось открыть запись: ${snapshot.error}');
+          }
+          final rows = snapshot.data ?? const <Map<String, Object?>>[];
+          if (rows.isEmpty) return const Center(child: Text('В записи нет товаров'));
+          return ListView.separated(
+            itemCount: rows.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final line = rows[index];
+              final quantity = (line['quantity'] as num).toString();
+              return ListTile(
+                title: Text(line['product_name_snapshot'] as String),
+                subtitle: Text('Количество: ${quantity.endsWith('.0') ? quantity.substring(0, quantity.length - 2) : quantity} ${line['uom_name_snapshot']}'),
+              );
+            },
+          );
+        },
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context, false),
+        child: const Text('Закрыть'),
+      ),
+      TextButton.icon(
+        onPressed: () => Navigator.pop(context, true),
+        icon: const Icon(Icons.delete_outline),
+        label: const Text('Удалить'),
+      ),
+    ],
+  );
+}
+
+String _purchaseDate(Object? timestamp) {
+  final date = DateTime.fromMillisecondsSinceEpoch((timestamp as num?)?.toInt() ?? 0);
+  return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+}
+
+String _purchaseDateTime(Object? timestamp) {
+  final date = DateTime.fromMillisecondsSinceEpoch((timestamp as num?)?.toInt() ?? 0);
+  return '${_purchaseDate(timestamp)} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+}
