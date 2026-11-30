@@ -577,6 +577,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             ),
     ),
   );
+}
 
 class PurchaseRecordDialog extends StatelessWidget {
   const PurchaseRecordDialog({
