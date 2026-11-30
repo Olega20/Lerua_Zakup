@@ -7,7 +7,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
 
-
   test('receiving marks only selected purchase/order lines and preserves unreceived lines', () async {
     final database = AppDatabase(
       databaseFactory: databaseFactoryFfi,
@@ -47,17 +46,31 @@ void main() {
         'supplier_name_snapshot': 'Поставщик',
       });
       final repository = CalendarRepository(database: database);
-      final card = (await repository.operationsForDate(DateTime(2026, 12, 1))).first;
-      final changed = await repository.receiveLines([first], receivedAt: DateTime(2026, 12, 1, 10));
+      final card = (await repository.operationsForDate(DateTime(2026, 12, 1)))
+          .first;
+      final changed = await repository.receiveLines([
+        first,
+      ], receivedAt: DateTime(2026, 12, 1, 10));
       expect(changed, 1);
       expect(await repository.receiveLines([first]), 0);
       final rows = await repository.operationsForDate(DateTime(2026, 12, 1));
       expect(rows, hasLength(2));
-      expect(rows.singleWhere((row) => row['line_id'] == first)['received_at'], isNotNull);
-      expect(rows.singleWhere((row) => row['line_id'] == second)['received_at'], isNull);
-      expect(await repository.linesForSupplierCard(card['supplier_card_id'] as int), hasLength(2));
+      expect(
+        rows.singleWhere((row) => row['line_id'] == first)['received_at'],
+        isNotNull,
+      );
+      expect(
+        rows.singleWhere((row) => row['line_id'] == second)['received_at'],
+        isNull,
+      );
+      expect(
+        await repository.linesForSupplierCard(card['supplier_card_id'] as int),
+        hasLength(2),
+      );
       expect(await repository.receiveLines([second]), 1);
-      final allReceived = await repository.operationsForDate(DateTime(2026, 12, 1));
+      final allReceived = await repository.operationsForDate(
+        DateTime(2026, 12, 1),
+      );
       expect(allReceived.every((row) => row['received_at'] != null), isTrue);
     } finally {
       await database.close();

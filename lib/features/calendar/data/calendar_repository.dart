@@ -187,7 +187,6 @@ class CalendarRepository {
     });
   }
 
-
   Future<int> receiveLines(List<int> lineIds, {DateTime? receivedAt}) async {
     if (lineIds.isEmpty) return 0;
     final db = await database.database;

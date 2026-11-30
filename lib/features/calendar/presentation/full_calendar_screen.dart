@@ -151,14 +151,17 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     );
   }
 
-
   Future<void> _openReceivingScreen(Map<String, Object?> card) async {
     final cardId = card['supplier_card_id'] as int;
     final lines = await widget.repository.linesForSupplierCard(cardId);
-    final receivable = lines.where((line) =>
-      (line['operation_type'] == 'purchase' || line['operation_type'] == 'order') &&
-      line['received_at'] == null
-    ).toList();
+    final receivable = lines
+        .where(
+          (line) =>
+              (line['operation_type'] == 'purchase' ||
+                  line['operation_type'] == 'order') &&
+              line['received_at'] == null,
+        )
+        .toList();
     if (!mounted || receivable.isEmpty) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -401,9 +404,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                       ),
                     );
                   }
-                  final allLines = snapshot.data ?? const <Map<String, Object?>>[];
-                  final pendingLines = allLines.where((line) => line['received_at'] == null).toList();
-                  final receivedLines = allLines.where((line) => line['received_at'] != null).toList();
+                  final allLines =
+                      snapshot.data ?? const <Map<String, Object?>>[];
+                  final pendingLines = allLines
+                      .where((line) => line['received_at'] == null)
+                      .toList();
+                  final receivedLines = allLines
+                      .where((line) => line['received_at'] != null)
+                      .toList();
                   final groups = <String, List<Map<String, Object?>>>{};
                   for (final line in pendingLines) {
                     final cardKey =
@@ -452,9 +460,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   .putIfAbsent(warehouseKey, () => [])
                                   .add(line);
                             }
-                            final canReceive = supplierLines.any((line) =>
-                              (line['operation_type'] == 'purchase' || line['operation_type'] == 'order') &&
-                              line['received_at'] == null
+                            final canReceive = supplierLines.any(
+                              (line) =>
+                                  (line['operation_type'] == 'purchase' ||
+                                      line['operation_type'] == 'order') &&
+                                  line['received_at'] == null,
                             );
                             return Card(
                               child: ExpansionTile(
@@ -466,7 +476,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       PopupMenuButton<String>(
                                         tooltip: 'Действия с контрагентом',
                                         onSelected: (value) {
-                                          if (value == 'receive') _openReceivingScreen(card);
+                                          if (value == 'receive')
+                                            _openReceivingScreen(card);
                                         },
                                         itemBuilder: (context) => const [
                                           PopupMenuItem(
@@ -621,23 +632,54 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                       if (receivedLines.isNotEmpty) ...[
                         const Padding(
                           padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
-                          child: Text('Принято', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                          child: Text(
+                            'Принято',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
-                        for (final receivedGroup in _groupReceivedLines(receivedLines).entries)
+                        for (final receivedGroup in _groupReceivedLines(
+                          receivedLines,
+                        ).entries)
                           Card(
                             child: ExpansionTile(
-                              key: PageStorageKey('received-${receivedGroup.key}'),
+                              key: PageStorageKey(
+                                'received-${receivedGroup.key}',
+                              ),
                               initiallyExpanded: false,
-                              leading: const Icon(Icons.check_circle, color: Colors.green),
-                              title: Text(receivedGroup.value.first['supplier_name_snapshot'] as String? ?? 'Без контрагента'),
-                              subtitle: Text('${receivedGroup.value.length} принятых товаров'),
+                              leading: const Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
+                              ),
+                              title: Text(
+                                receivedGroup
+                                            .value
+                                            .first['supplier_name_snapshot']
+                                        as String? ??
+                                    'Без контрагента',
+                              ),
+                              subtitle: Text(
+                                '${receivedGroup.value.length} принятых товаров',
+                              ),
                               children: [
                                 for (final line in receivedGroup.value)
                                   ListTile(
                                     dense: true,
-                                    leading: const Icon(Icons.check, color: Colors.green, size: 18),
-                                    title: Text(line['product_name_snapshot'] as String? ?? ''),
-                                    subtitle: Text('${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['quantity'], line['uom_name_snapshot'])}'),
+                                    leading: const Icon(
+                                      Icons.check,
+                                      color: Colors.green,
+                                      size: 18,
+                                    ),
+                                    title: Text(
+                                      line['product_name_snapshot']
+                                              as String? ??
+                                          '',
+                                    ),
+                                    subtitle: Text(
+                                      '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['quantity'], line['uom_name_snapshot'])}',
+                                    ),
                                   ),
                               ],
                             ),
@@ -654,7 +696,6 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     );
   }
 }
-
 
 class ReceiveGoodsScreen extends StatefulWidget {
   const ReceiveGoodsScreen({
@@ -691,9 +732,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       _remaining.removeWhere((line) => ids.contains(line['id']));
       _selected.removeAll(ids);
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Принято товаров: $count')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Принято товаров: $count')));
   }
 
   @override
@@ -701,8 +741,10 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     final first = widget.lines.first;
     final date = DateTime.tryParse(first['calendar_date'] as String? ?? '');
     final dateText = date == null ? '—' : _dateLabel(date);
-    final supplier = first['supplier_name'] as String? ??
-        first['supplier_name_snapshot'] as String? ?? '—';
+    final supplier =
+        first['supplier_name'] as String? ??
+        first['supplier_name_snapshot'] as String? ??
+        '—';
     final organization = first['organization_name'] as String? ?? '—';
     return Scaffold(
       appBar: AppBar(title: const Text('Приёмка товаров')),
@@ -739,8 +781,15 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                               _selected.remove(id);
                             }
                           }),
-                          title: Text(line['product_name_snapshot'] as String? ?? ''),
-                          subtitle: Text(_quantityLabel(line['quantity'], line['uom_name_snapshot'])),
+                          title: Text(
+                            line['product_name_snapshot'] as String? ?? '',
+                          ),
+                          subtitle: Text(
+                            _quantityLabel(
+                              line['quantity'],
+                              line['uom_name_snapshot'],
+                            ),
+                          ),
                           controlAffinity: ListTileControlAffinity.leading,
                         );
                       },
@@ -752,12 +801,16 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   FilledButton(
-                    onPressed: _selected.isEmpty ? null : () => _receiveSelected(),
+                    onPressed: _selected.isEmpty
+                        ? null
+                        : () => _receiveSelected(),
                     child: Text('Принять выбранное (${_selected.length})'),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(
-                    onPressed: _remaining.isEmpty ? null : () => _receiveSelected(all: true),
+                    onPressed: _remaining.isEmpty
+                        ? null
+                        : () => _receiveSelected(all: true),
                     child: const Text('Принять все'),
                   ),
                 ],
@@ -781,7 +834,13 @@ class _ReceivingInfoRow extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 112, child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
+        SizedBox(
+          width: 112,
+          child: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
         Expanded(child: Text(value)),
       ],
     ),
@@ -793,7 +852,8 @@ Map<String, List<Map<String, Object?>>> _groupReceivedLines(
 ) {
   final groups = <String, List<Map<String, Object?>>>{};
   for (final line in lines) {
-    final key = '${line['supplier_id'] ?? 'none'}:${line['supplier_name_snapshot'] ?? 'Без контрагента'}';
+    final key =
+        '${line['supplier_id'] ?? 'none'}:${line['supplier_name_snapshot'] ?? 'Без контрагента'}';
     groups.putIfAbsent(key, () => []).add(line);
   }
   return groups;

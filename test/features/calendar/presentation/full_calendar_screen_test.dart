@@ -26,37 +26,39 @@ void main() {
     );
   }
 
-
-  testWidgets('receiving screen shows operation details and selection actions', (tester) async {
-    final repository = _EmptyCalendarRepository();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ReceiveGoodsScreen(
-          repository: repository,
-          lines: [
-            {
-              'id': 42,
-              'calendar_date': '2026-11-19',
-              'organization_name': 'ООО Организация',
-              'supplier_name': 'Поставщик',
-              'product_name_snapshot': 'Крепёж',
-              'quantity': 5,
-              'uom_name_snapshot': 'шт',
-              'operation_type': 'purchase',
-              'received_at': null,
-            },
-          ],
+  testWidgets(
+    'receiving screen shows operation details and selection actions',
+    (tester) async {
+      final repository = _EmptyCalendarRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReceiveGoodsScreen(
+            repository: repository,
+            lines: [
+              {
+                'id': 42,
+                'calendar_date': '2026-11-19',
+                'organization_name': 'ООО Организация',
+                'supplier_name': 'Поставщик',
+                'product_name_snapshot': 'Крепёж',
+                'quantity': 5,
+                'uom_name_snapshot': 'шт',
+                'operation_type': 'purchase',
+                'received_at': null,
+              },
+            ],
+          ),
         ),
-      ),
-    );
-    expect(find.text('Приёмка товаров'), findsOneWidget);
-    expect(find.text('19.11.2026'), findsOneWidget);
-    expect(find.text('ООО Организация'), findsOneWidget);
-    expect(find.text('Поставщик'), findsOneWidget);
-    expect(find.text('Крепёж'), findsOneWidget);
-    expect(find.text('Принять выбранное (0)'), findsOneWidget);
-    expect(find.text('Принять все'), findsOneWidget);
-  });
+      );
+      expect(find.text('Приёмка товаров'), findsOneWidget);
+      expect(find.text('19.11.2026'), findsOneWidget);
+      expect(find.text('ООО Организация'), findsOneWidget);
+      expect(find.text('Поставщик'), findsOneWidget);
+      expect(find.text('Крепёж'), findsOneWidget);
+      expect(find.text('Принять выбранное (0)'), findsOneWidget);
+      expect(find.text('Принять все'), findsOneWidget);
+    },
+  );
 
   testWidgets('opens on the current month and selects today', (tester) async {
     await pumpCalendar(tester);
