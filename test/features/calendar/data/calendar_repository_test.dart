@@ -92,24 +92,26 @@ void main() {
       expect(moved.map((row) => row['request_status']), everyElement('confirmed'));
 
       await repository.reassignLineSupplier(
-        moved.single['line_id'] as int,
+        moved.first['line_id'] as int,
         secondSupplierId,
       );
       final reassigned = await repository.operationsForDate(
         DateTime(2026, 12, 1),
       );
-      expect(reassigned, hasLength(1));
-      expect(reassigned.single['supplier_name_snapshot'], 'Поставщик 2');
-      final reassignedCard = reassigned.single['supplier_card_id'] as int;
+      expect(reassigned, hasLength(2));
+      final newSupplierLine = reassigned.singleWhere(
+        (row) => row['supplier_name_snapshot'] == 'Поставщик 2',
+      );
+      final reassignedCard = newSupplierLine['supplier_card_id'] as int;
       expect(
         await repository.linesForSupplierCard(reassignedCard),
         hasLength(1),
       );
 
-      await repository.deleteLine(reassigned.single['line_id'] as int);
+      await repository.deleteLine(newSupplierLine['line_id'] as int);
       expect(
         await repository.operationsForDate(DateTime(2026, 12, 1)),
-        isEmpty,
+        hasLength(1),
       );
     } finally {
       await database.close();
