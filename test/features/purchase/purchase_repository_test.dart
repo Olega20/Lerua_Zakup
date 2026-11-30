@@ -13,6 +13,20 @@ void main() {
       databasePath: inMemoryDatabasePath,
     );
     final db = await database.database;
+    final warehouseId = await db.insert('warehouses', {
+      'moysklad_id': 'warehouse-1',
+      'name': 'Склад 1',
+    });
+    final locationId = await db.insert('storage_locations', {
+      'warehouse_id': warehouseId,
+      'name': 'Место 1',
+      'created_at': DateTime.now().millisecondsSinceEpoch,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    final supplierId = await db.insert('suppliers', {
+      'moysklad_id': 'supplier-1',
+      'name': 'Поставщик 1',
+    });
     Future<void> addProduct({
       required String id,
       required String name,
@@ -44,6 +58,19 @@ void main() {
     );
     await addProduct(id: 'archived', name: 'Архивный', archived: 1);
     await addProduct(id: 'missing', name: 'Удалён из каталога', present: 0);
+    for (final product in await db.query('products')) {
+      await db.insert('product_storage_assignments', {
+        'product_id': product['id'],
+        'warehouse_id': warehouseId,
+        'storage_location_id': locationId,
+        'assigned_at': DateTime.now().millisecondsSinceEpoch,
+      });
+      await db.insert('product_supplier_assignments', {
+        'product_id': product['id'],
+        'supplier_id': supplierId,
+        'assigned_at': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
     return (database, PurchaseRepository(database: database));
   }
 
@@ -52,7 +79,7 @@ void main() {
     () async {
       final (database, repository) = await createRepository();
       try {
-        final id = await repository.createDraft();
+        final id = await repository.createDraft(selectedLocationsByWarehouse: {warehouseId: {locationId}});
         final rows = await repository.lines(id);
         expect(rows, hasLength(4));
         expect(rows.map((row) => row['product_name_snapshot']).toSet(), {
@@ -68,7 +95,7 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
-  test('draft quantity is persisted and completed purchase becomes read-only history', () async {
+  test('draft quantity is persisted and completed purchase remains editable in history', () async {
     final (database, repository) = await createRepository();
     try {
       final id = await repository.createDraft();
@@ -84,14 +111,12 @@ void main() {
       expect(completed, hasLength(1));
       final savedLines = await repository.lines(id);
       expect(savedLines.first['quantity'], 12.5);
-      await expectLater(
-        repository.updateQuantity(
-          operationId: id,
-          lineId: row['id'] as int,
-          quantity: 20,
-        ),
-        throwsA(isA<StateError>()),
+      await repository.updateQuantity(
+        operationId: id,
+        lineId: row['id'] as int,
+        quantity: 20,
       );
+      expect((await repository.lines(id)).first['quantity'], 20);
     } finally {
       await database.close();
     }
