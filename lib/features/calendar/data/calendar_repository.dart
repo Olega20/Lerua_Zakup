@@ -31,7 +31,7 @@ class CalendarRepository {
     final dateKey = _dateKey(date);
     return db.rawQuery(
       '''
-      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,
+      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
              l.id AS line_id,l.product_id,l.product_moysklad_id_snapshot,
@@ -48,7 +48,7 @@ class CalendarRepository {
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
       WHERE o.business_status='completed' AND c.calendar_date=?
-      ORDER BY COALESCE(l.supplier_name_snapshot,'Без поставщика') COLLATE NOCASE,
+      ORDER BY (l.received_at IS NOT NULL),COALESCE(l.supplier_name_snapshot,'Без поставщика') COLLATE NOCASE,
                COALESCE(l.warehouse_name_snapshot,'Без склада') COLLATE NOCASE,
                l.product_name_snapshot COLLATE NOCASE
     ''',
@@ -60,7 +60,7 @@ class CalendarRepository {
     final db = await database.database;
     return db.rawQuery(
       '''
-      SELECT l.*,selected.calendar_date,selected.request_status,
+      SELECT l.*,o.operation_type,selected.calendar_date,selected.request_status,
              s.phone AS supplier_phone,s.preferred_contact_method,
              pm.name AS payment_method_name,org.name AS organization_name,
              s.name AS supplier_name
@@ -70,6 +70,7 @@ class CalendarRepository {
        AND c.calendar_date=selected.calendar_date
       JOIN business_operation_lines l
         ON l.operation_id=c.operation_id AND l.supplier_id=c.supplier_id
+      JOIN business_operations o ON o.id=l.operation_id
       LEFT JOIN suppliers s ON s.id=selected.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
@@ -184,6 +185,20 @@ class CalendarRepository {
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });
+  }
+
+
+  Future<int> receiveLines(List<int> lineIds, {DateTime? receivedAt}) async {
+    if (lineIds.isEmpty) return 0;
+    final db = await database.database;
+    final uniqueIds = lineIds.toSet().toList();
+    final placeholders = List.filled(uniqueIds.length, '?').join(',');
+    return db.update(
+      'business_operation_lines',
+      {'received_at': (receivedAt ?? DateTime.now()).millisecondsSinceEpoch},
+      where: 'id IN ($placeholders) AND received_at IS NULL',
+      whereArgs: uniqueIds,
+    );
   }
 
   Future<void> deleteLine(int lineId) async {

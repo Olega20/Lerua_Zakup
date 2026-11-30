@@ -22,7 +22,7 @@ class AppDatabase {
     final db = await _factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 11,
+        version: 12,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
@@ -183,6 +183,15 @@ class AppDatabase {
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
           }
+          if (oldVersion < 12) {
+            await db.execute(
+              'ALTER TABLE business_operation_lines ADD COLUMN received_at INTEGER',
+            );
+            await db.insert('schema_migrations', {
+              'version': 12,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
         },
       ),
     );
@@ -264,7 +273,7 @@ class AppDatabase {
     '''CREATE TABLE inventory_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL REFERENCES inventory_sessions(id) ON DELETE CASCADE, product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT, product_moysklad_id_snapshot TEXT NOT NULL, product_kind_snapshot TEXT NOT NULL, product_name_snapshot TEXT NOT NULL, uom_name_snapshot TEXT NOT NULL, expected_stock REAL, actual_quantity REAL, include_in_inventory INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL, counted_at INTEGER, UNIQUE(session_id,product_id))''',
     'CREATE INDEX inventory_lines_session_order_idx ON inventory_lines(session_id,sort_order)',
     '''CREATE TABLE business_operations(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_uid TEXT NOT NULL UNIQUE, operation_type TEXT NOT NULL, business_status TEXT NOT NULL, supplier_id INTEGER REFERENCES suppliers(id) ON DELETE RESTRICT, organization_moysklad_id_snapshot TEXT, organization_name_snapshot TEXT, payment_method_id_snapshot INTEGER, payment_method_name_snapshot TEXT, payload_json TEXT NOT NULL DEFAULT '{}', calendar_date TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''',
-    '''CREATE TABLE business_operation_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, product_id INTEGER REFERENCES products(id) ON DELETE RESTRICT, product_moysklad_id_snapshot TEXT NOT NULL, product_name_snapshot TEXT NOT NULL, quantity REAL NOT NULL, uom_name_snapshot TEXT NOT NULL, warehouse_id INTEGER REFERENCES warehouses(id) ON DELETE SET NULL, warehouse_name_snapshot TEXT, storage_location_id INTEGER REFERENCES storage_locations(id) ON DELETE SET NULL, storage_location_name_snapshot TEXT, supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL, supplier_name_snapshot TEXT)''',
+    '''CREATE TABLE business_operation_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, product_id INTEGER REFERENCES products(id) ON DELETE RESTRICT, product_moysklad_id_snapshot TEXT NOT NULL, product_name_snapshot TEXT NOT NULL, quantity REAL NOT NULL, uom_name_snapshot TEXT NOT NULL, warehouse_id INTEGER REFERENCES warehouses(id) ON DELETE SET NULL, warehouse_name_snapshot TEXT, storage_location_id INTEGER REFERENCES storage_locations(id) ON DELETE SET NULL, storage_location_name_snapshot TEXT, supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL, supplier_name_snapshot TEXT, received_at INTEGER)''',
     '''CREATE TABLE business_operation_supplier_cards(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT, calendar_date TEXT NOT NULL, request_status TEXT NOT NULL DEFAULT 'not_sent' CHECK(request_status IN ('not_sent','not_confirmed','confirmed')), UNIQUE(operation_id,supplier_id))''',
     'CREATE INDEX business_operation_supplier_cards_date_idx ON business_operation_supplier_cards(calendar_date,supplier_id)',
     '''CREATE TABLE warehouse_journal_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_uid TEXT NOT NULL UNIQUE, entry_type TEXT NOT NULL, operation_id INTEGER REFERENCES business_operations(id) ON DELETE RESTRICT, state TEXT NOT NULL, summary TEXT NOT NULL, snapshot_json TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''',

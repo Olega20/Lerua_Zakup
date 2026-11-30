@@ -7,6 +7,63 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
 
+
+  test('receiving marks only selected purchase/order lines and preserves unreceived lines', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'receive-supplier',
+        'name': 'Поставщик',
+      });
+      final operationId = await db.insert('business_operations', {
+        'operation_uid': 'receive-test',
+        'operation_type': 'purchase',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'calendar_date': '2026-12-01',
+        'created_at': 1,
+        'updated_at': 2,
+      });
+      final first = await db.insert('business_operation_lines', {
+        'operation_id': operationId,
+        'product_moysklad_id_snapshot': 'receive-1',
+        'product_name_snapshot': 'Товар 1',
+        'quantity': 2,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик',
+      });
+      final second = await db.insert('business_operation_lines', {
+        'operation_id': operationId,
+        'product_moysklad_id_snapshot': 'receive-2',
+        'product_name_snapshot': 'Товар 2',
+        'quantity': 3,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик',
+      });
+      final repository = CalendarRepository(database: database);
+      final card = (await repository.operationsForDate(DateTime(2026, 12, 1))).first;
+      final changed = await repository.receiveLines([first], receivedAt: DateTime(2026, 12, 1, 10));
+      expect(changed, 1);
+      expect(await repository.receiveLines([first]), 0);
+      final rows = await repository.operationsForDate(DateTime(2026, 12, 1));
+      expect(rows, hasLength(2));
+      expect(rows.singleWhere((row) => row['line_id'] == first)['received_at'], isNotNull);
+      expect(rows.singleWhere((row) => row['line_id'] == second)['received_at'], isNull);
+      expect(await repository.linesForSupplierCard(card['supplier_card_id'] as int), hasLength(2));
+      expect(await repository.receiveLines([second]), 1);
+      final allReceived = await repository.operationsForDate(DateTime(2026, 12, 1));
+      expect(allReceived.every((row) => row['received_at'] != null), isTrue);
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
   test('calendar returns completed operation lines grouped by supplier and warehouse snapshots', () async {
     final database = AppDatabase(
       databaseFactory: databaseFactoryFfi,

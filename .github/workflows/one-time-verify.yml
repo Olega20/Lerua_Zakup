@@ -58,6 +58,7 @@ jobs:
             lib/features/business_operations/presentation/operation_scope_picker.dart \
             lib/features/calendar/data/calendar_repository.dart \
             lib/features/calendar/presentation/full_calendar_screen.dart \
+            lib/features/calendar/data/calendar_repository.dart \
             lib/features/references/presentation/reference_screens.dart \
             lib/features/backup/data/backup_service.dart \
             lib/features/backup/presentation/backup_screen.dart \
@@ -82,6 +83,7 @@ jobs:
             test/features/transfer/transfer_repository_test.dart \
             test/features/transfer/transfer_screens_test.dart \
             test/features/calendar/data/calendar_repository_test.dart \
+            test/features/calendar/presentation/full_calendar_screen_test.dart \
             test/features/calendar/presentation/full_calendar_screen_test.dart \
             test/features/backup/backup_service_test.dart
 
