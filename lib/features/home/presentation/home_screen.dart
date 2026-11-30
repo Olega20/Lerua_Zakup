@@ -16,6 +16,8 @@ class HomeScreen extends StatefulWidget {
     this.onOpenOtherActions,
     this.onOpenInventory,
     this.onOpenPurchase,
+    this.onOpenOrder,
+    this.onOpenTransfer,
   });
 
   final DateTime now;
@@ -27,6 +29,8 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenOtherActions;
   final VoidCallback? onOpenInventory;
   final VoidCallback? onOpenPurchase;
+  final VoidCallback? onOpenOrder;
+  final VoidCallback? onOpenTransfer;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -143,6 +147,12 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                             } else if (label == 'Закупка' &&
                                 widget.onOpenPurchase != null) {
                               widget.onOpenPurchase!.call();
+                            } else if (label == 'Заказ' &&
+                                widget.onOpenOrder != null) {
+                              widget.onOpenOrder!.call();
+                            } else if (label == 'Перемещение' &&
+                                widget.onOpenTransfer != null) {
+                              widget.onOpenTransfer!.call();
                             } else if (label == 'Инвентаризация' &&
                                 widget.onOpenInventory != null) {
                               widget.onOpenInventory!.call();
