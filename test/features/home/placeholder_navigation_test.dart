@@ -7,6 +7,7 @@ import 'package:lerua_zakup/features/settings/data/settings_repository.dart';
 import 'package:lerua_zakup/features/warehouse_log/data/warehouse_log_repository.dart';
 import 'package:lerua_zakup/features/warehouse_log/data/warehouse_log_storage.dart';
 import 'package:lerua_zakup/features/warehouse_log/domain/warehouse_log_entry.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _Preferences implements PreferencesStore {
   @override
@@ -53,6 +54,9 @@ SettingsRepository _testRepository() => SettingsRepository(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
   testWidgets(
     'remaining placeholder business button shows the exact development message',
     (tester) async {
