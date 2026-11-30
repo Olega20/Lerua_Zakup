@@ -54,7 +54,8 @@ class _EmptyCalendarRepository extends CalendarRepository {
   _EmptyCalendarRepository() : super(database: AppDatabase());
 
   @override
-  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async => [];
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async =>
+      [];
 }
 
 AppDatabase _testAppDatabase() => AppDatabase(
@@ -112,10 +113,12 @@ void main() {
   testWidgets('calendar button opens full calendar and back returns to Home', (
     tester,
   ) async {
-    await tester.pumpWidget(LeruaZakupApp(
+    await tester.pumpWidget(
+      LeruaZakupApp(
         appDatabase: _testAppDatabase(),
         calendarRepository: _EmptyCalendarRepository(),
-      ));
+      ),
+    );
 
     await tester.tap(find.byKey(const ValueKey('expand-calendar')));
     await tester.pump(const Duration(milliseconds: 400));

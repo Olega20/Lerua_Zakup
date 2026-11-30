@@ -49,7 +49,8 @@ class _EmptyCalendarRepository extends CalendarRepository {
   _EmptyCalendarRepository() : super(database: AppDatabase());
 
   @override
-  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async => [];
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async =>
+      [];
 }
 
 CalendarRepository _testCalendarRepository() => _EmptyCalendarRepository();
