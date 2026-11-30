@@ -262,6 +262,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
   bool loading = true;
   bool saving = false;
   bool leaving = false;
+  bool allowPop = false;
 
   @override
   void initState() {
@@ -336,7 +337,11 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     leaving = true;
     try {
       await persistAll();
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        setState(() => allowPop = true);
+        await Future<void>.delayed(Duration.zero);
+        if (mounted) Navigator.pop(context);
+      }
     } catch (error) {
       leaving = false;
       if (mounted) {
@@ -372,7 +377,11 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       );
       if (confirmed != true || !mounted) return;
       await widget.repository.completeDraft(widget.operationId);
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        setState(() => allowPop = true);
+        await Future<void>.delayed(Duration.zero);
+        if (mounted) Navigator.pop(context);
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -394,7 +403,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: false,
+    canPop: allowPop,
     onPopInvokedWithResult: (didPop, result) {
       if (!didPop) unawaited(leave());
     },
