@@ -40,14 +40,17 @@ class BackupService {
 
   Future<Database> get _db => database.database;
 
-  Future<String?> folderUri() async {
-    final rows = await (await _db).query(
-      'app_settings',
-      where: 'key = ?',
-      whereArgs: ['backup_folder_uri'],
-      limit: 1,
-    );
-    return rows.isEmpty ? null : rows.first['value'] as String;
+  static const _appBackupFolder = 'app://backups';
+
+  Future<String?> folderUri() async => _appBackupFolder;
+
+  Future<void> shareBackup(String fileName) async {
+    if (!fileName.startsWith('lerua_zakup_') || !fileName.endsWith('.db')) {
+      throw ArgumentError.value(fileName, 'fileName');
+    }
+    await _channel.invokeMethod<bool>('shareBackupFile', {
+      'fileName': fileName,
+    });
   }
 
   Future<void> chooseFolder() async {
