@@ -167,6 +167,24 @@ class MainActivity : FlutterActivity() {
                             result.error("backup_read_failed", error.javaClass.simpleName, null)
                         }
                     }
+                    "sendSupplierMessage" -> {
+                        try {
+                            val method = call.argument<String>("method") ?: "share"
+                            val phone = call.argument<String>("phone") ?: ""
+                            val message = call.argument<String>("message") ?: ""
+                            val intent = when (method) {
+                                "telegram" -> Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?phone=${Uri.encode(phone)}&text=${Uri.encode(message)}"))
+                                "sms" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).apply { putExtra("sms_body", message) }
+                                else -> Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, message) }
+                            }
+                            if (method == "share") startActivity(Intent.createChooser(intent, "Поделиться заявкой"))
+                            else try { startActivity(intent) } catch (_: Exception) {
+                                if (method == "telegram") startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+$phone?text=${Uri.encode(message)}")))
+                                else throw IllegalStateException("Не удалось открыть приложение для SMS")
+                            }
+                            result.success(true)
+                        } catch (error: Exception) { result.error("supplier_message_failed", error.message, null) }
+                    }
                     else -> result.notImplemented()
                 }
             }

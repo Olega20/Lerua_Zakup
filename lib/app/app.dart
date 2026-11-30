@@ -346,6 +346,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       builder: (_) => FullCalendarScreen(
         now: DateTime.now(),
         repository: dependencies.calendarRepository,
+        referenceRepository: dependencies.referenceDataRepository,
       ),
     );
   }
