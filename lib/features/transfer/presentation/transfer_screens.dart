@@ -658,8 +658,9 @@ class TransferRecordDialog extends StatelessWidget {
             return Text('Не удалось открыть запись: ${snapshot.error}');
           }
           final rows = snapshot.data ?? const <Map<String, Object?>>[];
-          if (rows.isEmpty)
+          if (rows.isEmpty) {
             return const Center(child: Text('В записи нет товаров'));
+          }
           return ListView.separated(
             itemCount: rows.length,
             separatorBuilder: (_, _) => const Divider(height: 1),
