@@ -35,6 +35,15 @@ void main() {
         'created_at': 1,
         'updated_at': 2,
       });
+      final secondOperationId = await db.insert('business_operations', {
+        'operation_uid': 'order-calendar-test',
+        'operation_type': 'order',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'calendar_date': '2026-11-30',
+        'created_at': 3,
+        'updated_at': 4,
+      });
       await db.insert('business_operation_lines', {
         'operation_id': operationId,
         'product_moysklad_id_snapshot': 'product-1',
@@ -46,20 +55,32 @@ void main() {
         'warehouse_id': warehouseId,
         'warehouse_name_snapshot': 'Склад 1',
       });
+      await db.insert('business_operation_lines', {
+        'operation_id': secondOperationId,
+        'product_moysklad_id_snapshot': 'product-2',
+        'product_name_snapshot': 'Гайка',
+        'quantity': 3,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик 1',
+        'warehouse_id': warehouseId,
+        'warehouse_name_snapshot': 'Склад 1',
+      });
 
       final repository = CalendarRepository(database: database);
       final rows = await repository.operationsForDate(DateTime(2026, 11, 30));
 
-      expect(rows, hasLength(1));
-      expect(rows.single['supplier_name_snapshot'], 'Поставщик 1');
-      expect(rows.single['warehouse_name_snapshot'], 'Склад 1');
-      expect(rows.single['product_name_snapshot'], 'Шуруп');
+      expect(rows, hasLength(2));
+      expect(rows.map((row) => row['supplier_name_snapshot']), everyElement('Поставщик 1'));
+      expect(rows.map((row) => row['warehouse_name_snapshot']), everyElement('Склад 1'));
+      expect(rows.map((row) => row['product_name_snapshot']), containsAll(['Шуруп', 'Гайка']));
       expect(
         await repository.operationsForDate(DateTime(2026, 12, 1)),
         isEmpty,
       );
 
-      final cardId = rows.single['supplier_card_id'] as int;
+      final cardId = rows.first['supplier_card_id'] as int;
+      expect(await repository.linesForSupplierCard(cardId), hasLength(2));
       await repository.updateSupplierCardStatus(cardId, 'confirmed');
       await repository.updateSupplierCardDate(cardId, DateTime(2026, 12, 1));
       expect(
@@ -67,7 +88,8 @@ void main() {
         isEmpty,
       );
       final moved = await repository.operationsForDate(DateTime(2026, 12, 1));
-      expect(moved.single['request_status'], 'confirmed');
+      expect(moved, hasLength(2));
+      expect(moved.map((row) => row['request_status']), everyElement('confirmed'));
 
       await repository.reassignLineSupplier(
         moved.single['line_id'] as int,

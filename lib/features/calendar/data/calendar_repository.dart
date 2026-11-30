@@ -11,7 +11,14 @@ class CalendarRepository {
     await db.execute('''
       INSERT OR IGNORE INTO business_operation_supplier_cards
         (operation_id,supplier_id,calendar_date,request_status)
-      SELECT DISTINCT o.id,l.supplier_id,COALESCE(o.calendar_date,DATE('now')),'not_sent'
+      SELECT DISTINCT o.id,l.supplier_id,COALESCE(o.calendar_date,DATE('now')),
+        COALESCE((
+          SELECT existing.request_status
+          FROM business_operation_supplier_cards existing
+          WHERE existing.supplier_id=l.supplier_id
+            AND existing.calendar_date=COALESCE(o.calendar_date,DATE('now'))
+          LIMIT 1
+        ),'not_sent')
       FROM business_operations o
       JOIN business_operation_lines l ON l.operation_id=o.id
       WHERE o.business_status='completed' AND l.supplier_id IS NOT NULL
@@ -53,17 +60,20 @@ class CalendarRepository {
     final db = await database.database;
     return db.rawQuery(
       '''
-      SELECT l.*,c.calendar_date,c.request_status,
+      SELECT l.*,selected.calendar_date,selected.request_status,
              s.phone AS supplier_phone,s.preferred_contact_method,
              pm.name AS payment_method_name,org.name AS organization_name,
              s.name AS supplier_name
-      FROM business_operation_supplier_cards c
+      FROM business_operation_supplier_cards selected
+      JOIN business_operation_supplier_cards c
+        ON c.supplier_id=selected.supplier_id
+       AND c.calendar_date=selected.calendar_date
       JOIN business_operation_lines l
         ON l.operation_id=c.operation_id AND l.supplier_id=c.supplier_id
-      LEFT JOIN suppliers s ON s.id=c.supplier_id
+      LEFT JOIN suppliers s ON s.id=selected.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
-      WHERE c.id=?
+      WHERE selected.id=?
       ORDER BY l.warehouse_name_snapshot COLLATE NOCASE,l.product_name_snapshot COLLATE NOCASE
     ''',
       [cardId],
@@ -72,11 +82,19 @@ class CalendarRepository {
 
   Future<void> updateSupplierCardDate(int cardId, DateTime date) async {
     final db = await database.database;
+    final selected = await db.query(
+      'business_operation_supplier_cards',
+      columns: ['supplier_id', 'calendar_date'],
+      where: 'id=?',
+      whereArgs: [cardId],
+      limit: 1,
+    );
+    if (selected.isEmpty) return;
     await db.update(
       'business_operation_supplier_cards',
       {'calendar_date': _dateKey(date)},
-      where: 'id=?',
-      whereArgs: [cardId],
+      where: 'supplier_id=? AND calendar_date=?',
+      whereArgs: [selected.first['supplier_id'], selected.first['calendar_date']],
     );
   }
 
@@ -85,11 +103,19 @@ class CalendarRepository {
       throw ArgumentError.value(status);
     }
     final db = await database.database;
+    final selected = await db.query(
+      'business_operation_supplier_cards',
+      columns: ['supplier_id', 'calendar_date'],
+      where: 'id=?',
+      whereArgs: [cardId],
+      limit: 1,
+    );
+    if (selected.isEmpty) return;
     await db.update(
       'business_operation_supplier_cards',
       {'request_status': status},
-      where: 'id=?',
-      whereArgs: [cardId],
+      where: 'supplier_id=? AND calendar_date=?',
+      whereArgs: [selected.first['supplier_id'], selected.first['calendar_date']],
     );
   }
 
@@ -117,6 +143,14 @@ class CalendarRepository {
       whereArgs: [line['operation_id'], supplierId],
       limit: 1,
     );
+    final matchingSupplierCards = oldCard.isEmpty
+        ? <Map<String, Object?>>[]
+        : await db.query(
+            'business_operation_supplier_cards',
+            where: 'supplier_id=? AND calendar_date=?',
+            whereArgs: [supplierId, oldCard.first['calendar_date']],
+            limit: 1,
+          );
     final oldCard = await db.query(
       'business_operation_supplier_cards',
       where: 'operation_id=? AND supplier_id=?',
@@ -138,7 +172,9 @@ class CalendarRepository {
           'operation_id': line['operation_id'],
           'supplier_id': supplierId,
           'calendar_date': oldCard.first['calendar_date'],
-          'request_status': 'not_sent',
+          'request_status': matchingSupplierCards.isEmpty
+              ? 'not_sent'
+              : matchingSupplierCards.first['request_status'],
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });

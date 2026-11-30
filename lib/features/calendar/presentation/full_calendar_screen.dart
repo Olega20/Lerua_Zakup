@@ -381,10 +381,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                       ),
                     );
                   }
-                  final groups = <int, List<Map<String, Object?>>>{};
+                  final groups = <String, List<Map<String, Object?>>>{};
                   for (final line in snapshot.data ?? const []) {
-                    final cardId = line['supplier_card_id'] as int;
-                    groups.putIfAbsent(cardId, () => []).add(line);
+                    final cardKey = '${line['supplier_id']}:${line['supplier_calendar_date']}';
+                    groups.putIfAbsent(cardKey, () => []).add(line);
                   }
                   if (groups.isEmpty) {
                     return Center(
