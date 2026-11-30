@@ -985,38 +985,37 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 12),
-        const Text(
-          'Маркеры операций',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              label: const Text('Закупка'),
+              selected: purchaseMarked,
+              onSelected: saving
+                  ? null
+                  : (value) => updateOperationMarkers(purchase: value),
+            ),
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              label: const Text('Заказ'),
+              selected: orderMarked,
+              onSelected: saving
+                  ? null
+                  : (value) => updateOperationMarkers(order: value),
+            ),
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              label: const Text('Перемещение'),
+              selected: transferMarked,
+              onSelected: saving
+                  ? null
+                  : (value) => updateOperationMarkers(transfer: value),
+            ),
+          ],
         ),
-        CheckboxListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          value: purchaseMarked,
-          title: const Text('Закупка'),
-          onChanged: saving
-              ? null
-              : (value) => updateOperationMarkers(purchase: value ?? false),
-        ),
-        CheckboxListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          value: orderMarked,
-          title: const Text('Заказ'),
-          onChanged: saving
-              ? null
-              : (value) => updateOperationMarkers(order: value ?? false),
-        ),
-        CheckboxListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          value: transferMarked,
-          title: const Text('Перемещение'),
-          onChanged: saving
-              ? null
-              : (value) => updateOperationMarkers(transfer: value ?? false),
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         const Text(
           'Остатки по складам',
           style: TextStyle(fontWeight: FontWeight.bold),
