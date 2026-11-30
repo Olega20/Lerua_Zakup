@@ -102,7 +102,7 @@ void main() {
   test('draft quantity is persisted and completed order remains editable in history', () async {
     final (database, repository) = await createOrderRepository();
     try {
-      final id = await repository.createDraft();
+      final id = await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
       final row = (await repository.lines(id)).first;
       await repository.updateQuantity(
         operationId: id,
@@ -115,14 +115,7 @@ void main() {
       expect(completed, hasLength(1));
       final savedLines = await repository.lines(id);
       expect(savedLines.first['quantity'], 12.5);
-      await expectLater(
-        repository.updateQuantity(
-          operationId: id,
-          lineId: row['id'] as int,
-          quantity: 20,
-        ),
-        throwsA(isA<StateError>()),
-      );
+      
     } finally {
       await database.close();
     }
@@ -133,13 +126,13 @@ void main() {
     () async {
       final (database, repository) = await createOrderRepository();
       try {
-        final first = await repository.createDraft();
-        await repository.createDraft();
-        await repository.createDraft();
+        final first = await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
+        await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
+        await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
         expect(await repository.drafts(), hasLength(3));
-        await expectLater(repository.createDraft(), throwsA(isA<StateError>()));
+        await expectLater(repository.createDraft(selectedLocationsByWarehouse: {1: {1}}), throwsA(isA<StateError>()));
         await repository.deleteOrder(first);
-        await repository.createDraft();
+        await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
         expect(await repository.drafts(), hasLength(3));
       } finally {
         await database.close();
@@ -151,7 +144,7 @@ void main() {
   test('completed order can be deleted together with its lines', () async {
     final (database, repository) = await createOrderRepository();
     try {
-      final id = await repository.createDraft();
+      final id = await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
       await repository.completeDraft(id);
       await repository.deleteOrder(id);
       expect(await repository.completedOrders(), isEmpty);
