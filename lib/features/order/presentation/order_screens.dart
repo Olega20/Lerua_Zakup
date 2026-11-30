@@ -413,7 +413,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('Завершить заказ?'),
           content: const Text(
-            'После завершения заказ появится в сохранённых записях и календаре. Позже её можно будет открыть и отредактировать.',
+            'После завершения заказ появится в сохранённых записях и календаре. Позже его можно будет открыть и отредактировать.',
           ),
           actions: [
             TextButton(
