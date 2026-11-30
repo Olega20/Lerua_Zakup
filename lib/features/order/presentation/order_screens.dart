@@ -125,14 +125,28 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
 
   Future<void> openCompleted(Map<String, Object?> operation) async {
     final id = operation['id'] as int;
-    final deleteRequested = await showDialog<bool>(
+    final action = await showDialog<String>(
       context: context,
       builder: (_) => OrderRecordDialog(
         repository: widget.repository,
         operation: operation,
       ),
     );
-    if (deleteRequested != true || !mounted) return;
+    if (action == 'edit' && mounted) {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OrderDraftScreen(
+            repository: widget.repository,
+            operationId: id,
+            isCompletedRecord: true,
+          ),
+        ),
+      );
+      await load();
+      return;
+    }
+    if (action != 'delete' || !mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -264,10 +278,12 @@ class OrderDraftScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.operationId,
+    this.isCompletedRecord = false,
   });
 
   final OrderRepository repository;
   final int operationId;
+  final bool isCompletedRecord;
 
   @override
   State<OrderDraftScreen> createState() => _OrderDraftScreenState();
@@ -386,6 +402,12 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
     try {
       await persistAll();
       if (!mounted) return;
+      if (widget.isCompletedRecord) {
+        setState(() => allowPop = true);
+        await Future<void>.delayed(Duration.zero);
+        if (mounted) Navigator.pop(context);
+        return;
+      }
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -586,7 +608,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                       child: FilledButton.icon(
                         onPressed: saving || leaving ? null : complete,
                         icon: const Icon(Icons.check),
-                        label: const Text('Завершить заказ'),
+                        label: Text(widget.isCompletedRecord ? 'Сохранить изменения' : 'Завершить заказ'),
                       ),
                     ),
                   ),
@@ -645,11 +667,16 @@ class OrderRecordDialog extends StatelessWidget {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context, false),
+        onPressed: () => Navigator.pop(context, 'close'),
         child: const Text('Закрыть'),
       ),
       TextButton.icon(
-        onPressed: () => Navigator.pop(context, true),
+        onPressed: () => Navigator.pop(context, 'edit'),
+        icon: const Icon(Icons.edit_outlined),
+        label: const Text('Редактировать'),
+      ),
+      TextButton.icon(
+        onPressed: () => Navigator.pop(context, 'delete'),
         icon: const Icon(Icons.delete_outline),
         label: const Text('Удалить'),
       ),
