@@ -101,7 +101,9 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     warehouseLog: _warehouseLogRepository,
   );
   late final AppDatabase _appDatabase = AppDatabase();
-  late final PurchaseRepository _purchaseRepository = PurchaseRepository(database: _appDatabase);
+  late final PurchaseRepository _purchaseRepository = PurchaseRepository(
+    database: _appDatabase,
+  );
   late final WarehouseLogRepository _warehouseLogRepository =
       widget.warehouseLogRepository ??
       WarehouseLogRepository(
@@ -366,7 +368,8 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
               final deps = _AppDependencies.of(context);
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => PurchaseHomeScreen(repository: deps.purchaseRepository),
+                  builder: (_) =>
+                      PurchaseHomeScreen(repository: deps.purchaseRepository),
                 ),
               );
             },

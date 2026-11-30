@@ -50,8 +50,7 @@ class PurchaseRepository {
 
       final products = await txn.query(
         'products',
-        where:
-            "is_purchase = 1 AND relevance_status = 'relevant' AND is_archived = 0 AND is_present = 1",
+        where: "is_purchase = 1 AND relevance_status = 'relevant' AND is_archived = 0 AND is_present = 1",
         orderBy: 'name COLLATE NOCASE',
       );
       if (products.isEmpty) {
@@ -138,8 +137,7 @@ class PurchaseRepository {
     final db = await _db;
     final changed = await db.delete(
       'business_operations',
-      where:
-          "id = ? AND operation_type = 'purchase' AND business_status IN ('draft', 'completed')",
+      where: "id = ? AND operation_type = 'purchase' AND business_status IN ('draft', 'completed')",
       whereArgs: [operationId],
     );
     if (changed != 1) {

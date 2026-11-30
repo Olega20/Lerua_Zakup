@@ -77,10 +77,8 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => PurchaseDraftScreen(
-          repository: widget.repository,
-          operationId: id,
-        ),
+        builder: (_) =>
+            PurchaseDraftScreen(repository: widget.repository, operationId: id),
       ),
     );
     await load();
@@ -91,7 +89,9 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Удалить черновик закупки?'),
-        content: const Text('Все введённые в этом черновике количества будут удалены.'),
+        content: const Text(
+          'Все введённые в этом черновике количества будут удалены.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -131,7 +131,9 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Удалить закупку?'),
-        content: const Text('Запись и все сохранённые в ней позиции будут удалены без возможности восстановления.'),
+        content: const Text(
+          'Запись и все сохранённые в ней позиции будут удалены без возможности восстановления.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -198,8 +200,12 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
                   return Card(
                     child: ListTile(
                       leading: const Icon(Icons.edit_note),
-                      title: Text('Черновик закупки ${_purchaseDate(draft['created_at'])}'),
-                      subtitle: Text('Сохранён ${_purchaseDateTime(draft['updated_at'])}'),
+                      title: Text(
+                        'Черновик закупки ${_purchaseDate(draft['created_at'])}',
+                      ),
+                      subtitle: Text(
+                        'Сохранён ${_purchaseDateTime(draft['updated_at'])}',
+                      ),
                       trailing: IconButton(
                         tooltip: 'Удалить черновик',
                         icon: const Icon(Icons.delete_outline),
@@ -213,7 +219,9 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
               if (drafts.length >= 3)
                 const Padding(
                   padding: EdgeInsets.all(8),
-                  child: Text('Достигнут лимит: одновременно можно хранить не более трёх черновиков.'),
+                  child: Text(
+                    'Достигнут лимит: одновременно можно хранить не более трёх черновиков.',
+                  ),
                 ),
               const Padding(
                 padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
@@ -227,15 +235,21 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
                   padding: EdgeInsets.all(12),
                   child: Text('Завершённых закупок пока нет'),
                 ),
-              ...completed.map((operation) => Card(
-                child: ListTile(
-                  leading: const Icon(Icons.shopping_cart_outlined),
-                  title: Text('Закупка ${_purchaseDate(operation['updated_at'])}'),
-                  subtitle: Text('Завершена ${_purchaseDateTime(operation['updated_at'])}'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => openCompleted(operation),
+              ...completed.map(
+                (operation) => Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.shopping_cart_outlined),
+                    title: Text(
+                      'Закупка ${_purchaseDate(operation['updated_at'])}',
+                    ),
+                    subtitle: Text(
+                      'Завершена ${_purchaseDateTime(operation['updated_at'])}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => openCompleted(operation),
+                  ),
                 ),
-              )),
+              ),
             ],
           ),
   );
@@ -281,7 +295,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       for (final line in rows) {
         final id = line['id'] as int;
         final quantity = (line['quantity'] as num).toString();
-        controllers[id] = TextEditingController(text: quantity == '0.0' ? '0' : quantity);
+        controllers[id] = TextEditingController(
+          text: quantity == '0.0' ? '0' : quantity,
+        );
       }
       setState(() {
         lines = rows;
@@ -299,19 +315,23 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
   void quantityChanged(int lineId, String value) {
     final quantity = double.tryParse(value.trim().replaceAll(',', '.'));
     if (quantity == null || !quantity.isFinite || quantity < 0) return;
-    saveQueue = saveQueue.then((_) async {
-      await widget.repository.updateQuantity(
-        operationId: widget.operationId,
-        lineId: lineId,
-        quantity: quantity,
-      );
-    }).catchError((Object error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось сохранить количество: $error')),
-        );
-      }
-    });
+    saveQueue = saveQueue
+        .then((_) async {
+          await widget.repository.updateQuantity(
+            operationId: widget.operationId,
+            lineId: lineId,
+            quantity: quantity,
+          );
+        })
+        .catchError((Object error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Не удалось сохранить количество: $error'),
+              ),
+            );
+          }
+        });
   }
 
   Future<void> persistAll() async {
@@ -322,7 +342,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       if (raw.isEmpty) continue;
       final quantity = double.tryParse(raw);
       if (quantity == null || !quantity.isFinite || quantity < 0) {
-        throw StateError('Проверьте количество товара «${line['product_name_snapshot']}».');
+        throw StateError(
+          'Проверьте количество товара «${line['product_name_snapshot']}».',
+        );
       }
       await widget.repository.updateQuantity(
         operationId: widget.operationId,
@@ -362,7 +384,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Завершить закупку?'),
-          content: const Text('После завершения закупка появится в списке сохранённых записей и будет доступна только для просмотра.'),
+          content: const Text(
+            'После завершения закупка появится в списке сохранённых записей и будет доступна только для просмотра.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
@@ -422,7 +446,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
               children: [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: Text('Актуальные товары с маркером «Закупка». Введённые количества сохраняются автоматически.'),
+                  child: Text(
+                    'Актуальные товары с маркером «Закупка». Введённые количества сохраняются автоматически.',
+                  ),
                 ),
                 Expanded(
                   child: lines.isEmpty
@@ -435,21 +461,29 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                             final line = lines[index];
                             final id = line['id'] as int;
                             return ListTile(
-                              title: Text(line['product_name_snapshot'] as String),
-                              subtitle: Text(line['uom_name_snapshot'] as String),
+                              title: Text(
+                                line['product_name_snapshot'] as String,
+                              ),
+                              subtitle: Text(
+                                line['uom_name_snapshot'] as String,
+                              ),
                               trailing: SizedBox(
                                 width: 112,
                                 child: TextField(
                                   key: ValueKey('purchase-quantity-$id'),
                                   controller: controllers[id],
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
                                   textAlign: TextAlign.end,
                                   decoration: const InputDecoration(
                                     labelText: 'Количество',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
-                                  onChanged: (value) => quantityChanged(id, value),
+                                  onChanged: (value) =>
+                                      quantityChanged(id, value),
                                 ),
                               ),
                             );
@@ -503,7 +537,8 @@ class PurchaseRecordDialog extends StatelessWidget {
             return Text('Не удалось открыть запись: ${snapshot.error}');
           }
           final rows = snapshot.data ?? const <Map<String, Object?>>[];
-          if (rows.isEmpty) return const Center(child: Text('В записи нет товаров'));
+          if (rows.isEmpty)
+            return const Center(child: Text('В записи нет товаров'));
           return ListView.separated(
             itemCount: rows.length,
             separatorBuilder: (_, _) => const Divider(height: 1),
@@ -512,7 +547,9 @@ class PurchaseRecordDialog extends StatelessWidget {
               final quantity = (line['quantity'] as num).toString();
               return ListTile(
                 title: Text(line['product_name_snapshot'] as String),
-                subtitle: Text('Количество: ${quantity.endsWith('.0') ? quantity.substring(0, quantity.length - 2) : quantity} ${line['uom_name_snapshot']}'),
+                subtitle: Text(
+                  'Количество: ${quantity.endsWith('.0') ? quantity.substring(0, quantity.length - 2) : quantity} ${line['uom_name_snapshot']}',
+                ),
               );
             },
           );
@@ -534,11 +571,15 @@ class PurchaseRecordDialog extends StatelessWidget {
 }
 
 String _purchaseDate(Object? timestamp) {
-  final date = DateTime.fromMillisecondsSinceEpoch((timestamp as num?)?.toInt() ?? 0);
+  final date = DateTime.fromMillisecondsSinceEpoch(
+    (timestamp as num?)?.toInt() ?? 0,
+  );
   return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
 }
 
 String _purchaseDateTime(Object? timestamp) {
-  final date = DateTime.fromMillisecondsSinceEpoch((timestamp as num?)?.toInt() ?? 0);
+  final date = DateTime.fromMillisecondsSinceEpoch(
+    (timestamp as num?)?.toInt() ?? 0,
+  );
   return '${_purchaseDate(timestamp)} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
 }
