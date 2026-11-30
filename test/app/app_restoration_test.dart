@@ -9,7 +9,8 @@ class _EmptyCalendarRepository extends CalendarRepository {
   _EmptyCalendarRepository() : super(database: AppDatabase());
 
   @override
-  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async => [];
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async =>
+      [];
 }
 
 AppDatabase _testAppDatabase() => AppDatabase(
@@ -28,7 +29,7 @@ void main() {
       await tester.pumpWidget(
         LeruaZakupApp(
           appDatabase: _testAppDatabase(),
-        calendarRepository: _EmptyCalendarRepository(),
+          calendarRepository: _EmptyCalendarRepository(),
           calendarRepository: _EmptyCalendarRepository(),
           appVersionOverride: '1.0.0+1',
           startApiTaskDispatcher: false,
