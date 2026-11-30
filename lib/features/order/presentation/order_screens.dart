@@ -55,10 +55,8 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
-          builder: (_) => OrderDraftScreen(
-            repository: widget.repository,
-            operationId: id,
-          ),
+          builder: (_) =>
+              OrderDraftScreen(repository: widget.repository, operationId: id),
         ),
       );
       await load();
@@ -239,9 +237,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
                 (operation) => Card(
                   child: ListTile(
                     leading: const Icon(Icons.shopping_cart_outlined),
-                    title: Text(
-                      'Заказ ${_orderDate(operation['updated_at'])}',
-                    ),
+                    title: Text('Заказ ${_orderDate(operation['updated_at'])}'),
                     subtitle: Text(
                       'Завершена ${_orderDateTime(operation['updated_at'])}',
                     ),

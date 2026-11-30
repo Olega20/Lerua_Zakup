@@ -68,34 +68,38 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
-  test('draft quantity is persisted and completed order becomes read-only history', () async {
-    final (database, repository) = await createOrderRepository();
-    try {
-      final id = await repository.createDraft();
-      final row = (await repository.lines(id)).first;
-      await repository.updateQuantity(
-        operationId: id,
-        lineId: row['id'] as int,
-        quantity: 12.5,
-      );
-      await repository.completeDraft(id);
-
-      final completed = await repository.completedOrders();
-      expect(completed, hasLength(1));
-      final savedLines = await repository.lines(id);
-      expect(savedLines.first['quantity'], 12.5);
-      await expectLater(
-        repository.updateQuantity(
+  test(
+    'draft quantity is persisted and completed order becomes read-only history',
+    () async {
+      final (database, repository) = await createOrderRepository();
+      try {
+        final id = await repository.createDraft();
+        final row = (await repository.lines(id)).first;
+        await repository.updateQuantity(
           operationId: id,
           lineId: row['id'] as int,
-          quantity: 20,
-        ),
-        throwsA(isA<StateError>()),
-      );
-    } finally {
-      await database.close();
-    }
-  }, timeout: const Timeout(Duration(seconds: 30)));
+          quantity: 12.5,
+        );
+        await repository.completeDraft(id);
+
+        final completed = await repository.completedOrders();
+        expect(completed, hasLength(1));
+        final savedLines = await repository.lines(id);
+        expect(savedLines.first['quantity'], 12.5);
+        await expectLater(
+          repository.updateQuantity(
+            operationId: id,
+            lineId: row['id'] as int,
+            quantity: 20,
+          ),
+          throwsA(isA<StateError>()),
+        );
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   test(
     'at most three drafts can exist and deleting one frees a slot',

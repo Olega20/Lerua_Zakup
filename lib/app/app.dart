@@ -387,7 +387,8 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
               final deps = _AppDependencies.of(context);
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => OrderHomeScreen(repository: deps.orderRepository),
+                  builder: (_) =>
+                      OrderHomeScreen(repository: deps.orderRepository),
                 ),
               );
             },
@@ -395,7 +396,8 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
               final deps = _AppDependencies.of(context);
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => TransferHomeScreen(repository: deps.transferRepository),
+                  builder: (_) =>
+                      TransferHomeScreen(repository: deps.transferRepository),
                 ),
               );
             },
