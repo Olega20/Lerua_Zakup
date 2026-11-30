@@ -485,7 +485,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     child: Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.isCompletedRecord ? 'Редактирование закупку' : 'Закупка',
+          widget.isCompletedRecord ? 'Редактирование закупки' : 'Закупка',
         ),
         leading: IconButton(
           tooltip: 'Сохранить и выйти',
