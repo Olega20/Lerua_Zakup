@@ -83,8 +83,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     );
   }
 
-  Future<void> _changeSupplierCardDate(int cardId) async {
-    final current = _selectedDate;
+  Future<void> _changeSupplierCardDate(int cardId, DateTime current) async {
     final chosen = await showDatePicker(
       context: context,
       initialDate: current,
@@ -93,7 +92,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     );
     if (chosen == null) return;
     await widget.repository.updateSupplierCardDate(cardId, chosen);
-    await _reloadOperations();
+    _selectDate(chosen);
   }
 
   Future<void> _changeSupplierCardStatus(int cardId, String status) async {
