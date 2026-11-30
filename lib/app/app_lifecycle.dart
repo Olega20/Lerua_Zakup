@@ -5,7 +5,7 @@ import 'app_router.dart';
 
 abstract interface class SystemUiController {
   Future<void> setPortraitOrientation();
-  Future<void> enableImmersiveMode();
+  Future<void> showSystemBars();
 }
 
 class FlutterSystemUiController implements SystemUiController {
@@ -35,7 +35,7 @@ class AppLifecycleController with WidgetsBindingObserver {
 
   Future<void> _applySystemUi() async {
     await systemUi.setPortraitOrientation();
-    await systemUi.enableImmersiveMode();
+    await systemUi.showSystemBars();
   }
 
   @override

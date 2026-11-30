@@ -5,7 +5,7 @@ import 'package:lerua_zakup/app/app_router.dart';
 
 class FakeSystemUiController implements SystemUiController {
   int portraitCalls = 0;
-  int immersiveCalls = 0;
+  int systemBarsCalls = 0;
 
   @override
   Future<void> setPortraitOrientation() async {
@@ -21,14 +21,14 @@ class FakeSystemUiController implements SystemUiController {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   group('AppLifecycleController', () {
-    test('configures portrait immersive mode on initialization', () async {
+    test('configures portrait orientation and visible system bars on initialization', () async {
       final systemUi = FakeSystemUiController();
       final controller = AppLifecycleController(systemUi: systemUi);
 
       await controller.initialize();
 
       expect(systemUi.portraitCalls, 1);
-      expect(systemUi.immersiveCalls, 1);
+      expect(systemUi.systemBarsCalls, 1);
       controller.dispose();
     });
 
@@ -44,7 +44,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(systemUi.portraitCalls, 2);
-      expect(systemUi.immersiveCalls, 2);
+      expect(systemUi.systemBarsCalls, 2);
       controller.dispose();
     });
 
