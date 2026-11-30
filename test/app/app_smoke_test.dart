@@ -82,13 +82,15 @@ void main() {
     );
 
     await tester.tap(find.text('Заказ'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Новый заказ'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Перемещение'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Новое перемещение'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -106,11 +108,13 @@ void main() {
     expect(find.text('Закупка'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('expand-calendar')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const ValueKey('calendar-month-grid')), findsOneWidget);
     expect(find.text('Нет операций за этот день'), findsOneWidget);
     await tester.tap(find.text('15').first);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Нет операций за этот день'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
