@@ -1085,6 +1085,26 @@ class ReferenceDataRepository {
     });
   }
 
+  Future<void> setProductOperationFlags(
+    int productId, {
+    required bool purchase,
+    required bool order,
+    required bool transfer,
+  }) async {
+    final db = await _db;
+    final changed = await db.update(
+      'products',
+      {
+        'is_purchase': purchase ? 1 : 0,
+        'is_order': order ? 1 : 0,
+        'is_transfer': transfer ? 1 : 0,
+      },
+      where: 'id=?',
+      whereArgs: [productId],
+    );
+    if (changed == 0) throw StateError('Товар не найден');
+  }
+
   Future<void> syncWarehouses() async {
     try {
       final rows = await _allDirect('/entity/store', filter: 'archived=false');

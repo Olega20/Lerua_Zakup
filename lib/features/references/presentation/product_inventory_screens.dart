@@ -386,6 +386,11 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
             itemCount: products.length,
             itemBuilder: (context, index) {
               final p = products[index], id = p['id'] as int;
+              final operationMarkers = <String>[
+                if (p['is_purchase'] == 1) 'Закупка',
+                if (p['is_order'] == 1) 'Заказ',
+                if (p['is_transfer'] == 1) 'Перемещение',
+              ];
               final isSelected = selected.contains(id);
               return ListTile(
                 selected: isSelected,
@@ -408,6 +413,8 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(statusName(p['relevance_status'] as String?)),
+                    if (operationMarkers.isNotEmpty)
+                      Text('Маркеры: ${operationMarkers.join(' • ')}'),
                     Text('Поставщик: ${p['supplier_name'] ?? 'Не назначен'}'),
                     ProductWarehouseOverview(
                       rows: warehouseOverview[id] ?? const [],
@@ -477,9 +484,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Map<String, Object?>? supplier;
   bool loading = true;
   late String currentStatus;
+  late bool purchaseMarked;
+  late bool orderMarked;
+  late bool transferMarked;
+  bool operationMarkersSaving = false;
   @override
   void initState() {
     super.initState();
+    purchaseMarked = widget.product['is_purchase'] == 1;
+    orderMarked = widget.product['is_order'] == 1;
+    transferMarked = widget.product['is_transfer'] == 1;
     currentStatus =
         widget.product['relevance_status'] as String? ?? 'unassigned';
     load();
@@ -502,6 +516,41 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         supplier = selectedSupplier;
         loading = false;
       });
+    }
+  }
+
+  Future<void> updateOperationMarkers({
+    bool? purchase,
+    bool? order,
+    bool? transfer,
+  }) async {
+    if (operationMarkersSaving) return;
+    final nextPurchase = purchase ?? purchaseMarked;
+    final nextOrder = order ?? orderMarked;
+    final nextTransfer = transfer ?? transferMarked;
+    setState(() => operationMarkersSaving = true);
+    try {
+      await widget.repository.setProductOperationFlags(
+        widget.product['id'] as int,
+        purchase: nextPurchase,
+        order: nextOrder,
+        transfer: nextTransfer,
+      );
+      if (mounted) {
+        setState(() {
+          purchaseMarked = nextPurchase;
+          orderMarked = nextOrder;
+          transferMarked = nextTransfer;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось сохранить маркеры: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => operationMarkersSaving = false);
     }
   }
 
@@ -615,6 +664,38 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               ], v.first);
               if (mounted) setState(() => currentStatus = v.first);
             },
+          ),
+          const SizedBox(height: 24),
+          const Text(
+            'Маркеры операций',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            value: purchaseMarked,
+            title: const Text('Закупка'),
+            onChanged: operationMarkersSaving
+                ? null
+                : (value) => updateOperationMarkers(purchase: value ?? false),
+          ),
+          CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            value: orderMarked,
+            title: const Text('Заказ'),
+            onChanged: operationMarkersSaving
+                ? null
+                : (value) => updateOperationMarkers(order: value ?? false),
+          ),
+          CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            value: transferMarked,
+            title: const Text('Перемещение'),
+            onChanged: operationMarkersSaving
+                ? null
+                : (value) => updateOperationMarkers(transfer: value ?? false),
           ),
           const SizedBox(height: 24),
           Row(

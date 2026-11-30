@@ -22,7 +22,7 @@ class AppDatabase {
     final db = await _factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 7,
+        version: 8,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
@@ -115,6 +115,19 @@ class AppDatabase {
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
           }
+          if (oldVersion < 8) {
+            for (final column in [
+              'is_purchase INTEGER NOT NULL DEFAULT 0',
+              'is_order INTEGER NOT NULL DEFAULT 0',
+              'is_transfer INTEGER NOT NULL DEFAULT 0',
+            ]) {
+              await db.execute('ALTER TABLE products ADD COLUMN $column');
+            }
+            await db.insert('schema_migrations', {
+              'version': 8,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
         },
       ),
     );
@@ -177,7 +190,7 @@ class AppDatabase {
     'CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)',
     'CREATE TABLE app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)',
     '''CREATE TABLE sync_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, reference_type TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, status TEXT NOT NULL, is_complete INTEGER NOT NULL DEFAULT 0, safe_error_code TEXT, safe_error_message TEXT)''',
-    '''CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, moysklad_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('product','service')), stock REAL NOT NULL DEFAULT 0, uom_name TEXT NOT NULL DEFAULT 'Не указано', relevance_status TEXT NOT NULL DEFAULT 'unassigned' CHECK(relevance_status IN ('unassigned','relevant','irrelevant')), is_archived INTEGER NOT NULL DEFAULT 0, is_present INTEGER NOT NULL DEFAULT 1, last_synced_at INTEGER, raw_sync_json TEXT)''',
+    '''CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, moysklad_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('product','service')), stock REAL NOT NULL DEFAULT 0, uom_name TEXT NOT NULL DEFAULT 'Не указано', relevance_status TEXT NOT NULL DEFAULT 'unassigned' CHECK(relevance_status IN ('unassigned','relevant','irrelevant')), is_archived INTEGER NOT NULL DEFAULT 0, is_present INTEGER NOT NULL DEFAULT 1, last_synced_at INTEGER, raw_sync_json TEXT, is_purchase INTEGER NOT NULL DEFAULT 0, is_order INTEGER NOT NULL DEFAULT 0, is_transfer INTEGER NOT NULL DEFAULT 0)''',
     'CREATE INDEX products_status_name_idx ON products(relevance_status, name COLLATE NOCASE)',
     '''CREATE TABLE warehouses(id INTEGER PRIMARY KEY AUTOINCREMENT, moysklad_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, is_archived INTEGER NOT NULL DEFAULT 0, is_present INTEGER NOT NULL DEFAULT 1, last_synced_at INTEGER, raw_sync_json TEXT)''',
     '''CREATE TABLE storage_locations(id INTEGER PRIMARY KEY AUTOINCREMENT, warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT, name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(warehouse_id,name))''',

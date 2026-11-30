@@ -872,6 +872,38 @@ void main() {
       expect(products.single['is_present'], 1);
     },
   );
+  test('product operation markers are independent local flags', () async {
+    await repository.syncProducts();
+    final product = (await repository.products()).single;
+    final productId = product['id'] as int;
+
+    expect(product['is_purchase'], 0);
+    expect(product['is_order'], 0);
+    expect(product['is_transfer'], 0);
+
+    await repository.setProductOperationFlags(
+      productId,
+      purchase: true,
+      order: false,
+      transfer: true,
+    );
+    var updated = (await repository.products()).single;
+    expect(updated['is_purchase'], 1);
+    expect(updated['is_order'], 0);
+    expect(updated['is_transfer'], 1);
+
+    await repository.setProductOperationFlags(
+      productId,
+      purchase: false,
+      order: false,
+      transfer: false,
+    );
+    updated = (await repository.products()).single;
+    expect(updated['is_purchase'], 0);
+    expect(updated['is_order'], 0);
+    expect(updated['is_transfer'], 0);
+  });
+
   test(
     'organization refresh stores records using the existing local schema',
     () async {
