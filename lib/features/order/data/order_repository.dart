@@ -45,7 +45,7 @@ class OrderRepository {
         where: "operation_type = 'order' AND business_status = 'draft'",
       );
       if (drafts.length >= 3) {
-        throw StateError('Можно иметь не более трёх черновиков заказы.');
+        throw StateError('Можно иметь не более трёх черновиков заказа.');
       }
 
       final products = await txn.query(
@@ -99,7 +99,7 @@ class OrderRepository {
         limit: 1,
       );
       if (operations.isEmpty) {
-        throw StateError('Черновик заказы не найден или уже завершён.');
+        throw StateError('Черновик заказа не найден или уже завершён.');
       }
       final changed = await txn.update(
         'business_operation_lines',
@@ -107,7 +107,7 @@ class OrderRepository {
         where: 'id = ? AND operation_id = ?',
         whereArgs: [lineId, operationId],
       );
-      if (changed != 1) throw StateError('Строка заказы не найдена.');
+      if (changed != 1) throw StateError('Строка заказа не найдена.');
       await txn.update(
         'business_operations',
         {'updated_at': DateTime.now().millisecondsSinceEpoch},
@@ -129,7 +129,7 @@ class OrderRepository {
       whereArgs: [operationId],
     );
     if (changed != 1) {
-      throw StateError('Черновик заказы не найден или уже завершён.');
+      throw StateError('Черновик заказа не найден или уже завершён.');
     }
   }
 
@@ -141,7 +141,7 @@ class OrderRepository {
       whereArgs: [operationId],
     );
     if (changed != 1) {
-      throw StateError('Заказ не найдена или её нельзя удалить.');
+      throw StateError('Заказ не найден или её нельзя удалить.');
     }
   }
 }
