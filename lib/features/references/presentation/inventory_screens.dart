@@ -20,6 +20,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
   List<Map<String, Object?>> warehouses = [];
   bool loading = true;
   bool refreshing = false;
+  bool remoteLoaded = false;
   Future<void>? _initialLocalLoad;
 
   @override
@@ -58,7 +59,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
 
   /// Refreshes reference data and MoySklad documents independently of the UI.
   Future<void> _refreshInBackground() async {
-    if (refreshing) return;
+    if (!mounted || refreshing) return;
     setState(() => refreshing = true);
 
     List<Map<String, dynamic>>? remote;
@@ -94,12 +95,18 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
         organizations = values[1];
         warehouses = values[2];
         if (remote != null) remoteInventories = remote!;
-        remoteLoadError = remoteError ?? referenceError;
+        remoteLoaded = true;
+        remoteLoadError = remoteError;
       });
+      if (referenceError != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось обновить организации и склады: $referenceError')),
+        );
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось обновить данные: $error')),
+          SnackBar(content: Text('Не удалось обновить локальные данные: $error')),
         );
       }
     } finally {
@@ -316,7 +323,12 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
-              if (remoteInventories.isEmpty && remoteLoadError == null)
+              if (!remoteLoaded && remoteInventories.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (remoteInventories.isEmpty && remoteLoadError == null)
                 const Padding(
                   padding: EdgeInsets.all(16),
                   child: Text('В МойСклад инвентаризаций не найдено'),
