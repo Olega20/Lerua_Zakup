@@ -33,6 +33,7 @@ class OperationScopePicker {
     if (warehouses.isEmpty || selected.isEmpty) {
       throw StateError('Нет складов с активными местами хранения.');
     }
+    if (!context.mounted) return null;
 
     return showDialog<Map<int, Set<int>>>(
       context: context,
