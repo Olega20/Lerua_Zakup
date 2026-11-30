@@ -16,8 +16,8 @@ class FlutterSystemUiController implements SystemUiController {
       ]);
 
   @override
-  Future<void> enableImmersiveMode() =>
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  Future<void> showSystemBars() =>
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 }
 
 class AppLifecycleController with WidgetsBindingObserver {
