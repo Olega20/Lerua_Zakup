@@ -484,7 +484,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     },
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('Закупка'),
+        title: Text(widget.isCompletedRecord ? 'Редактирование закупку' : 'Закупка'),
         leading: IconButton(
           tooltip: 'Сохранить и выйти',
           onPressed: leaving ? null : leave,
@@ -612,7 +612,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                       child: FilledButton.icon(
                         onPressed: saving || leaving ? null : complete,
                         icon: const Icon(Icons.check),
-                        label: const Text('Завершить закупку'),
+                        label: Text(widget.isCompletedRecord ? 'Сохранить изменения' : 'Завершить закупку'),
                       ),
                     ),
                   ),
