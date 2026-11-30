@@ -37,6 +37,7 @@ class PurchaseRepository {
   Future<int> createDraft() async {
     final db = await _db;
     final now = DateTime.now().millisecondsSinceEpoch;
+    final operationUid = 'purchase-${DateTime.now().microsecondsSinceEpoch}';
     return db.transaction((txn) async {
       final drafts = await txn.query(
         'business_operations',
@@ -60,7 +61,7 @@ class PurchaseRepository {
       }
 
       final operationId = await txn.insert('business_operations', {
-        'operation_uid': 'purchase-$now',
+        'operation_uid': operationUid,
         'operation_type': 'purchase',
         'business_status': 'draft',
         'payload_json': '{}',
