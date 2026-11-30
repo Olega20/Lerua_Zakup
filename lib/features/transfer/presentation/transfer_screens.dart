@@ -417,7 +417,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('Завершить перемещение?'),
           content: const Text(
-            'После завершения перемещение появится в списке сохранённых записей и будет доступно только для просмотра.',
+            'После завершения перемещение появится в сохранённых записях и календаре. Позже её можно будет открыть и отредактировать.',
           ),
           actions: [
             TextButton(
