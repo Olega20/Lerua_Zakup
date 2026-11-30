@@ -71,9 +71,18 @@ void main() {
       final rows = await repository.operationsForDate(DateTime(2026, 11, 30));
 
       expect(rows, hasLength(2));
-      expect(rows.map((row) => row['supplier_name_snapshot']), everyElement('Поставщик 1'));
-      expect(rows.map((row) => row['warehouse_name_snapshot']), everyElement('Склад 1'));
-      expect(rows.map((row) => row['product_name_snapshot']), containsAll(['Шуруп', 'Гайка']));
+      expect(
+        rows.map((row) => row['supplier_name_snapshot']),
+        everyElement('Поставщик 1'),
+      );
+      expect(
+        rows.map((row) => row['warehouse_name_snapshot']),
+        everyElement('Склад 1'),
+      );
+      expect(
+        rows.map((row) => row['product_name_snapshot']),
+        containsAll(['Шуруп', 'Гайка']),
+      );
       expect(
         await repository.operationsForDate(DateTime(2026, 12, 1)),
         isEmpty,
@@ -89,7 +98,10 @@ void main() {
       );
       final moved = await repository.operationsForDate(DateTime(2026, 12, 1));
       expect(moved, hasLength(2));
-      expect(moved.map((row) => row['request_status']), everyElement('confirmed'));
+      expect(
+        moved.map((row) => row['request_status']),
+        everyElement('confirmed'),
+      );
 
       await repository.reassignLineSupplier(
         moved.first['line_id'] as int,

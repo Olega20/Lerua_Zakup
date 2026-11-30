@@ -94,7 +94,10 @@ class CalendarRepository {
       'business_operation_supplier_cards',
       {'calendar_date': _dateKey(date)},
       where: 'supplier_id=? AND calendar_date=?',
-      whereArgs: [selected.first['supplier_id'], selected.first['calendar_date']],
+      whereArgs: [
+        selected.first['supplier_id'],
+        selected.first['calendar_date'],
+      ],
     );
   }
 
@@ -115,7 +118,10 @@ class CalendarRepository {
       'business_operation_supplier_cards',
       {'request_status': status},
       where: 'supplier_id=? AND calendar_date=?',
-      whereArgs: [selected.first['supplier_id'], selected.first['calendar_date']],
+      whereArgs: [
+        selected.first['supplier_id'],
+        selected.first['calendar_date'],
+      ],
     );
   }
 

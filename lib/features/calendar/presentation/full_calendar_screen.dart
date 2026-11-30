@@ -383,7 +383,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                   }
                   final groups = <String, List<Map<String, Object?>>>{};
                   for (final line in snapshot.data ?? const []) {
-                    final cardKey = '${line['supplier_id']}:${line['supplier_calendar_date']}';
+                    final cardKey =
+                        '${line['supplier_id']}:${line['supplier_calendar_date']}';
                     groups.putIfAbsent(cardKey, () => []).add(line);
                   }
                   if (groups.isEmpty) {
