@@ -13,8 +13,8 @@ class FakeSystemUiController implements SystemUiController {
   }
 
   @override
-  Future<void> enableImmersiveMode() async {
-    immersiveCalls++;
+  Future<void> showSystemBars() async {
+    systemBarsCalls++;
   }
 }
 
