@@ -74,46 +74,42 @@ void main() {
     return (database, OrderRepository(database: database));
   }
 
-  test(
-    'draft contains all and only current relevant products marked for order',
-    () async {
-      final (database, repository) = await createOrderRepository();
-      try {
-        final id = await repository.createDraft(
-          selectedLocationsByWarehouse: {
-            1: {1},
-          },
-        );
-        final operation = (await (await database.database).query(
-          'business_operations',
-          where: 'id=?',
-          whereArgs: [id],
-        )).single;
-        final createdAt = DateTime.fromMillisecondsSinceEpoch(
-          operation['created_at'] as int,
-        );
-        final expectedCalendarDate = DateTime(
-          createdAt.year,
-          createdAt.month,
-          createdAt.day + 1,
-        );
-        final expectedDateText =
-            '${expectedCalendarDate.year.toString().padLeft(4, '0')}-${expectedCalendarDate.month.toString().padLeft(2, '0')}-${expectedCalendarDate.day.toString().padLeft(2, '0')}';
-        expect(operation['calendar_date'], expectedDateText);
-        final rows = await repository.lines(id);
-        expect(rows, hasLength(4));
-        expect(rows.map((row) => row['product_name_snapshot']).toSet(), {
-          'Шуруп',
-          'Саморез',
-          'Гайка',
-          'Шайба',
-        });
-      } finally {
-        await database.close();
-      }
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+  test('draft contains all and only current relevant products marked for order', () async {
+    final (database, repository) = await createOrderRepository();
+    try {
+      final id = await repository.createDraft(
+        selectedLocationsByWarehouse: {
+          1: {1},
+        },
+      );
+      final operation = (await (await database.database).query(
+        'business_operations',
+        where: 'id=?',
+        whereArgs: [id],
+      )).single;
+      final createdAt = DateTime.fromMillisecondsSinceEpoch(
+        operation['created_at'] as int,
+      );
+      final expectedCalendarDate = DateTime(
+        createdAt.year,
+        createdAt.month,
+        createdAt.day + 1,
+      );
+      final expectedDateText =
+          '${expectedCalendarDate.year.toString().padLeft(4, '0')}-${expectedCalendarDate.month.toString().padLeft(2, '0')}-${expectedCalendarDate.day.toString().padLeft(2, '0')}';
+      expect(operation['calendar_date'], expectedDateText);
+      final rows = await repository.lines(id);
+      expect(rows, hasLength(4));
+      expect(rows.map((row) => row['product_name_snapshot']).toSet(), {
+        'Шуруп',
+        'Саморез',
+        'Гайка',
+        'Шайба',
+      });
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   test('draft quantity is persisted and completed order remains editable in history', () async {
     final (database, repository) = await createOrderRepository();
