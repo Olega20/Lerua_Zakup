@@ -30,7 +30,6 @@ void main() {
         LeruaZakupApp(
           appDatabase: _testAppDatabase(),
           calendarRepository: _EmptyCalendarRepository(),
-          calendarRepository: _EmptyCalendarRepository(),
           appVersionOverride: '1.0.0+1',
           startApiTaskDispatcher: false,
         ),
