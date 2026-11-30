@@ -1597,8 +1597,7 @@ class ReferenceDataRepository {
       'moysklad_id': id,
       'name': name,
       'phone':
-          (old.isNotEmpty &&
-              (old.first['phone'] as String?)?.trim().isNotEmpty == true)
+          (old.isNotEmpty && old.first['phone_is_custom'] == 1)
           ? old.first['phone']
           : r['phone']?.toString(),
       'relevance_status': old.isEmpty ? 'other' : old.first['relevance_status'],
@@ -1657,6 +1656,7 @@ class ReferenceDataRepository {
       'suppliers',
       {
         'phone': phone.trim().isEmpty ? null : phone.trim(),
+        'phone_is_custom': 1,
         'preferred_contact_method': method,
       },
       where: 'id=?',
