@@ -58,11 +58,7 @@ void main() {
     (tester) async {
       await tester.pumpWidget(const LeruaZakupApp());
 
-      for (final label in [
-        'Заказ',
-        'Перемещение',
-        'Прочие действия',
-      ]) {
+      for (final label in ['Заказ', 'Перемещение', 'Прочие действия']) {
         await tester.tap(find.text(label));
         await tester.pump();
         if (label == 'Прочие действия') {
