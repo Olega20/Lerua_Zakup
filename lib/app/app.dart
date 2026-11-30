@@ -46,6 +46,7 @@ class LeruaZakupApp extends StatefulWidget {
     this.settingsRepository,
     this.warehouseLogRepository,
     this.appDatabase,
+    this.calendarRepository,
     this.appVersionOverride,
     this.onExitRequested,
     this.startApiTaskDispatcher = false,
@@ -54,6 +55,7 @@ class LeruaZakupApp extends StatefulWidget {
   final SettingsRepository? settingsRepository;
   final WarehouseLogRepository? warehouseLogRepository;
   final AppDatabase? appDatabase;
+  final CalendarRepository? calendarRepository;
   final String? appVersionOverride;
   final VoidCallback? onExitRequested;
   final bool startApiTaskDispatcher;
@@ -108,9 +110,8 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     warehouseLog: _warehouseLogRepository,
   );
   late final AppDatabase _appDatabase = widget.appDatabase ?? AppDatabase();
-  late final CalendarRepository _calendarRepository = CalendarRepository(
-    database: _appDatabase,
-  );
+  late final CalendarRepository _calendarRepository =
+      widget.calendarRepository ?? CalendarRepository(database: _appDatabase);
   late final PurchaseRepository _purchaseRepository = PurchaseRepository(
     database: _appDatabase,
   );
