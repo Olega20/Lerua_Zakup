@@ -26,6 +26,8 @@ import '../features/connectivity/data/api_task_dispatcher.dart';
 import '../features/references/data/reference_data_repository.dart';
 import '../features/references/presentation/reference_screens.dart';
 import '../features/references/presentation/inventory_screens.dart';
+import '../features/purchase/data/purchase_repository.dart';
+import '../features/purchase/presentation/purchase_screens.dart';
 import '../features/warehouse_journal/data/warehouse_journal_repository.dart';
 import '../features/backup/data/backup_service.dart';
 import '../core/diagnostics/emergency_diagnostic_sink.dart';
@@ -99,6 +101,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     warehouseLog: _warehouseLogRepository,
   );
   late final AppDatabase _appDatabase = AppDatabase();
+  late final PurchaseRepository _purchaseRepository = PurchaseRepository(database: _appDatabase);
   late final WarehouseLogRepository _warehouseLogRepository =
       widget.warehouseLogRepository ??
       WarehouseLogRepository(
@@ -359,6 +362,14 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
             connectivityStatuses: _connectivityStatuses,
             onOpenCalendar: () => _openCalendar(context),
             onOpenSettings: () => _openSettings(context),
+            onOpenPurchase: () {
+              final deps = _AppDependencies.of(context);
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PurchaseHomeScreen(repository: deps.purchaseRepository),
+                ),
+              );
+            },
             onOpenInventory: () {
               final deps = _AppDependencies.of(context);
               Navigator.of(context).push(
@@ -397,6 +408,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       referenceDataRepository: _referenceDataRepository,
       warehouseJournalRepository: _warehouseJournalRepository,
       backupService: _backupService,
+      purchaseRepository: _purchaseRepository,
       appVersion: _appVersion,
       onThemeChanged: (mode) {
         if (mounted) setState(() => _themeMode = mode);
@@ -426,6 +438,7 @@ class _AppDependencies extends InheritedWidget {
     required this.referenceDataRepository,
     required this.warehouseJournalRepository,
     required this.backupService,
+    required this.purchaseRepository,
     required this.appVersion,
     required this.onThemeChanged,
     required this.onSeedColorChanged,
@@ -440,6 +453,7 @@ class _AppDependencies extends InheritedWidget {
   final ReferenceDataRepository referenceDataRepository;
   final WarehouseJournalRepository warehouseJournalRepository;
   final BackupService backupService;
+  final PurchaseRepository purchaseRepository;
   final String appVersion;
   final ValueChanged<ThemeMode> onThemeChanged;
   final ValueChanged<Color> onSeedColorChanged;
