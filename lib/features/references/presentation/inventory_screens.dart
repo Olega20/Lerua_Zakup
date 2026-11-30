@@ -268,6 +268,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
                     inventory['created']?.toString() ??
                     '';
                 final state = _inventoryRelatedName(inventory['state']);
+                final comment = inventory['description']?.toString().trim() ?? '';
                 return Card(
                   child: ListTile(
                     leading: const Icon(Icons.cloud_done_outlined),
@@ -278,6 +279,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
                         if (organization.isNotEmpty) organization,
                         if (moment.isNotEmpty) moment.replaceFirst('T', ' '),
                         if (state.isNotEmpty) state,
+                        if (comment.isNotEmpty) comment,
                       ].join(' • '),
                     ),
                     trailing: const Icon(Icons.chevron_right),

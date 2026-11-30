@@ -22,7 +22,7 @@ class AppDatabase {
     final db = await _factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
@@ -93,7 +93,7 @@ class AppDatabase {
           }
           if (oldVersion < 6) {
             await db.execute(
-              '''CREATE TABLE inventory_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, session_uid TEXT NOT NULL UNIQUE, organization_id INTEGER NOT NULL REFERENCES organizations(id) ON DELETE RESTRICT, organization_moysklad_id_snapshot TEXT NOT NULL, organization_name_snapshot TEXT NOT NULL, warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT, warehouse_moysklad_id_snapshot TEXT NOT NULL, warehouse_name_snapshot TEXT NOT NULL, selected_location_ids_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','syncing','sync_failed','completed')), moysklad_id TEXT, moysklad_href TEXT, sync_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)''',
+              '''CREATE TABLE inventory_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, session_uid TEXT NOT NULL UNIQUE, organization_id INTEGER NOT NULL REFERENCES organizations(id) ON DELETE RESTRICT, organization_moysklad_id_snapshot TEXT NOT NULL, organization_name_snapshot TEXT NOT NULL, warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT, warehouse_moysklad_id_snapshot TEXT NOT NULL, warehouse_name_snapshot TEXT NOT NULL, selected_location_ids_json TEXT NOT NULL DEFAULT '[]', selected_location_names_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','syncing','sync_failed','completed')), moysklad_id TEXT, moysklad_href TEXT, sync_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)''',
             );
             await db.execute(
               '''CREATE TABLE inventory_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL REFERENCES inventory_sessions(id) ON DELETE CASCADE, product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT, product_moysklad_id_snapshot TEXT NOT NULL, product_kind_snapshot TEXT NOT NULL, product_name_snapshot TEXT NOT NULL, uom_name_snapshot TEXT NOT NULL, expected_stock REAL, actual_quantity REAL, include_in_inventory INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL, counted_at INTEGER, UNIQUE(session_id,product_id))''',
@@ -103,6 +103,15 @@ class AppDatabase {
             );
             await db.insert('schema_migrations', {
               'version': 6,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
+          if (oldVersion < 7) {
+            await db.execute(
+              "ALTER TABLE inventory_sessions ADD COLUMN selected_location_names_json TEXT NOT NULL DEFAULT '[]'",
+            );
+            await db.insert('schema_migrations', {
+              'version': 7,
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
           }

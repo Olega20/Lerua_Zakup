@@ -679,6 +679,7 @@ class ReferenceDataRepository {
       'storage_locations',
       where: 'warehouse_id=? AND is_active=1',
       whereArgs: [warehouseId],
+      orderBy: 'sort_order,name COLLATE NOCASE',
     );
     final validIds = locations.map((row) => row['id'] as int).toSet();
     if (selectedIds.any((id) => !validIds.contains(id))) {
@@ -722,6 +723,12 @@ class ReferenceDataRepository {
             'warehouse_moysklad_id_snapshot': warehouse['moysklad_id'],
             'warehouse_name_snapshot': warehouse['name'],
             'selected_location_ids_json': jsonEncode(selectedIds),
+            'selected_location_names_json': jsonEncode(
+              locations
+                  .where((location) => selectedIds.contains(location['id']))
+                  .map((location) => location['name'] as String)
+                  .toList(),
+            ),
             'status': 'draft',
             'created_at': now,
             'updated_at': now,
@@ -879,6 +886,11 @@ class ReferenceDataRepository {
     );
     try {
       final uid = session['session_uid'] as String;
+      final selectedLocationNames = List<String>.from(
+        jsonDecode(
+          session['selected_location_names_json'] as String? ?? '[]',
+        ) as List,
+      );
       // A previous POST may have reached MoySklad even if its response was lost.
       // externalCode makes retry idempotent: look up the document before creating it again.
       final existing = await api.requestGet(
@@ -938,6 +950,8 @@ class ReferenceDataRepository {
           timeout: const Duration(minutes: 3),
           body: {
             'name': '',
+            if (selectedLocationNames.isNotEmpty)
+              'description': 'Места хранения: ${selectedLocationNames.join(', ')}',
             'externalCode': 'LZ-$uid',
             'syncId': uid,
             'organization': {
