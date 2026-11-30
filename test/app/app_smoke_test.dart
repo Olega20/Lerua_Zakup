@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/app/app.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/core/storage/preferences_store.dart';
+import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
 import 'package:lerua_zakup/core/storage/secure_token_store.dart';
 import 'package:lerua_zakup/features/settings/data/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,6 +45,15 @@ class _SmokeSecureTokenStore implements SecureTokenStore {
   Future<void> deleteToken() async => token = null;
 }
 
+class _EmptyCalendarRepository extends CalendarRepository {
+  _EmptyCalendarRepository() : super(database: AppDatabase());
+
+  @override
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async => [];
+}
+
+CalendarRepository _testCalendarRepository() => _EmptyCalendarRepository();
+
 AppDatabase _testAppDatabase() => AppDatabase(
   databaseFactory: databaseFactoryFfi,
   databasePath: inMemoryDatabasePath,
@@ -68,6 +78,7 @@ void main() {
       LeruaZakupApp(
         startApiTaskDispatcher: false,
         appDatabase: _testAppDatabase(),
+        calendarRepository: _testCalendarRepository(),
         settingsRepository: repository,
         appVersionOverride: '1.0.0+1',
       ),
