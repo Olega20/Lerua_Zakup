@@ -106,7 +106,8 @@ void main() {
     await tester.pumpWidget(LeruaZakupApp(appDatabase: _testAppDatabase()));
 
     await tester.tap(find.byKey(const ValueKey('expand-calendar')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.textContaining('2026'), findsNothing);
     expect(find.text('Нет операций за этот день'), findsOneWidget);
 
