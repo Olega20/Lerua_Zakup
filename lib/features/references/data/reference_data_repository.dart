@@ -1596,8 +1596,7 @@ class ReferenceDataRepository {
     final values = {
       'moysklad_id': id,
       'name': name,
-      'phone':
-          (old.isNotEmpty && old.first['phone_is_custom'] == 1)
+      'phone': (old.isNotEmpty && old.first['phone_is_custom'] == 1)
           ? old.first['phone']
           : r['phone']?.toString(),
       'relevance_status': old.isEmpty ? 'other' : old.first['relevance_status'],
