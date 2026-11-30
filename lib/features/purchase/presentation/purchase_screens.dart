@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/purchase_repository.dart';
+import '../../business_operations/presentation/operation_scope_picker.dart';
 
 class PurchaseHomeScreen extends StatefulWidget {
   const PurchaseHomeScreen({super.key, required this.repository});
@@ -50,7 +51,14 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
     if (creating || drafts.length >= 3) return;
     setState(() => creating = true);
     try {
-      final id = await widget.repository.createDraft();
+      final selection = await OperationScopePicker.show(
+        context,
+        database: widget.repository.database,
+      );
+      if (selection == null || !mounted) return;
+      final id = await widget.repository.createDraft(
+        selectedLocationsByWarehouse: selection,
+      );
       if (!mounted) return;
       await Navigator.push<void>(
         context,
