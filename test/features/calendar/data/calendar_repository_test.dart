@@ -18,6 +18,10 @@ void main() {
         'moysklad_id': 'supplier-1',
         'name': 'Поставщик 1',
       });
+      final secondSupplierId = await db.insert('suppliers', {
+        'moysklad_id': 'supplier-2',
+        'name': 'Поставщик 2',
+      });
       final warehouseId = await db.insert('warehouses', {
         'moysklad_id': 'warehouse-1',
         'name': 'Склад 1',
@@ -54,6 +58,26 @@ void main() {
         await repository.operationsForDate(DateTime(2026, 12, 1)),
         isEmpty,
       );
+
+      final cardId = rows.single['supplier_card_id'] as int;
+      await repository.updateSupplierCardStatus(cardId, 'confirmed');
+      await repository.updateSupplierCardDate(cardId, DateTime(2026, 12, 1));
+      expect(await repository.operationsForDate(DateTime(2026, 11, 30)), isEmpty);
+      final moved = await repository.operationsForDate(DateTime(2026, 12, 1));
+      expect(moved.single['request_status'], 'confirmed');
+
+      await repository.reassignLineSupplier(
+        moved.single['line_id'] as int,
+        secondSupplierId,
+      );
+      final reassigned = await repository.operationsForDate(DateTime(2026, 12, 1));
+      expect(reassigned, hasLength(1));
+      expect(reassigned.single['supplier_name_snapshot'], 'Поставщик 2');
+      final reassignedCard = reassigned.single['supplier_card_id'] as int;
+      expect(await repository.linesForSupplierCard(reassignedCard), hasLength(1));
+
+      await repository.deleteLine(reassigned.single['line_id'] as int);
+      expect(await repository.operationsForDate(DateTime(2026, 12, 1)), isEmpty);
     } finally {
       await database.close();
     }
