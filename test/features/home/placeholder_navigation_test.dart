@@ -103,9 +103,7 @@ void main() {
   testWidgets('calendar button opens full calendar and back returns to Home', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      LeruaZakupApp(appDatabase: _testAppDatabase()),
-    );
+    await tester.pumpWidget(LeruaZakupApp(appDatabase: _testAppDatabase()));
 
     await tester.tap(find.byKey(const ValueKey('expand-calendar')));
     await tester.pumpAndSettle();
