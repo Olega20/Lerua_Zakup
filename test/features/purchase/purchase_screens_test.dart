@@ -80,9 +80,12 @@ void main() {
         find.byKey(ValueKey('purchase-quantity-$firstLineId')),
         '7.5',
       );
+      FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
       await tester.tap(find.byTooltip('Сохранить и выйти'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle(timeout: const Duration(seconds: 2));
 
       final saved = await repository.lines(operationId);
       expect(saved.first['quantity'], 7.5);
