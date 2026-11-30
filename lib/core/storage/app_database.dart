@@ -160,9 +160,15 @@ class AppDatabase {
             });
           }
           if (oldVersion < 10) {
-            await db.execute("ALTER TABLE suppliers ADD COLUMN preferred_contact_method TEXT NOT NULL DEFAULT 'share'");
-            await db.execute('''CREATE TABLE business_operation_supplier_cards(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT, calendar_date TEXT NOT NULL, request_status TEXT NOT NULL DEFAULT 'not_sent' CHECK(request_status IN ('not_sent','not_confirmed','confirmed')), UNIQUE(operation_id,supplier_id))''');
-            await db.execute('CREATE INDEX business_operation_supplier_cards_date_idx ON business_operation_supplier_cards(calendar_date,supplier_id)');
+            await db.execute(
+              "ALTER TABLE suppliers ADD COLUMN preferred_contact_method TEXT NOT NULL DEFAULT 'share'",
+            );
+            await db.execute(
+              '''CREATE TABLE business_operation_supplier_cards(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT, calendar_date TEXT NOT NULL, request_status TEXT NOT NULL DEFAULT 'not_sent' CHECK(request_status IN ('not_sent','not_confirmed','confirmed')), UNIQUE(operation_id,supplier_id))''',
+            );
+            await db.execute(
+              'CREATE INDEX business_operation_supplier_cards_date_idx ON business_operation_supplier_cards(calendar_date,supplier_id)',
+            );
             await db.insert('schema_migrations', {
               'version': 10,
               'applied_at': DateTime.now().millisecondsSinceEpoch,
