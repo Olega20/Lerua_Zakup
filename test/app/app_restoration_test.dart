@@ -1,7 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/app/app.dart';
+import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+AppDatabase _testAppDatabase() => AppDatabase(
+  databaseFactory: databaseFactoryFfi,
+  databasePath: inMemoryDatabasePath,
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -12,7 +18,8 @@ void main() {
     'uses an Android restoration scope and restorable calendar route',
     (tester) async {
       await tester.pumpWidget(
-        const LeruaZakupApp(
+        LeruaZakupApp(
+          appDatabase: _testAppDatabase(),
           appVersionOverride: '1.0.0+1',
           startApiTaskDispatcher: false,
         ),
@@ -32,7 +39,8 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const LeruaZakupApp(
+      LeruaZakupApp(
+        appDatabase: _testAppDatabase(),
         appVersionOverride: '1.0.0+1',
         startApiTaskDispatcher: false,
       ),
@@ -49,6 +57,7 @@ void main() {
     var exitCalls = 0;
     await tester.pumpWidget(
       LeruaZakupApp(
+        appDatabase: _testAppDatabase(),
         startApiTaskDispatcher: false,
         appVersionOverride: '1.0.0+1',
         onExitRequested: () => exitCalls++,
