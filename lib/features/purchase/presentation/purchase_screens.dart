@@ -491,8 +491,12 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           itemBuilder: (context, itemIndex) {
                             final line = lines[itemIndex];
                             return ListTile(
-                              title: Text(line['product_name_snapshot'] as String),
-                              subtitle: Text(line['uom_name_snapshot'] as String),
+                              title: Text(
+                                line['product_name_snapshot'] as String,
+                              ),
+                              subtitle: Text(
+                                line['uom_name_snapshot'] as String,
+                              ),
                               trailing: _quantityField(line),
                               onTap: () => setState(() {
                                 index = itemIndex;
@@ -512,16 +516,24 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                                     children: [
                                       Text(
                                         '${index + 1} из ${lines.length}',
-                                        style: Theme.of(context).textTheme.labelLarge,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelLarge,
                                       ),
                                       const SizedBox(height: 16),
                                       Text(
-                                        lines[index]['product_name_snapshot'] as String,
+                                        lines[index]['product_name_snapshot']
+                                            as String,
                                         textAlign: TextAlign.center,
-                                        style: Theme.of(context).textTheme.headlineSmall,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .headlineSmall,
                                       ),
                                       const SizedBox(height: 8),
-                                      Text(lines[index]['uom_name_snapshot'] as String),
+                                      Text(
+                                        lines[index]['uom_name_snapshot']
+                                            as String,
+                                      ),
                                       const SizedBox(height: 24),
                                       _quantityField(lines[index]),
                                     ],
@@ -545,10 +557,13 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                                   Expanded(
                                     child: FilledButton(
                                       onPressed: index >= lines.length - 1
-                                          ? () => setState(() => listMode = true)
+                                          ? () =>
+                                                setState(() => listMode = true)
                                           : () => setState(() => index++),
                                       child: Text(
-                                        index >= lines.length - 1 ? 'К списку' : 'Далее',
+                                        index >= lines.length - 1
+                                            ? 'К списку'
+                                            : 'Далее',
                                       ),
                                     ),
                                   ),
