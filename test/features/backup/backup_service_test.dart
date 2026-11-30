@@ -44,6 +44,7 @@ void main() {
             case 'readBackupFile':
               return backupBytes;
             case 'deleteBackupFile':
+            case 'shareBackupFile':
               return true;
             default:
               return null;
@@ -67,6 +68,7 @@ void main() {
         'is_present': 1,
       });
       final service = BackupService(database: database);
+      expect(await service.folderUri(), 'app://backups');
       expect(await service.journalRetentionDays(), 30);
       await service.setJournalRetentionDays(60);
       expect(await service.journalRetentionDays(), 60);
@@ -75,6 +77,7 @@ void main() {
       expect(backupBytes, isNotNull);
       expect(utf8.decode(backupBytes!.take(15).toList()), 'SQLite format 3');
       expect(await service.lastBackupAt(), isNotNull);
+      await service.shareBackup(backupName);
 
       await service.exportData(table: 'products', format: 'json');
       expect(written.any((name) => name.endsWith('.json')), isTrue);
