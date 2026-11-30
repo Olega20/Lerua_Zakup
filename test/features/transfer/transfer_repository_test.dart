@@ -102,7 +102,7 @@ void main() {
   test('draft quantity is persisted and completed transfer remains editable in history', () async {
     final (database, repository) = await createTransferRepository();
     try {
-      final id = await repository.createDraft();
+      final id = await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
       final row = (await repository.lines(id)).first;
       await repository.updateQuantity(
         operationId: id,
@@ -131,13 +131,13 @@ void main() {
     () async {
       final (database, repository) = await createTransferRepository();
       try {
-        final first = await repository.createDraft();
-        await repository.createDraft();
-        await repository.createDraft();
+        final first = await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
+        await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
+        await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
         expect(await repository.drafts(), hasLength(3));
-        await expectLater(repository.createDraft(), throwsA(isA<StateError>()));
+        await expectLater(repository.createDraft(selectedLocationsByWarehouse: {1: {1}}), throwsA(isA<StateError>()));
         await repository.deleteTransfer(first);
-        await repository.createDraft();
+        await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
         expect(await repository.drafts(), hasLength(3));
       } finally {
         await database.close();
@@ -149,7 +149,7 @@ void main() {
   test('completed transfer can be deleted together with its lines', () async {
     final (database, repository) = await createTransferRepository();
     try {
-      final id = await repository.createDraft();
+      final id = await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
       await repository.completeDraft(id);
       await repository.deleteTransfer(id);
       expect(await repository.completedTransfers(), isEmpty);
