@@ -61,19 +61,19 @@ void main() {
         ),
       );
       await tester.tap(find.text('Открыть закупку'));
-      await tester.pumpAndSettle();
+      await tester.pumpAndSettle(timeout: const Duration(seconds: 2));
 
       expect(find.text('Шуруп UI'), findsOneWidget);
       await tester.tap(find.byTooltip('Поштучный режим'));
-      await tester.pumpAndSettle();
+      await tester.pumpAndSettle(timeout: const Duration(seconds: 2));
       expect(find.text('1 из 2'), findsOneWidget);
 
       await tester.tap(find.text('Далее'));
-      await tester.pumpAndSettle();
+      await tester.pumpAndSettle(timeout: const Duration(seconds: 2));
       expect(find.text('2 из 2'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Список товаров'));
-      await tester.pumpAndSettle();
+      await tester.pumpAndSettle(timeout: const Duration(seconds: 2));
       expect(find.text('Шуруп UI'), findsOneWidget);
 
       await tester.enterText(
