@@ -38,7 +38,7 @@ void main() {
       await controller.initialize();
 
       controller.didChangeAppLifecycleState(AppLifecycleState.inactive);
-      expect(systemUi.immersiveCalls, 1);
+      expect(systemUi.systemBarsCalls, 1);
 
       controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await Future<void>.delayed(Duration.zero);
