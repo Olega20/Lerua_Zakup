@@ -172,7 +172,7 @@ class PurchaseRepository {
         'business_status': 'completed',
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
-      where: "id = ? AND operation_type = 'purchase' AND business_status IN ('draft', 'completed')",
+      where: "id = ? AND operation_type = 'purchase' AND business_status = 'draft'",
       whereArgs: [operationId],
     );
     if (changed != 1) {
