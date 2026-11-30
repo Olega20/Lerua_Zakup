@@ -67,6 +67,7 @@ jobs:
             test/features/references/inventory_session_screen_test.dart \
             test/features/references/inventory_home_screen_test.dart \
             test/features/purchase/purchase_repository_test.dart \
+            test/features/purchase/purchase_screens_test.dart \
             test/features/backup/backup_service_test.dart
 
       - name: Commit formatting changes
