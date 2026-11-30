@@ -19,28 +19,25 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
   List<Map<String, Object?>> organizations = [];
   List<Map<String, Object?>> warehouses = [];
   bool loading = true;
+  bool refreshing = false;
+  Future<void>? _initialLocalLoad;
 
   @override
   void initState() {
     super.initState();
-    load();
+    _initialLocalLoad = _loadLocalData();
+    unawaited(_initialLocalLoad!.then((_) => _refreshInBackground()));
   }
 
-  Future<void> load() async {
-    setState(() => loading = true);
+  /// Reads only SQLite data. The screen and draft creation never wait for
+  /// network requests to MoySklad.
+  Future<void> _loadLocalData() async {
     try {
       final values = await Future.wait([
         widget.repository.inventorySessions(),
         widget.repository.organizations(),
         widget.repository.warehouses(),
       ]);
-      List<Map<String, dynamic>> remote = [];
-      String? remoteError;
-      try {
-        remote = await widget.repository.moySkladInventories();
-      } catch (error) {
-        remoteError = error.toString();
-      }
       if (!mounted) return;
       setState(() {
         sessions = values[0]
@@ -48,23 +45,78 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
             .toList();
         organizations = values[1];
         warehouses = values[2];
-        remoteInventories = remote;
-        remoteLoadError = remoteError;
         loading = false;
       });
     } catch (error) {
-      if (mounted) setState(() => loading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Не удалось загрузить инвентаризации: $error'),
-          ),
-        );
-      }
+      if (!mounted) return;
+      setState(() => loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось загрузить локальные данные: $error')),
+      );
     }
   }
 
+  /// Refreshes reference data and MoySklad documents independently of the UI.
+  Future<void> _refreshInBackground() async {
+    if (refreshing) return;
+    setState(() => refreshing = true);
+
+    List<Map<String, dynamic>>? remote;
+    String? remoteError;
+    final remoteFuture = widget.repository.moySkladInventories().then((rows) {
+      remote = rows;
+    }).catchError((Object error) {
+      remoteError = error.toString();
+    });
+
+    String? referenceError;
+    try {
+      await Future.wait<void>([
+        widget.repository.syncOrganizations(),
+        widget.repository.syncWarehouses(),
+      ]);
+    } catch (error) {
+      referenceError = error.toString();
+    }
+
+    try {
+      final values = await Future.wait([
+        widget.repository.inventorySessions(),
+        widget.repository.organizations(),
+        widget.repository.warehouses(),
+      ]);
+      await remoteFuture;
+      if (!mounted) return;
+      setState(() {
+        sessions = values[0]
+            .where((session) => session['status'] != 'completed')
+            .toList();
+        organizations = values[1];
+        warehouses = values[2];
+        if (remote != null) remoteInventories = remote!;
+        remoteLoadError = remoteError ?? referenceError;
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось обновить данные: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => refreshing = false);
+    }
+  }
+
+  Future<void> load() async {
+    await _loadLocalData();
+    if (mounted) unawaited(_refreshInBackground());
+  }
+
   Future<void> createDraft() async {
+    // The local database is the only prerequisite. A background MoySklad
+    // refresh must not disable creating a draft from cached references.
+    await _initialLocalLoad;
+    if (!mounted) return;
     if (organizations.isEmpty || warehouses.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -170,7 +222,19 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('Инвентаризация'),
-      actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))],
+      actions: [
+        IconButton(
+          tooltip: refreshing ? 'Обновление данных…' : 'Обновить',
+          onPressed: refreshing ? null : load,
+          icon: refreshing
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh),
+        ),
+      ],
     ),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: createDraft,
