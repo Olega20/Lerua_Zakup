@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.StatFs
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -66,38 +67,58 @@ class MainActivity : FlutterActivity() {
                     }
                     "writeBackupFile" -> {
                         try {
-                            val tree = Uri.parse(call.argument<String>("folderUri")!!)
+                            val folder = call.argument<String>("folderUri")!!
                             val name = call.argument<String>("fileName")!!
                             val bytes = call.argument<ByteArray>("bytes")!!
-                            val treeId = DocumentsContract.getTreeDocumentId(tree)
-                            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
-                            val file = DocumentsContract.createDocument(contentResolver, parent,
-                                "application/octet-stream", name)
-                                ?: throw IllegalStateException("Не удалось создать файл резервной копии")
-                            contentResolver.openOutputStream(file, "wt")!!.use { it.write(bytes) }
-                            result.success(file.toString())
+                            if (folder == "app://backups") {
+                                val directory = File(filesDir, "backups").apply { mkdirs() }
+                                val file = File(directory, name)
+                                file.writeBytes(bytes)
+                                result.success(file.absolutePath)
+                            } else {
+                                val tree = Uri.parse(folder)
+                                val treeId = DocumentsContract.getTreeDocumentId(tree)
+                                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
+                                val file = DocumentsContract.createDocument(contentResolver, parent,
+                                    "application/octet-stream", name)
+                                    ?: throw IllegalStateException("Не удалось создать файл резервной копии")
+                                contentResolver.openOutputStream(file, "wt")!!.use { it.write(bytes) }
+                                result.success(file.toString())
+                            }
                         } catch (error: Exception) {
                             result.error("backup_write_failed", error.javaClass.simpleName, null)
                         }
                     }
                     "listBackupFiles" -> {
                         try {
-                            val tree = Uri.parse(call.argument<String>("folderUri")!!)
-                            val treeId = DocumentsContract.getTreeDocumentId(tree)
-                            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
+                            val folder = call.argument<String>("folderUri")!!
                             val files = mutableListOf<Map<String, Any?>>()
-                            contentResolver.query(children,
-                                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                                    DocumentsContract.Document.COLUMN_LAST_MODIFIED),
-                                null, null, null)?.use { cursor ->
-                                while (cursor.moveToNext()) {
-                                    val id = cursor.getString(0)
+                            if (folder == "app://backups") {
+                                val directory = File(filesDir, "backups")
+                                directory.listFiles()?.filter { it.isFile }?.forEach { file ->
                                     files.add(mapOf(
-                                        "name" to cursor.getString(1),
-                                        "modified" to cursor.getLong(2),
-                                        "uri" to DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
+                                        "name" to file.name,
+                                        "modified" to file.lastModified(),
+                                        "uri" to "app-backup:///" + Uri.encode(file.name)
                                     ))
+                                }
+                            } else {
+                                val tree = Uri.parse(folder)
+                                val treeId = DocumentsContract.getTreeDocumentId(tree)
+                                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
+                                contentResolver.query(children,
+                                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                                        DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+                                    null, null, null)?.use { cursor ->
+                                    while (cursor.moveToNext()) {
+                                        val id = cursor.getString(0)
+                                        files.add(mapOf(
+                                            "name" to cursor.getString(1),
+                                            "modified" to cursor.getLong(2),
+                                            "uri" to DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
+                                        ))
+                                    }
                                 }
                             }
                             result.success(files)
@@ -107,10 +128,33 @@ class MainActivity : FlutterActivity() {
                     }
                     "deleteBackupFile" -> {
                         try {
-                            result.success(DocumentsContract.deleteDocument(
-                                contentResolver, Uri.parse(call.argument<String>("uri")!!)))
+                            val uri = Uri.parse(call.argument<String>("uri")!!)
+                            if (uri.scheme == "app-backup") {
+                                val name = uri.lastPathSegment ?: throw IllegalArgumentException("Invalid backup name")
+                                val file = File(File(filesDir, "backups"), name)
+                                result.success(!file.exists() || file.delete())
+                            } else {
+                                result.success(DocumentsContract.deleteDocument(contentResolver, uri))
+                            }
                         } catch (error: Exception) {
                             result.error("backup_delete_failed", error.javaClass.simpleName, null)
+                        }
+                    }
+                    "shareBackupFile" -> {
+                        try {
+                            val name = call.argument<String>("fileName")!!
+                            val file = File(File(filesDir, "backups"), name)
+                            if (!file.isFile) throw IllegalStateException("Резервная копия не найдена")
+                            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/octet-stream"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(sendIntent, "Отправить резервную копию"))
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.error("backup_share_failed", error.javaClass.simpleName, null)
                         }
                     }
                     "readBackupFile" -> {
