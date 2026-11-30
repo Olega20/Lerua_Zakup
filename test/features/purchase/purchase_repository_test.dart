@@ -79,7 +79,11 @@ void main() {
     () async {
       final (database, repository) = await createRepository();
       try {
-        final id = await repository.createDraft(selectedLocationsByWarehouse: {1: {1}});
+        final id = await repository.createDraft(
+          selectedLocationsByWarehouse: {
+            1: {1},
+          },
+        );
         final rows = await repository.lines(id);
         expect(rows, hasLength(4));
         expect(rows.map((row) => row['product_name_snapshot']).toSet(), {
