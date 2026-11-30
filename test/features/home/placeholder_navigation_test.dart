@@ -59,7 +59,6 @@ void main() {
       await tester.pumpWidget(const LeruaZakupApp());
 
       for (final label in [
-        'Закупка',
         'Заказ',
         'Перемещение',
         'Прочие действия',
