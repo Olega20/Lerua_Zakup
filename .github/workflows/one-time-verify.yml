@@ -65,6 +65,7 @@ jobs:
             lib/features/warehouse_journal/presentation/warehouse_journal_screen.dart \
             test/app/app_lifecycle_test.dart \
             test/app/app_smoke_test.dart \
+            test/app/app_restoration_test.dart \
             test/core/storage/app_database_test.dart \
             test/features/connectivity/moysklad_api_client_test.dart \
             test/features/connectivity/api_task_dispatcher_test.dart \
