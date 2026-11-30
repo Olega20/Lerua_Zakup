@@ -1596,7 +1596,7 @@ class ReferenceDataRepository {
     final values = {
       'moysklad_id': id,
       'name': name,
-      'phone': r['phone']?.toString(),
+      'phone': (old.isNotEmpty && (old.first['phone'] as String?)?.trim().isNotEmpty == true) ? old.first['phone'] : r['phone']?.toString(),
       'relevance_status': old.isEmpty ? 'other' : old.first['relevance_status'],
       'payment_method_id': old.isEmpty ? null : old.first['payment_method_id'],
       'last_synced_at': DateTime.now().millisecondsSinceEpoch,
@@ -1641,6 +1641,23 @@ class ReferenceDataRepository {
       whereArgs: [id],
     ),
   );
+  Future<void> updateSupplierContact({
+    required int supplierId,
+    required String phone,
+    required String method,
+  }) async {
+    if (!{'telegram', 'sms', 'share'}.contains(method)) {
+      throw ArgumentError.value(method);
+    }
+    await (await _db).update(
+      'suppliers',
+      {'phone': phone.trim().isEmpty ? null : phone.trim(),
+       'preferred_contact_method': method},
+      where: 'id=?',
+      whereArgs: [supplierId],
+    );
+  }
+
   Future<List<Map<String, Object?>>> supplierPaymentDetails(int id) =>
       (_db.then(
         (d) => d.rawQuery(

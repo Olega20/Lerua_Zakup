@@ -22,7 +22,7 @@ class AppDatabase {
     final db = await _factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 9,
+        version: 10,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
@@ -159,6 +159,15 @@ class AppDatabase {
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
           }
+          if (oldVersion < 10) {
+            await db.execute("ALTER TABLE suppliers ADD COLUMN preferred_contact_method TEXT NOT NULL DEFAULT 'share'");
+            await db.execute('''CREATE TABLE business_operation_supplier_cards(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT, calendar_date TEXT NOT NULL, request_status TEXT NOT NULL DEFAULT 'not_sent' CHECK(request_status IN ('not_sent','not_confirmed','confirmed')), UNIQUE(operation_id,supplier_id))''');
+            await db.execute('CREATE INDEX business_operation_supplier_cards_date_idx ON business_operation_supplier_cards(calendar_date,supplier_id)');
+            await db.insert('schema_migrations', {
+              'version': 10,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
         },
       ),
     );
@@ -232,7 +241,7 @@ class AppDatabase {
     'CREATE INDEX product_warehouse_stock_product_idx ON product_warehouse_stock(product_id)',
     '''CREATE TABLE organizations(id INTEGER PRIMARY KEY AUTOINCREMENT, moysklad_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, is_archived INTEGER NOT NULL DEFAULT 0, is_present INTEGER NOT NULL DEFAULT 1, last_synced_at INTEGER, raw_sync_json TEXT)''',
     '''CREATE TABLE payment_methods(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, organization_id INTEGER UNIQUE REFERENCES organizations(id) ON DELETE RESTRICT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''',
-    '''CREATE TABLE suppliers(id INTEGER PRIMARY KEY AUTOINCREMENT, moysklad_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, phone TEXT, relevance_status TEXT NOT NULL DEFAULT 'other' CHECK(relevance_status IN ('current','other')), payment_method_id INTEGER REFERENCES payment_methods(id) ON DELETE RESTRICT, last_synced_at INTEGER, raw_sync_json TEXT)''',
+    '''CREATE TABLE suppliers(id INTEGER PRIMARY KEY AUTOINCREMENT, moysklad_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, phone TEXT, preferred_contact_method TEXT NOT NULL DEFAULT 'share' CHECK(preferred_contact_method IN ('telegram','sms','share')), relevance_status TEXT NOT NULL DEFAULT 'other' CHECK(relevance_status IN ('current','other')), payment_method_id INTEGER REFERENCES payment_methods(id) ON DELETE RESTRICT, last_synced_at INTEGER, raw_sync_json TEXT)''',
     '''CREATE TABLE product_supplier_assignments(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL UNIQUE REFERENCES products(id) ON DELETE CASCADE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT, assigned_at INTEGER NOT NULL)''',
     'CREATE INDEX product_supplier_assignments_supplier_idx ON product_supplier_assignments(supplier_id)',
     'CREATE INDEX suppliers_name_idx ON suppliers(name COLLATE NOCASE)',
