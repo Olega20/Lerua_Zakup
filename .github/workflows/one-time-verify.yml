@@ -49,6 +49,8 @@ jobs:
             lib/features/references/data/reference_data_repository.dart \
             lib/features/references/presentation/product_inventory_screens.dart \
             lib/features/references/presentation/inventory_screens.dart \
+            lib/features/purchase/data/purchase_repository.dart \
+            lib/features/purchase/presentation/purchase_screens.dart \
             lib/features/references/presentation/reference_screens.dart \
             lib/features/backup/data/backup_service.dart \
             lib/features/backup/presentation/backup_screen.dart \
@@ -64,6 +66,7 @@ jobs:
             test/features/references/reference_data_repository_test.dart \
             test/features/references/inventory_session_screen_test.dart \
             test/features/references/inventory_home_screen_test.dart \
+            test/features/purchase/purchase_repository_test.dart \
             test/features/backup/backup_service_test.dart
 
       - name: Commit formatting changes
