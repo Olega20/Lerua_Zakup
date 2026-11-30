@@ -54,7 +54,9 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
       if (!mounted) return;
       setState(() => loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось загрузить локальные данные: $error')),
+        SnackBar(
+          content: Text('Не удалось загрузить локальные данные: $error'),
+        ),
       );
     }
   }
@@ -66,11 +68,14 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
 
     List<Map<String, dynamic>>? remote;
     String? remoteError;
-    final remoteFuture = widget.repository.moySkladInventories().then((rows) {
-      remote = rows;
-    }).catchError((Object error) {
-      remoteError = error.toString();
-    });
+    final remoteFuture = widget.repository
+        .moySkladInventories()
+        .then((rows) {
+          remote = rows;
+        })
+        .catchError((Object error) {
+          remoteError = error.toString();
+        });
 
     String? referenceError;
     try {
@@ -102,13 +107,19 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
       });
       if (referenceError != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось обновить организации и склады: $referenceError')),
+          SnackBar(
+            content: Text(
+              'Не удалось обновить организации и склады: $referenceError',
+            ),
+          ),
         );
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось обновить локальные данные: $error')),
+          SnackBar(
+            content: Text('Не удалось обновить локальные данные: $error'),
+          ),
         );
       }
     } finally {
