@@ -51,9 +51,9 @@ jobs:
             lib/features/references/presentation/inventory_screens.dart \
             lib/features/purchase/data/purchase_repository.dart \
             lib/features/purchase/presentation/purchase_screens.dart \
-            lib/features/order/data/order_repository.dart \\
-            lib/features/order/presentation/order_screens.dart \\
-            lib/features/transfer/data/transfer_repository.dart \\
+            lib/features/order/data/order_repository.dart \
+            lib/features/order/presentation/order_screens.dart \
+            lib/features/transfer/data/transfer_repository.dart \
             lib/features/transfer/presentation/transfer_screens.dart \
             lib/features/references/presentation/reference_screens.dart \
             lib/features/backup/data/backup_service.dart \
@@ -73,9 +73,9 @@ jobs:
             test/features/references/inventory_home_screen_test.dart \
             test/features/purchase/purchase_repository_test.dart \
             test/features/purchase/purchase_screens_test.dart \
-            test/features/order/order_repository_test.dart \\
-            test/features/order/order_screens_test.dart \\
-            test/features/transfer/transfer_repository_test.dart \\
+            test/features/order/order_repository_test.dart \
+            test/features/order/order_screens_test.dart \
+            test/features/transfer/transfer_repository_test.dart \
             test/features/transfer/transfer_screens_test.dart \
             test/features/backup/backup_service_test.dart
 
