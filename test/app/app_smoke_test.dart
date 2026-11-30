@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/app/app.dart';
+import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/core/storage/preferences_store.dart';
 import 'package:lerua_zakup/core/storage/secure_token_store.dart';
 import 'package:lerua_zakup/features/settings/data/settings_repository.dart';
@@ -43,6 +44,11 @@ class _SmokeSecureTokenStore implements SecureTokenStore {
   Future<void> deleteToken() async => token = null;
 }
 
+AppDatabase _testAppDatabase() => AppDatabase(
+  databaseFactory: databaseFactoryFfi,
+  databasePath: inMemoryDatabasePath,
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -61,6 +67,7 @@ void main() {
     await tester.pumpWidget(
       LeruaZakupApp(
         startApiTaskDispatcher: false,
+        appDatabase: _testAppDatabase(),
         settingsRepository: repository,
         appVersionOverride: '1.0.0+1',
       ),
