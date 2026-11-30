@@ -14,7 +14,7 @@ class PurchaseRepository {
   Future<List<Map<String, Object?>>> drafts() async {
     return (await _db).query(
       'business_operations',
-      where: "operation_type = 'purchase' AND business_status IN ('draft', 'completed')",
+      where: "operation_type = 'purchase' AND business_status = 'draft'",
       orderBy: 'updated_at DESC, id DESC',
     );
   }
@@ -141,7 +141,7 @@ class PurchaseRepository {
       final operations = await txn.query(
         'business_operations',
         columns: ['id'],
-        where: "id = ? AND operation_type = 'purchase' AND business_status = 'draft'",
+        where: "id = ? AND operation_type = 'purchase' AND business_status IN ('draft', 'completed')",
         whereArgs: [operationId],
         limit: 1,
       );
@@ -172,7 +172,7 @@ class PurchaseRepository {
         'business_status': 'completed',
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
-      where: "id = ? AND operation_type = 'purchase' AND business_status = 'draft'",
+      where: "id = ? AND operation_type = 'purchase' AND business_status IN ('draft', 'completed')",
       whereArgs: [operationId],
     );
     if (changed != 1) {
