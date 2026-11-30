@@ -486,7 +486,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       appBar: AppBar(
         title: Text(
           widget.isCompletedRecord
-              ? 'Редактирование перемещение'
+              ? 'Редактирование перемещения'
               : 'Перемещение',
         ),
         leading: IconButton(
