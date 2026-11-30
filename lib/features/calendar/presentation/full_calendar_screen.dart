@@ -442,7 +442,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 ),
                                 title: Text(supplierName),
                                 subtitle: Text(
-                                  '$productsCount товаров на ${warehouses.length} ${_warehouseWord(warehouses.length)}',
+                                  '$productsCount товаров на ${warehouses.length} ${_warehouseWord(warehouses.length)} • ${_requestStatusLabel(card['request_status'])} • ${_dateLabel(DateTime.tryParse(card['supplier_calendar_date'] as String? ?? '') ?? _selectedDate)}',
                                 ),
                                 children: [
                                   Padding(
@@ -652,6 +652,12 @@ String _warehouseWord(int count) {
   }
   return 'складов';
 }
+
+String _requestStatusLabel(Object? status) => switch (status) {
+  'confirmed' => 'Заявка подтверждена',
+  'not_confirmed' => 'Заявка не подтверждена',
+  _ => 'Заявка не отправлена',
+};
 
 String _operationLabel(Object? type) => switch (type) {
   'purchase' => 'Закупка',
