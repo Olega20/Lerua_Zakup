@@ -100,7 +100,9 @@ void main() {
       ]),
     );
 
-    final operationLineColumns = await db.rawQuery('PRAGMA table_info(business_operation_lines)');
+    final operationLineColumns = await db.rawQuery(
+      'PRAGMA table_info(business_operation_lines)',
+    );
     expect(
       operationLineColumns.map((row) => row['name']),
       contains('received_at'),
