@@ -710,6 +710,32 @@ void main() {
   );
 
   test(
+    'manually edited supplier phone and preferred contact survive remote refresh',
+    () async {
+      await repository.openSupplierCard({
+        'id': 'manual-phone-supplier',
+        'name': 'Поставщик',
+        'phone': '111',
+      });
+      final supplier = (await repository.suppliers(status: 'other')).single;
+      await repository.updateSupplierContact(
+        supplierId: supplier['id'] as int,
+        phone: '+79990001122',
+        method: 'telegram',
+      );
+      await repository.openSupplierCard({
+        'id': 'manual-phone-supplier',
+        'name': 'Поставщик',
+        'phone': '222',
+      });
+      final refreshed = (await repository.suppliers(status: 'other')).single;
+      expect(refreshed['phone'], '+79990001122');
+      expect(refreshed['phone_is_custom'], 1);
+      expect(refreshed['preferred_contact_method'], 'telegram');
+    },
+  );
+
+  test(
     'product refresh resolves a missing UOM name from its metadata link',
     () async {
       api.omitProductUomName = true;
