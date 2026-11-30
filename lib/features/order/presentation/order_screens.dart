@@ -41,7 +41,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
       if (!mounted) return;
       setState(() => loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось загрузить закупки: $error')),
+        SnackBar(content: Text('Не удалось загрузить заказы: $error')),
       );
     }
   }
@@ -65,7 +65,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось создать закупку: $error')),
+          SnackBar(content: Text('Не удалось создать заказ: $error')),
         );
       }
     } finally {
@@ -88,7 +88,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Удалить черновик закупки?'),
+        title: const Text('Удалить черновик заказы?'),
         content: const Text(
           'Все введённые в этом черновике количества будут удалены.',
         ),
@@ -130,7 +130,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Удалить закупку?'),
+        title: const Text('Удалить заказ?'),
         content: const Text(
           'Запись и все сохранённые в ней позиции будут удалены без возможности восстановления.',
         ),
@@ -153,7 +153,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось удалить закупку: $error')),
+          SnackBar(content: Text('Не удалось удалить заказ: $error')),
         );
       }
     }
@@ -180,7 +180,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.add),
-      label: const Text('Новая закупка'),
+      label: const Text('Новый заказ'),
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
@@ -201,7 +201,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
                     child: ListTile(
                       leading: const Icon(Icons.edit_note),
                       title: Text(
-                        'Черновик закупки ${_orderDate(draft['created_at'])}',
+                        'Черновик заказы ${_orderDate(draft['created_at'])}',
                       ),
                       subtitle: Text(
                         'Сохранён ${_orderDateTime(draft['updated_at'])}',
@@ -226,14 +226,14 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
               const Padding(
                 padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
                 child: Text(
-                  'Завершённые закупки',
+                  'Завершённые заказы',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
               if (completed.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(12),
-                  child: Text('Завершённых закупок пока нет'),
+                  child: Text('Завершённых заказов пока нет'),
                 ),
               ...completed.map(
                 (operation) => Card(
@@ -385,9 +385,9 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Завершить закупку?'),
+          title: const Text('Завершить заказ?'),
           content: const Text(
-            'После завершения закупка появится в списке сохранённых записей и будет доступна только для просмотра.',
+            'После завершения заказ появится в списке сохранённых записей и будет доступна только для просмотра.',
           ),
           actions: [
             TextButton(
@@ -411,7 +411,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось завершить закупку: $error')),
+          SnackBar(content: Text('Не удалось завершить заказ: $error')),
         );
       }
     } finally {
@@ -582,7 +582,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                       child: FilledButton.icon(
                         onPressed: saving || leaving ? null : complete,
                         icon: const Icon(Icons.check),
-                        label: const Text('Завершить закупку'),
+                        label: const Text('Завершить заказ'),
                       ),
                     ),
                   ),
