@@ -433,11 +433,12 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 initiallyExpanded: false,
                                 leading: CircleAvatar(
                                   radius: 7,
-                                  backgroundColor: switch (card['request_status']) {
-                                    'confirmed' => Colors.green,
-                                    'not_confirmed' => Colors.orange,
-                                    _ => Colors.red,
-                                  },
+                                  backgroundColor:
+                                      switch (card['request_status']) {
+                                        'confirmed' => Colors.green,
+                                        'not_confirmed' => Colors.orange,
+                                        _ => Colors.red,
+                                      },
                                 ),
                                 title: Text(supplierName),
                                 subtitle: Text(
@@ -462,11 +463,15 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         ),
                                         IconButton(
                                           tooltip: 'Изменить дату поставки',
-                                          onPressed: () =>
-                                              _changeSupplierCardDate(
-                                                card['supplier_card_id'] as int,
-                                                DateTime.tryParse(card['supplier_calendar_date'] as String? ?? '') ?? _selectedDate,
-                                              ),
+                                          onPressed: () => _changeSupplierCardDate(
+                                            card['supplier_card_id'] as int,
+                                            DateTime.tryParse(
+                                                  card['supplier_calendar_date']
+                                                          as String? ??
+                                                      '',
+                                                ) ??
+                                                _selectedDate,
+                                          ),
                                           icon: const Icon(Icons.edit_calendar),
                                         ),
                                         DropdownButton<String>(
