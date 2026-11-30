@@ -41,6 +41,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     final restoredMonth =
         DateTime.tryParse(_restoredVisibleMonth.value) ?? widget.now;
     _visibleMonth = DateTime(restoredMonth.year, restoredMonth.month, 1);
+    _operations = widget.repository.operationsForDate(_selectedDate);
   }
 
   @override
