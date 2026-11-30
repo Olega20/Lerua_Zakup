@@ -13,6 +13,20 @@ void main() {
       databasePath: inMemoryDatabasePath,
     );
     final db = await database.database;
+    final warehouseId = await db.insert('warehouses', {
+      'moysklad_id': 'warehouse-1',
+      'name': 'Склад 1',
+    });
+    final locationId = await db.insert('storage_locations', {
+      'warehouse_id': warehouseId,
+      'name': 'Место 1',
+      'created_at': DateTime.now().millisecondsSinceEpoch,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    final supplierId = await db.insert('suppliers', {
+      'moysklad_id': 'supplier-1',
+      'name': 'Поставщик 1',
+    });
     Future<void> addProduct({
       required String id,
       required String name,
@@ -44,6 +58,19 @@ void main() {
     );
     await addProduct(id: 'archived', name: 'Архивный', archived: 1);
     await addProduct(id: 'missing', name: 'Удалён из каталога', present: 0);
+    for (final product in await db.query('products')) {
+      await db.insert('product_storage_assignments', {
+        'product_id': product['id'],
+        'warehouse_id': warehouseId,
+        'storage_location_id': locationId,
+        'assigned_at': DateTime.now().millisecondsSinceEpoch,
+      });
+      await db.insert('product_supplier_assignments', {
+        'product_id': product['id'],
+        'supplier_id': supplierId,
+        'assigned_at': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
     return (database, OrderRepository(database: database));
   }
 
@@ -52,7 +79,7 @@ void main() {
     () async {
       final (database, repository) = await createOrderRepository();
       try {
-        final id = await repository.createDraft();
+        final id = await repository.createDraft(selectedLocationsByWarehouse: {warehouseId: {locationId}});
         final rows = await repository.lines(id);
         expect(rows, hasLength(4));
         expect(rows.map((row) => row['product_name_snapshot']).toSet(), {
@@ -69,7 +96,7 @@ void main() {
   );
 
   test(
-    'draft quantity is persisted and completed order becomes read-only history',
+    'draft quantity is persisted and completed order remains editable in history',
     () async {
       final (database, repository) = await createOrderRepository();
       try {
