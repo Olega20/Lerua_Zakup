@@ -184,9 +184,14 @@ class AppDatabase {
             });
           }
           if (oldVersion < 12) {
-            await db.execute(
-              'ALTER TABLE business_operation_lines ADD COLUMN received_at INTEGER',
+            final lineTable = await db.rawQuery(
+              "SELECT name FROM sqlite_master WHERE type='table' AND name='business_operation_lines'",
             );
+            if (lineTable.isNotEmpty) {
+              await db.execute(
+                'ALTER TABLE business_operation_lines ADD COLUMN received_at INTEGER',
+              );
+            }
             await db.insert('schema_migrations', {
               'version': 12,
               'applied_at': DateTime.now().millisecondsSinceEpoch,
