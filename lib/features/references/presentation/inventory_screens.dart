@@ -268,7 +268,8 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
                     inventory['created']?.toString() ??
                     '';
                 final state = _inventoryRelatedName(inventory['state']);
-                final comment = inventory['description']?.toString().trim() ?? '';
+                final comment =
+                    inventory['description']?.toString().trim() ?? '';
                 return Card(
                   child: ListTile(
                     leading: const Icon(Icons.cloud_done_outlined),

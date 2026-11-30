@@ -887,9 +887,8 @@ class ReferenceDataRepository {
     try {
       final uid = session['session_uid'] as String;
       final selectedLocationNames = List<String>.from(
-        jsonDecode(
-          session['selected_location_names_json'] as String? ?? '[]',
-        ) as List,
+        jsonDecode(session['selected_location_names_json'] as String? ?? '[]')
+            as List,
       );
       // A previous POST may have reached MoySklad even if its response was lost.
       // externalCode makes retry idempotent: look up the document before creating it again.
@@ -951,7 +950,8 @@ class ReferenceDataRepository {
           body: {
             'name': '',
             if (selectedLocationNames.isNotEmpty)
-              'description': 'Места хранения: ${selectedLocationNames.join(', ')}',
+              'description':
+                  'Места хранения: ${selectedLocationNames.join(', ')}',
             'externalCode': 'LZ-$uid',
             'syncId': uid,
             'organization': {

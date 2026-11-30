@@ -276,7 +276,8 @@ class ApiTaskDispatcher {
         if (method != 'GET') {
           // Writes are never automatically retried. A timeout or server error
           // may happen after MoySklad has created the document.
-          final ambiguous = result.statusCode == 408 || result.statusCode >= 500;
+          final ambiguous =
+              result.statusCode == 408 || result.statusCode >= 500;
           await repository.finishAttempt(
             taskId: claim.task.id,
             attemptNumber: claim.attemptNumber,
