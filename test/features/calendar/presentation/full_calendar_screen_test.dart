@@ -28,6 +28,7 @@ void main() {
 
   testWidgets('opens on the current month and selects today', (tester) async {
     await pumpCalendar(tester);
+    await tester.pumpAndSettle();
 
     expect(find.text('Ноябрь'), findsOneWidget);
     expect(
