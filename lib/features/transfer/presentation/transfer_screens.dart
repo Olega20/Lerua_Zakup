@@ -41,7 +41,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
       if (!mounted) return;
       setState(() => loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось загрузить закупки: $error')),
+        SnackBar(content: Text('Не удалось загрузить перемещения: $error')),
       );
     }
   }
@@ -65,7 +65,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось создать закупку: $error')),
+          SnackBar(content: Text('Не удалось создать перемещение: $error')),
         );
       }
     } finally {
@@ -88,7 +88,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Удалить черновик закупки?'),
+        title: const Text('Удалить черновик перемещения?'),
         content: const Text(
           'Все введённые в этом черновике количества будут удалены.',
         ),
@@ -130,7 +130,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Удалить закупку?'),
+        title: const Text('Удалить перемещение?'),
         content: const Text(
           'Запись и все сохранённые в ней позиции будут удалены без возможности восстановления.',
         ),
@@ -153,7 +153,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось удалить закупку: $error')),
+          SnackBar(content: Text('Не удалось удалить перемещение: $error')),
         );
       }
     }
@@ -180,7 +180,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.add),
-      label: const Text('Новая закупка'),
+      label: const Text('Новое перемещение'),
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
@@ -201,7 +201,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
                     child: ListTile(
                       leading: const Icon(Icons.edit_note),
                       title: Text(
-                        'Черновик закупки ${_transferDate(draft['created_at'])}',
+                        'Черновик перемещения ${_transferDate(draft['created_at'])}',
                       ),
                       subtitle: Text(
                         'Сохранён ${_transferDateTime(draft['updated_at'])}',
@@ -226,14 +226,14 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
               const Padding(
                 padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
                 child: Text(
-                  'Завершённые закупки',
+                  'Завершённые перемещения',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
               if (completed.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(12),
-                  child: Text('Завершённых закупок пока нет'),
+                  child: Text('Завершённых перемещений пока нет'),
                 ),
               ...completed.map(
                 (operation) => Card(
@@ -385,9 +385,9 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Завершить закупку?'),
+          title: const Text('Завершить перемещение?'),
           content: const Text(
-            'После завершения закупка появится в списке сохранённых записей и будет доступна только для просмотра.',
+            'После завершения перемещение появится в списке сохранённых записей и будет доступна только для просмотра.',
           ),
           actions: [
             TextButton(
@@ -411,7 +411,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось завершить закупку: $error')),
+          SnackBar(content: Text('Не удалось завершить перемещение: $error')),
         );
       }
     } finally {
@@ -582,7 +582,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                       child: FilledButton.icon(
                         onPressed: saving || leaving ? null : complete,
                         icon: const Icon(Icons.check),
-                        label: const Text('Завершить закупку'),
+                        label: const Text('Завершить перемещение'),
                       ),
                     ),
                   ),
