@@ -113,7 +113,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Оприходовать'),
+            child: const Text('Свести к нулю'),
           ),
         ],
       ),
