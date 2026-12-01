@@ -1455,15 +1455,16 @@ class ReferenceDataRepository {
           )
           .toList();
       await api.requestPost(
-        uid: 'negative-stock-enter:' + uid,
-        type: 'negative_stock_enter',
+        uid: 'stock-zero-' + uid,
+        type: 'stock_zero_' + documentType,
         logicalQueue: 'inventory',
         path: '/entity/' + documentType,
         timeout: const Duration(minutes: 3),
         body: {
           'name': '',
-          'description':
-              'Автоматическое доведение отрицательных остатков до нуля',
+          'description': documentType == 'enter'
+              ? 'Автоматическое доведение отрицательных остатков до нуля'
+              : 'Автоматическое обнуление остатка на неназначенном складе',
           'externalCode': 'LZ-NEG-' + uid,
           'syncId': uid,
           'organization': {
@@ -1500,7 +1501,7 @@ class ReferenceDataRepository {
             ? 'Создано оприходование для доведения отрицательного остатка до нуля'
             : 'Создано списание для доведения положительного остатка до нуля',
         snapshot: {
-          'moysklad_document_type': 'enter',
+          'moysklad_document_type': documentType,
           'organization': organizationRows.single['name'],
           'warehouse': storeRows.single['name'],
           'products_count': positions.length,
