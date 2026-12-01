@@ -25,7 +25,9 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
   bool _calculatorMode = false;
 
   void _write(String value, {int? cursorOffset}) {
-    final offset = (cursorOffset ?? value.length).clamp(0, value.length).toInt();
+    final offset = (cursorOffset ?? value.length)
+        .clamp(0, value.length)
+        .toInt();
     widget.controller.value = TextEditingValue(
       text: value,
       selection: TextSelection.collapsed(offset: offset),
@@ -89,8 +91,7 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
       // Check only the number around the caret, not the last number in the
       // whole expression. This allows a decimal separator in e.g. 98.6-14.
       var tokenStart = start;
-      while (tokenStart > 0 &&
-          !_isExpressionDelimiter(text[tokenStart - 1])) {
+      while (tokenStart > 0 && !_isExpressionDelimiter(text[tokenStart - 1])) {
         tokenStart--;
       }
       var tokenEnd = end;
