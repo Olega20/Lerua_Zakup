@@ -1,0 +1,212 @@
+import 'package:material_ui/material_ui.dart';
+import '../data/reference_data_repository.dart';
+
+class NegativeStockScreen extends StatefulWidget {
+  const NegativeStockScreen({super.key, required this.repository});
+  final ReferenceDataRepository repository;
+  @override
+  State<NegativeStockScreen> createState() => _NegativeStockScreenState();
+}
+
+class _NegativeStockScreenState extends State<NegativeStockScreen> {
+  List<Map<String, Object?>> negative = [];
+  List<Map<String, Object?>> misplaced = [];
+  List<Map<String, Object?>> organizations = [];
+  final Set<String> selected = {};
+  String search = '';
+  bool loading = true;
+  bool posting = false;
+
+  String keyOf(Map<String, Object?> row) =>
+      row['product_id'].toString() + ':' + row['warehouse_moysklad_id'].toString();
+
+  @override
+  void initState() { super.initState(); load(); }
+
+  Future<void> load({bool synchronize = false}) async {
+    if (mounted) setState(() => loading = true);
+    try {
+      if (synchronize) await widget.repository.syncProducts();
+      final result = await Future.wait([
+        widget.repository.negativeStockItems(search: search),
+        widget.repository.misplacedStockItems(search: search),
+        widget.repository.organizations(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        negative = result[0];
+        misplaced = result[1];
+        organizations = result[2];
+        selected.removeWhere((key) => !negative.any((row) => keyOf(row) == key));
+        loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось загрузить остатки: ' + error.toString())),
+      );
+    }
+  }
+
+  Future<void> correct(List<Map<String, Object?>> items) async {
+    if (items.isEmpty || posting) return;
+    if (organizations.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Нет доступных организаций. Обновите справочники.')),
+      );
+      return;
+    }
+    final organization = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Организация для оприходования'),
+        children: organizations.map((row) => SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, row),
+          child: Text(row['name'] as String),
+        )).toList(),
+      ),
+    );
+    if (organization == null || !mounted) return;
+    final storeCount = items.map((row) => row['warehouse_moysklad_id']).toSet().length;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(items.length == 1 ? 'Оприходовать до 0?' : 'Оприходовать в 0?'),
+        content: Text(
+          'Будут созданы документы в МойСклад для ' + items.length.toString() +
+          ' складских позиций на ' + storeCount.toString() + ' складах.\nОрганизация: ' +
+          organization['name'].toString() + '.\nОстатки будут проверены повторно перед созданием.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Оприходовать')),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() => posting = true);
+    try {
+      final count = await widget.repository.enterNegativeStockToZero(
+        organizationMoyskladId: organization['moysklad_id'] as String,
+        items: items,
+      );
+      if (!mounted) return;
+      setState(() => selected.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Создано документов «Оприходование»: ' + count.toString())),
+      );
+      await load(synchronize: true);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось выполнить оприходование: ' + error.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => posting = false);
+    }
+  }
+
+  String quantity(Object? value) {
+    if (value is! num) return '—';
+    return value.toStringAsFixed(value % 1 == 0 ? 0 : 3);
+  }
+
+  Widget negativeTile(Map<String, Object?> row) {
+    final key = keyOf(row);
+    final checked = selected.contains(key);
+    final location = row['location_name']?.toString();
+    return ListTile(
+      selected: checked,
+      leading: selected.isEmpty
+          ? const Icon(Icons.inventory_2_outlined)
+          : Checkbox(value: checked, onChanged: (v) => setState(() {
+              if (v == true) { selected.add(key); } else { selected.remove(key); }
+            })),
+      title: Text(row['name'] as String),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(row['warehouse_name'].toString() + ' • Остаток: ' +
+          quantity(row['stock']) + ' ' + (row['uom_name']?.toString() ?? '')),
+        if (location != null) Text('Место хранения: ' + location),
+      ]),
+      onLongPress: posting ? null : () => setState(() => selected.add(key)),
+      onTap: posting ? null : () {
+        if (selected.isNotEmpty) {
+          setState(() { if (checked) { selected.remove(key); } else { selected.add(key); } });
+        } else { correct([row]); }
+      },
+    );
+  }
+
+  Widget misplacedTile(Map<String, Object?> row) => Container(
+    color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.35),
+    child: ListTile(
+      leading: Icon(Icons.location_off_outlined, color: Theme.of(context).colorScheme.error),
+      title: Text(row['name'] as String),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(row['warehouse_name'].toString() + ' • Остаток: ' +
+          quantity(row['stock']) + ' ' + (row['uom_name']?.toString() ?? '')),
+        Text('Назначено: ' + row['assigned_warehouse_name'].toString() +
+          ' • ' + row['location_name'].toString()),
+      ]),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(selected.isEmpty ? 'Товары в минусе' : 'Выбрано: ' + selected.length.toString()),
+      actions: [
+        if (selected.isNotEmpty) IconButton(
+          tooltip: 'Снять выделение', onPressed: () => setState(() => selected.clear()),
+          icon: const Icon(Icons.close),
+        ),
+        IconButton(
+          tooltip: 'Обновить из МойСклад',
+          onPressed: loading || posting ? null : () => load(synchronize: true),
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: TextField(
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Поиск по названию'),
+          onChanged: (value) { search = value; load(); },
+        ),
+      ),
+      if (loading || posting) const LinearProgressIndicator(),
+      Expanded(child: ListView(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text('Отрицательные остатки (' + negative.length.toString() + ')',
+            style: Theme.of(context).textTheme.titleMedium),
+        ),
+        if (negative.isEmpty && !loading)
+          const ListTile(title: Text('Товаров с отрицательным остатком нет')),
+        ...negative.map(negativeTile),
+        const Divider(height: 24),
+        ExpansionTile(
+          initiallyExpanded: misplaced.isNotEmpty,
+          leading: Icon(Icons.location_off_outlined, color: Theme.of(context).colorScheme.error),
+          title: Text('Товары не на своих местах (' + misplaced.length.toString() + ')'),
+          children: misplaced.isEmpty
+            ? [const ListTile(title: Text('Таких товаров нет'))]
+            : misplaced.map(misplacedTile).toList(),
+        ),
+      ])),
+    ]),
+    bottomNavigationBar: selected.isEmpty ? null : SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: FilledButton.icon(
+          onPressed: posting ? null : () => correct(
+            negative.where((row) => selected.contains(keyOf(row))).toList(),
+          ),
+          icon: const Icon(Icons.playlist_add_check),
+          label: Text('Оприходовать в 0 (' + selected.length.toString() + ')'),
+        ),
+      ),
+    ),
+  );
+}

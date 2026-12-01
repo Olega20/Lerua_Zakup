@@ -13,6 +13,7 @@ import '../../backup/data/backup_service.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../data/reference_data_repository.dart';
 import 'product_inventory_screens.dart';
+import 'negative_stock_screen.dart';
 
 class OtherActionsScreen extends StatelessWidget {
   const OtherActionsScreen({
@@ -40,6 +41,12 @@ class OtherActionsScreen extends StatelessWidget {
           Icons.inventory_2_outlined,
           'Актуальные товары МойСклад',
           InventoryCatalogScreen(repository: repository),
+        ),
+        _entry(
+          c,
+          Icons.warning_amber_outlined,
+          'Товары в минусе',
+          NegativeStockScreen(repository: repository),
         ),
         _entry(
           c,

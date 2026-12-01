@@ -60,6 +60,7 @@ jobs:
             lib/features/calendar/presentation/full_calendar_screen.dart \
             lib/features/calendar/data/calendar_repository.dart \
             lib/features/references/presentation/reference_screens.dart \
+            lib/features/references/presentation/negative_stock_screen.dart \
             lib/features/backup/data/backup_service.dart \
             lib/features/backup/presentation/backup_screen.dart \
             lib/features/warehouse_journal/data/warehouse_journal_repository.dart \

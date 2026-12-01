@@ -1282,6 +1282,156 @@ class ReferenceDataRepository {
     return result;
   }
 
+
+  Future<List<Map<String, Object?>>> negativeStockItems({String search = ''}) async {
+    final term = search.trim();
+    return (await _db).rawQuery('''
+      SELECT p.id AS product_id,p.moysklad_id AS product_moysklad_id,
+             p.name,p.uom_name,p.relevance_status,
+             pws.warehouse_moysklad_id,pws.warehouse_name,pws.stock,
+             sl.name AS location_name
+      FROM product_warehouse_stock pws
+      JOIN products p ON p.id=pws.product_id
+      LEFT JOIN product_storage_assignments psa
+        ON psa.product_id=p.id
+       AND psa.warehouse_id=(SELECT w.id FROM warehouses w
+         WHERE w.moysklad_id=pws.warehouse_moysklad_id LIMIT 1)
+      LEFT JOIN storage_locations sl
+        ON sl.id=psa.storage_location_id AND sl.is_active=1
+      WHERE p.is_present=1 AND p.is_archived=0 AND p.kind='product'
+        AND pws.stock<0 AND (?='' OR p.name LIKE ?)
+      ORDER BY pws.warehouse_name COLLATE NOCASE,p.name COLLATE NOCASE
+    ''', [term, '%' + term + '%']);
+  }
+
+  Future<List<Map<String, Object?>>> misplacedStockItems({String search = ''}) async {
+    final term = search.trim();
+    return (await _db).rawQuery('''
+      SELECT p.id AS product_id,p.moysklad_id AS product_moysklad_id,
+             p.name,p.uom_name,p.relevance_status,
+             actual.warehouse_moysklad_id,actual.warehouse_name,actual.stock,
+             sl.name AS location_name,
+             assigned.moysklad_id AS assigned_warehouse_moysklad_id,
+             assigned.name AS assigned_warehouse_name
+      FROM product_storage_assignments psa
+      JOIN products p ON p.id=psa.product_id
+      JOIN warehouses assigned ON assigned.id=psa.warehouse_id
+      JOIN storage_locations sl ON sl.id=psa.storage_location_id AND sl.is_active=1
+      JOIN product_warehouse_stock actual
+        ON actual.product_id=p.id
+       AND actual.warehouse_moysklad_id<>assigned.moysklad_id
+       AND actual.stock<>0
+      WHERE p.is_present=1 AND p.is_archived=0 AND p.kind='product'
+        AND (?='' OR p.name LIKE ?)
+      ORDER BY assigned.name COLLATE NOCASE,sl.name COLLATE NOCASE,
+               p.name COLLATE NOCASE,actual.warehouse_name COLLATE NOCASE
+    ''', [term, '%' + term + '%']);
+  }
+
+  String? _entityIdFromHref(Object? value) {
+    if (value is! Map) return null;
+    final href = value['href']?.toString();
+    if (href == null) return null;
+    final segments = Uri.tryParse(href)?.pathSegments
+        .where((segment) => segment.isNotEmpty).toList();
+    return segments == null || segments.isEmpty ? null : segments.last;
+  }
+
+  Future<int> enterNegativeStockToZero({
+    required String organizationMoyskladId,
+    required Iterable<Map<String, Object?>> items,
+  }) async {
+    final organizationRows = await (await _db).query(
+      'organizations',
+      where: 'moysklad_id=? AND is_present=1 AND is_archived=0',
+      whereArgs: [organizationMoyskladId],
+      limit: 1,
+    );
+    if (organizationRows.isEmpty) throw StateError('Организация больше недоступна. Обновите справочники.');
+    final freshRows = await _all('/report/stock/bystore', 'negative_stock_before_enter', 'inventory');
+    final fresh = <String, Map<String, double>>{};
+    for (final row in freshRows) {
+      final productId = _entityIdFromHref(row['meta']);
+      final stores = row['stockByStore'];
+      if (productId == null || stores is! List) continue;
+      for (final store in stores.whereType<Map>()) {
+        final storeId = _entityIdFromHref(store['meta']);
+        final stock = (store['stock'] as num?)?.toDouble();
+        if (storeId != null && stock != null) {
+          (fresh[productId] ??= {})[storeId] = stock;
+        }
+      }
+    }
+    final grouped = <String, Map<String, double>>{};
+    for (final item in items) {
+      final productId = item['product_moysklad_id']?.toString();
+      final storeId = item['warehouse_moysklad_id']?.toString();
+      if (productId == null || storeId == null) continue;
+      final stock = fresh[productId]?[storeId];
+      if (stock != null && stock < 0) {
+        (grouped[storeId] ??= {})[productId] = -stock;
+      }
+    }
+    if (grouped.isEmpty) throw StateError('Выбранные остатки уже не отрицательные. Обновите список.');
+    for (final entry in grouped.entries) {
+      final storeId = entry.key;
+      final storeRows = await (await _db).query(
+        'warehouses',
+        where: 'moysklad_id=? AND is_present=1 AND is_archived=0',
+        whereArgs: [storeId],
+        limit: 1,
+      );
+      if (storeRows.isEmpty) throw StateError('Склад больше недоступен. Обновите справочники.');
+      final uid = _newInventoryUid();
+      final positions = entry.value.entries.map((position) => {
+        'quantity': position.value,
+        'assortment': {'meta': {
+          'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/' + position.key,
+          'type': 'product',
+          'mediaType': 'application/json',
+        }},
+      }).toList();
+      await api.requestPost(
+        uid: 'negative-stock-enter:' + uid,
+        type: 'negative_stock_enter',
+        logicalQueue: 'inventory',
+        path: '/entity/enter',
+        timeout: const Duration(minutes: 3),
+        body: {
+          'name': 'Оприходование отрицательных остатков',
+          'description': 'Автоматическое доведение отрицательных остатков до нуля',
+          'externalCode': 'LZ-NEG-' + uid,
+          'syncId': uid,
+          'organization': {'meta': {
+            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/organization/' + organizationMoyskladId,
+            'type': 'organization',
+            'mediaType': 'application/json',
+          }},
+          'store': {'meta': {
+            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/store/' + storeId,
+            'type': 'store',
+            'mediaType': 'application/json',
+          }},
+          'positions': positions,
+        },
+      );
+      await warehouseJournal?.recordInventoryEvent(
+        entryUid: 'negative-stock:' + uid,
+        summary: 'Оприходование • ' + (storeRows.single['name']?.toString() ?? storeId),
+        state: 'in_moysklad',
+        eventType: 'negative_stock_entered',
+        message: 'Создано оприходование для доведения остатков до нуля',
+        snapshot: {
+          'moysklad_document_type': 'enter',
+          'organization': organizationRows.single['name'],
+          'warehouse': storeRows.single['name'],
+          'products_count': positions.length,
+        },
+      );
+    }
+    return grouped.length;
+  }
+
   Future<Map<String, Object?>?> productSupplier(int productId) async {
     final rows = await (await _db).rawQuery(
       '''SELECT s.*,psa.assigned_at FROM product_supplier_assignments psa JOIN suppliers s ON s.id=psa.supplier_id WHERE psa.product_id=? LIMIT 1''',
