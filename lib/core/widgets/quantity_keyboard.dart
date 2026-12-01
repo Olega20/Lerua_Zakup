@@ -101,7 +101,6 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
       final token = text.substring(tokenStart, tokenEnd).replaceAll(',', '.');
       if (token.contains('.')) return;
 
-      final prefix = text.substring(start == end ? 0 : start, start);
       final needsLeadingZero =
           start == tokenStart ||
           (start > 0 && _isExpressionDelimiter(text[start - 1]));
