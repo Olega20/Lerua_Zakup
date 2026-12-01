@@ -282,18 +282,21 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
         Expanded(
           child: ListView(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Text(
+              ExpansionTile(
+                initiallyExpanded: negative.isNotEmpty,
+                leading: const Icon(Icons.warning_amber_rounded),
+                title: Text(
                   'Отрицательные остатки (' + negative.length.toString() + ')',
-                  style: Theme.of(context).textTheme.titleMedium,
                 ),
+                children: negative.isEmpty
+                    ? [
+                        if (!loading)
+                          const ListTile(
+                            title: Text('Товаров с отрицательным остатком нет'),
+                          ),
+                      ]
+                    : negative.map(negativeTile).toList(),
               ),
-              if (negative.isEmpty && !loading)
-                const ListTile(
-                  title: Text('Товаров с отрицательным остатком нет'),
-                ),
-              ...negative.map(negativeTile),
               const Divider(height: 24),
               ExpansionTile(
                 initiallyExpanded: misplaced.isNotEmpty,
