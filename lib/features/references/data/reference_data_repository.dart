@@ -1425,7 +1425,7 @@ class ReferenceDataRepository {
         path: '/entity/enter',
         timeout: const Duration(minutes: 3),
         body: {
-          'name': 'Оприходование отрицательных остатков',
+          'name': '',
           'description':
               'Автоматическое доведение отрицательных остатков до нуля',
           'externalCode': 'LZ-NEG-' + uid,
