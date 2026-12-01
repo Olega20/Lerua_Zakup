@@ -612,6 +612,9 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                           focusNode: quantityFocus,
                           readOnly: true,
                           showCursor: true,
+                          maxLines: 3,
+                          minLines: 1,
+                          textAlignVertical: TextAlignVertical.center,
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.headlineMedium,
                           decoration: const InputDecoration(
