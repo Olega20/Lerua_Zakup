@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/quantity_keyboard.dart';
+
 import '../data/transfer_repository.dart';
 import '../../business_operations/presentation/operation_scope_picker.dart';
 
@@ -294,15 +296,18 @@ class TransferDraftScreen extends StatefulWidget {
 }
 
 class _TransferDraftScreenState extends State<TransferDraftScreen> {
+  final TextEditingController quantityController = TextEditingController();
+  final FocusNode quantityFocus = FocusNode();
   List<Map<String, Object?>> lines = [];
-  final Map<int, TextEditingController> controllers = {};
   Future<void> saveQueue = Future<void>.value();
   bool loading = true;
   bool saving = false;
   bool leaving = false;
   bool allowPop = false;
-  bool listMode = true;
+  bool listMode = false;
   int index = 0;
+
+  Map<String, Object?>? get current => lines.isEmpty ? null : lines[index];
 
   @override
   void initState() {
@@ -310,25 +315,19 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     load();
   }
 
+  String _formatQuantity(double value) => value == value.roundToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+
   Future<void> load() async {
     try {
       final rows = await widget.repository.lines(widget.operationId);
       if (!mounted) return;
-      for (final controller in controllers.values) {
-        controller.dispose();
-      }
-      controllers.clear();
-      for (final line in rows) {
-        final id = line['id'] as int;
-        final quantity = (line['quantity'] as num).toString();
-        controllers[id] = TextEditingController(
-          text: quantity == '0.0' ? '0' : quantity,
-        );
-      }
       setState(() {
-        lines = rows;
+        lines = rows.map((row) => Map<String, Object?>.from(row)).toList();
         loading = false;
       });
+      _showCurrentValue();
     } catch (error) {
       if (!mounted) return;
       setState(() => loading = false);
@@ -338,9 +337,23 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     }
   }
 
+  void _showCurrentValue() {
+    final value = current?['quantity'];
+    quantityController.text = value == null
+        ? ''
+        : _formatQuantity((value as num).toDouble());
+    if (mounted) setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && current != null) quantityFocus.requestFocus();
+    });
+  }
+
   void quantityChanged(int lineId, String value) {
-    final quantity = double.tryParse(value.trim().replaceAll(',', '.'));
-    if (quantity == null || !quantity.isFinite || quantity < 0) return;
+    final raw = value.trim().replaceAll(',', '.');
+    final quantity = double.tryParse(raw);
+    if (raw.isEmpty || quantity == null || !quantity.isFinite || quantity < 0) {
+      return;
+    }
     saveQueue = saveQueue
         .then((_) async {
           await widget.repository.updateQuantity(
@@ -348,36 +361,80 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
             lineId: lineId,
             quantity: quantity,
           );
+          final lineIndex = lines.indexWhere((line) => line['id'] == lineId);
+          if (mounted && lineIndex >= 0) {
+            setState(() {
+              lines[lineIndex] = {...lines[lineIndex], 'quantity': quantity};
+            });
+          }
         })
         .catchError((Object error) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Не удалось сохранить количество: $error'),
-              ),
+              SnackBar(content: Text('Не удалось сохранить количество: $error')),
             );
           }
         });
   }
 
-  Future<void> persistAll() async {
-    await saveQueue;
-    for (final line in lines) {
-      final id = line['id'] as int;
-      final raw = controllers[id]?.text.trim().replaceAll(',', '.') ?? '';
-      if (raw.isEmpty) continue;
-      final quantity = double.tryParse(raw);
-      if (quantity == null || !quantity.isFinite || quantity < 0) {
-        throw StateError(
-          'Проверьте количество товара «${line['product_name_snapshot']}».',
-        );
-      }
-      await widget.repository.updateQuantity(
-        operationId: widget.operationId,
-        lineId: id,
-        quantity: quantity,
+  Future<void> _persistCurrent() async {
+    final line = current;
+    if (line == null) return;
+    final raw = quantityController.text.trim().replaceAll(',', '.');
+    if (raw.isEmpty) return;
+    final quantity = double.tryParse(raw);
+    if (quantity == null || !quantity.isFinite || quantity < 0) {
+      throw StateError(
+        'Проверьте количество товара «${line['product_name_snapshot']}».',
       );
     }
+    await widget.repository.updateQuantity(
+      operationId: widget.operationId,
+      lineId: line['id'] as int,
+      quantity: quantity,
+    );
+    final lineIndex = lines.indexWhere((item) => item['id'] == line['id']);
+    if (mounted && lineIndex >= 0) {
+      setState(() {
+        lines[lineIndex] = {...lines[lineIndex], 'quantity': quantity};
+      });
+    }
+  }
+
+  Future<void> persistAll() async {
+    await saveQueue;
+    await _persistCurrent();
+  }
+
+  Future<void> _move(int delta) async {
+    try {
+      await saveQueue;
+      await _persistCurrent();
+      if (index + delta < 0 || index + delta >= lines.length) return;
+      setState(() => index += delta);
+      _showCurrentValue();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
+
+  Future<void> _toggleListMode() async {
+    await saveQueue;
+    await _persistCurrent();
+    if (!mounted) return;
+    setState(() => listMode = !listMode);
+    if (!listMode) _showCurrentValue();
+  }
+
+  Future<void> _selectListItem(int selected) async {
+    await saveQueue;
+    await _persistCurrent();
+    if (!mounted) return;
+    setState(() => index = selected);
+    _showCurrentValue();
   }
 
   Future<void> leave() async {
@@ -417,7 +474,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('Завершить перемещение?'),
           content: const Text(
-            'После завершения перемещение появится в сохранённых записях и календаре. Позже его можно будет открыть и отредактировать.',
+            'После завершения перемещение появится в сохранённых записях и календаре. Позже её можно будет открыть и отредактировать.',
           ),
           actions: [
             TextButton(
@@ -451,185 +508,174 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
 
   @override
   void dispose() {
-    for (final controller in controllers.values) {
-      controller.dispose();
-    }
+    quantityController.dispose();
+    quantityFocus.dispose();
     super.dispose();
   }
 
-  Widget _quantityField(Map<String, Object?> line) {
-    final id = line['id'] as int;
-    return SizedBox(
-      width: 124,
-      child: TextField(
-        key: ValueKey('transfer-quantity-$id'),
-        controller: controllers[id],
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        textAlign: TextAlign.end,
-        decoration: const InputDecoration(
-          labelText: 'Количество',
-          isDense: true,
-          border: OutlineInputBorder(),
-        ),
-        onChanged: (value) => quantityChanged(id, value),
-      ),
-    );
-  }
-
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: allowPop,
-    onPopInvokedWithResult: (didPop, result) {
-      if (!didPop) unawaited(leave());
-    },
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.isCompletedRecord
-              ? 'Редактирование перемещения'
-              : 'Перемещение',
-        ),
-        leading: IconButton(
-          tooltip: 'Сохранить и выйти',
-          onPressed: leaving ? null : leave,
-          icon: const Icon(Icons.arrow_back),
-        ),
-        actions: [
-          IconButton(
-            tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
-            onPressed: lines.isEmpty
-                ? null
-                : () => setState(() => listMode = !listMode),
-            icon: Icon(listMode ? Icons.view_agenda_outlined : Icons.list_alt),
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (lines.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Перемещение')),
+        body: const Center(child: Text('В черновике нет товаров')),
+      );
+    }
+    final line = current!;
+    return PopScope(
+      canPop: allowPop,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) unawaited(leave());
+      },
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text('${index + 1} из ${lines.length}'),
+              Text(
+                widget.isCompletedRecord
+                    ? 'Редактирование перемещение'
+                    : 'Перемещение • Ввод количества',
+                style: Theme.of(context).textTheme.labelSmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
-        ],
-      ),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: Text(
-                    'Актуальные товары с маркером «Перемещение». Введённые количества сохраняются автоматически.',
-                  ),
-                ),
-                Expanded(
-                  child: lines.isEmpty
-                      ? const Center(child: Text('В черновике нет товаров'))
-                      : listMode
-                      ? ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                          itemCount: lines.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, itemIndex) {
-                            final line = lines[itemIndex];
-                            return ListTile(
-                              title: Text(
-                                line['product_name_snapshot'] as String,
-                              ),
-                              subtitle: Text(
-                                line['uom_name_snapshot'] as String,
-                              ),
-                              trailing: _quantityField(line),
-                              onTap: () => setState(() {
-                                index = itemIndex;
-                                listMode = false;
-                              }),
-                            );
-                          },
-                        )
-                      : Column(
-                          children: [
-                            Expanded(
-                              child: Center(
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.all(20),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        '${index + 1} из ${lines.length}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelLarge,
-                                      ),
-                                      const SizedBox(height: 16),
-                                      Text(
-                                        lines[index]['product_name_snapshot']
-                                            as String,
-                                        textAlign: TextAlign.center,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .headlineSmall,
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        lines[index]['uom_name_snapshot']
-                                            as String,
-                                      ),
-                                      const SizedBox(height: 24),
-                                      _quantityField(lines[index]),
-                                    ],
-                                  ),
+          leading: IconButton(
+            tooltip: 'Сохранить и выйти',
+            onPressed: leaving ? null : leave,
+            icon: const Icon(Icons.arrow_back),
+          ),
+          actions: [
+            IconButton(
+              tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
+              onPressed: lines.isEmpty ? null : _toggleListMode,
+              icon: Icon(listMode ? Icons.view_agenda_outlined : Icons.list_alt),
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: listMode
+                  ? ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                      itemCount: lines.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, itemIndex) {
+                        final item = lines[itemIndex];
+                        final quantity = item['quantity'];
+                        return ListTile(
+                          selected: itemIndex == index,
+                          leading: CircleAvatar(child: Text('${itemIndex + 1}')),
+                          title: Text(item['product_name_snapshot'] as String),
+                          subtitle: Text(
+                            'Количество: ${quantity == null ? '—' : _formatQuantity((quantity as num).toDouble())} ${item['uom_name_snapshot']}',
+                          ),
+                          trailing: itemIndex == index
+                              ? const Icon(Icons.edit)
+                              : quantity == null
+                              ? const Icon(Icons.radio_button_unchecked)
+                              : const Icon(
+                                  Icons.check_circle_outline,
+                                  color: Colors.green,
                                 ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton(
-                                      onPressed: index == 0
-                                          ? null
-                                          : () => setState(() => index--),
-                                      child: const Text('Назад'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: FilledButton(
-                                      onPressed: index >= lines.length - 1
-                                          ? () =>
-                                                setState(() => listMode = true)
-                                          : () => setState(() => index++),
-                                      child: Text(
-                                        index >= lines.length - 1
-                                            ? 'К списку'
-                                            : 'Далее',
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                          onTap: () => _selectListItem(itemIndex),
+                        );
+                      },
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                      children: [
+                        Text(
+                          line['product_name_snapshot'] as String,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                          textAlign: TextAlign.center,
                         ),
-                ),
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: saving || leaving ? null : complete,
-                        icon: const Icon(Icons.check),
-                        label: Text(
-                          widget.isCompletedRecord
-                              ? 'Сохранить изменения'
-                              : 'Завершить перемещение',
+                        const SizedBox(height: 12),
+                        Text(
+                          'Текущее количество: ${line['quantity'] == null ? '—' : _formatQuantity((line['quantity'] as num).toDouble())} ${line['uom_name_snapshot']}',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 28),
+                        TextField(
+                          controller: quantityController,
+                          focusNode: quantityFocus,
+                          readOnly: true,
+                          showCursor: true,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineMedium,
+                          decoration: const InputDecoration(
+                            labelText: 'Количество',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          line['uom_name_snapshot'] as String,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+            ),
+            QuantityKeyboard(
+              controller: quantityController,
+              enabled: !saving && !leaving,
+              onChanged: () => quantityChanged(
+                line['id'] as int,
+                quantityController.text,
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                child: Row(
+                  children: [
+                    if (index > 0)
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: saving || leaving ? null : () => _move(-1),
+                          child: const Text('Назад'),
+                        ),
+                      ),
+                    if (index > 0) const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: saving || leaving
+                            ? null
+                            : index == lines.length - 1
+                            ? complete
+                            : () => _move(1),
+                        child: Text(
+                          index == lines.length - 1
+                              ? widget.isCompletedRecord
+                                  ? 'Сохранить изменения'
+                                  : 'Завершить перемещение'
+                              : 'Далее',
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-                if (saving) const LinearProgressIndicator(),
-              ],
+              ),
             ),
-    ),
-  );
+            if (saving) const LinearProgressIndicator(),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class TransferRecordDialog extends StatelessWidget {
