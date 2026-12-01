@@ -492,6 +492,12 @@ void main() {
       'moysklad_id': 'loss-org',
       'name': 'Организация списания',
     });
+    await sql.insert('warehouses', {
+      'moysklad_id': 'w-3',
+      'name': 'Склад 3',
+      'is_present': 1,
+      'is_archived': 0,
+    });
     api.stockByStoreRows = [
       {
         'meta': {
