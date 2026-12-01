@@ -24,10 +24,11 @@ class QuantityKeyboard extends StatefulWidget {
 class _QuantityKeyboardState extends State<QuantityKeyboard> {
   bool _calculatorMode = false;
 
-  void _write(String value) {
+  void _write(String value, {int? cursorOffset}) {
+    final offset = (cursorOffset ?? value.length).clamp(0, value.length);
     widget.controller.value = TextEditingValue(
       text: value,
-      selection: TextSelection.collapsed(offset: value.length),
+      selection: TextSelection.collapsed(offset: offset),
     );
     widget.onChanged();
   }
@@ -35,6 +36,14 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
   void _press(String key) {
     if (!widget.enabled) return;
     final text = widget.controller.text;
+    final selection = widget.controller.selection;
+    final start = selection.isValid
+        ? selection.start.clamp(0, text.length)
+        : text.length;
+    final end = selection.isValid
+        ? selection.end.clamp(start, text.length)
+        : text.length;
+
     if (key == '=') {
       try {
         final result = _ExpressionParser(text).parse();
@@ -45,7 +54,7 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
             : rounded
                   .toString()
                   .replaceFirst(RegExp(r'0+$'), '')
-                  .replaceFirst(RegExp(r'\.$'), '');
+                  .replaceFirst(RegExp(r'\\.$'), '');
         _write(output);
       } on FormatException {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -59,21 +68,64 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
       return;
     }
 
-    String updated;
     if (key == 'C') {
-      updated = '';
-    } else if (key == '⌫') {
-      updated = text.isEmpty ? '' : text.substring(0, text.length - 1);
-    } else if (key == ',' || key == '.') {
-      final normalized = text.replaceAll(',', '.');
-      final lastNumber = normalized.split(RegExp(r'[+\-×÷() ]')).last;
-      if (lastNumber.contains('.')) return;
-      updated = '${text.isEmpty ? '0' : text}${key == ',' ? ',' : '.'}';
-    } else {
-      updated = '$text$key';
+      _write('');
+      return;
     }
-    _write(updated);
+
+    if (key == '⌫') {
+      if (start != end) {
+        _write(text.replaceRange(start, end, ''), cursorOffset: start);
+      } else if (start > 0) {
+        _write(
+          text.replaceRange(start - 1, start, ''),
+          cursorOffset: start - 1,
+        );
+      }
+      return;
+    }
+
+    if (key == ',' || key == '.') {
+      // Check only the number around the caret, not the last number in the
+      // whole expression. This allows a decimal separator in e.g. 98.6-14.
+      var tokenStart = start;
+      while (tokenStart > 0 &&
+          !_isExpressionDelimiter(text[tokenStart - 1])) {
+        tokenStart--;
+      }
+      var tokenEnd = end;
+      while (tokenEnd < text.length &&
+          !_isExpressionDelimiter(text[tokenEnd])) {
+        tokenEnd++;
+      }
+      final token = text.substring(tokenStart, tokenEnd).replaceAll(',', '.');
+      if (token.contains('.')) return;
+
+      final prefix = text.substring(start == end ? 0 : start, start);
+      final needsLeadingZero =
+          start == tokenStart ||
+          (start > 0 && _isExpressionDelimiter(text[start - 1]));
+      final inserted = needsLeadingZero ? '0,' : ',';
+      final updated = text.replaceRange(start, end, inserted);
+      _write(updated, cursorOffset: start + inserted.length);
+      return;
+    }
+
+    final updated = text.replaceRange(start, end, key);
+    _write(updated, cursorOffset: start + key.length);
   }
+
+  bool _isExpressionDelimiter(String char) =>
+      char == '+' ||
+      char == '-' ||
+      char == '−' ||
+      char == '*' ||
+      char == '×' ||
+      char == '/' ||
+      char == '÷' ||
+      char == '(' ||
+      char == ')' ||
+      char.trim().isEmpty;
 
   @override
   Widget build(BuildContext context) {
