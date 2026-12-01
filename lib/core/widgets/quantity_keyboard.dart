@@ -25,7 +25,7 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
   bool _calculatorMode = false;
 
   void _write(String value, {int? cursorOffset}) {
-    final offset = (cursorOffset ?? value.length).clamp(0, value.length);
+    final offset = (cursorOffset ?? value.length).clamp(0, value.length).toInt();
     widget.controller.value = TextEditingValue(
       text: value,
       selection: TextSelection.collapsed(offset: offset),
@@ -38,10 +38,10 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
     final text = widget.controller.text;
     final selection = widget.controller.selection;
     final start = selection.isValid
-        ? selection.start.clamp(0, text.length)
+        ? selection.start.clamp(0, text.length).toInt()
         : text.length;
     final end = selection.isValid
-        ? selection.end.clamp(start, text.length)
+        ? selection.end.clamp(start, text.length).toInt()
         : text.length;
 
     if (key == '=') {
