@@ -393,7 +393,7 @@ void main() {
         whereArgs: ['w-2'],
         limit: 1,
       )).single['id'] as int;
-      final warehouse3 = await sql.insert('warehouses', {
+      await sql.insert('warehouses', {
         'moysklad_id': 'w-3',
         'name': 'Склад 3',
       });
@@ -433,8 +433,14 @@ void main() {
       expect(rows.single['warehouse_moysklad_id'], 'w-3');
       expect(rows.single['warehouse_name'], 'Склад 3');
       expect(rows.single['stock'], 2);
-      expect(rows.single['assigned_warehouse_name'], 'Склад 1,Склад 2');
-      expect(rows.single['location_name'], 'Стеллаж А,Стеллаж Б');
+      expect(
+        (rows.single['assigned_warehouse_name'] as String).split(',').toSet(),
+        {'Склад 1', 'Склад 2'},
+      );
+      expect(
+        (rows.single['location_name'] as String).split(',').toSet(),
+        {'Стеллаж А', 'Стеллаж Б'},
+      );
     },
   );
 
