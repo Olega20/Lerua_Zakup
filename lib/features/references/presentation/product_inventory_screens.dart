@@ -977,149 +977,212 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text('Товар ${index + 1} из ${widget.items.length}')),
-    body: ListView(
-      padding: const EdgeInsets.all(20),
+    body: Column(
       children: [
-        Text(
-          product['name'] as String,
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            FilterChip(
-              visualDensity: VisualDensity.compact,
-              label: const Text('Закупка'),
-              selected: purchaseMarked,
-              onSelected: saving
-                  ? null
-                  : (value) => updateOperationMarkers(purchase: value),
-            ),
-            FilterChip(
-              visualDensity: VisualDensity.compact,
-              label: const Text('Заказ'),
-              selected: orderMarked,
-              onSelected: saving
-                  ? null
-                  : (value) => updateOperationMarkers(order: value),
-            ),
-            FilterChip(
-              visualDensity: VisualDensity.compact,
-              label: const Text('Перемещение'),
-              selected: transferMarked,
-              onSelected: saving
-                  ? null
-                  : (value) => updateOperationMarkers(transfer: value),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Остатки по складам',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const Text(
-          'Показывается остаток всего склада. Место хранения — локальная привязка, остаток отдельной ячейки МойСклад не предоставляет.',
-          style: TextStyle(fontSize: 12),
-        ),
-        if (detailsError != null)
-          Text('Не удалось загрузить данные товара: $detailsError'),
-        if (warehouseOverview.isEmpty)
-          const Text('Детализация по складам пока не загружена')
-        else
-          ProductWarehouseOverview(
-            rows: warehouseOverview,
-            unit: product['uom_name']?.toString() ?? '',
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            children: [
+              Text(
+                product['name'] as String,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Склады и места хранения',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              if (detailsError != null)
+                Text('Не удалось загрузить данные товара: $detailsError'),
+              if (warehouseOverview.isEmpty)
+                const Text('Детализация по складам пока не загружена')
+              else
+                ProductWarehouseOverview(
+                  rows: warehouseOverview,
+                  unit: product['uom_name']?.toString() ?? '',
+                ),
+              if (assignments.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text('Места хранения не назначены'),
+                )
+              else
+                ...assignments.map(
+                  (row) => ListTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    minVerticalPadding: 0,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(row['warehouse_name'] as String),
+                    subtitle: Text(row['location_name'] as String),
+                    trailing: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Убрать место хранения',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              setState(() => saving = true);
+                              try {
+                                await widget.repository
+                                    .removeProductStorageAssignment(
+                                      row['id'] as int,
+                                    );
+                                await loadProductDetails();
+                              } catch (error) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Не удалось убрать место: $error',
+                                    ),
+                                  ),
+                                );
+                              } finally {
+                                if (mounted) setState(() => saving = false);
+                              }
+                            },
+                    ),
+                  ),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: saving ? null : chooseStorage,
+                  icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                  label: const Text('Назначить склад и место хранения'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Поставщик',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              ListTile(
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                minVerticalPadding: 0,
+                contentPadding: EdgeInsets.zero,
+                title: Text(supplier?['name'] as String? ?? 'Не назначен'),
+                subtitle: (supplier?['phone'] as String?)?.isNotEmpty == true
+                    ? Text(supplier!['phone'] as String)
+                    : null,
+                trailing: const Icon(Icons.search),
+                onTap: saving ? null : chooseSupplier,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Актуальность',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              SegmentedButton<String>(
+                emptySelectionAllowed: true,
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  padding: const WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+                  ),
+                  textStyle: const WidgetStatePropertyAll(
+                    TextStyle(fontSize: 11),
+                  ),
+                ),
+                segments: const [
+                  ButtonSegment(
+                    value: 'relevant',
+                    label: Text('Актуально', maxLines: 1),
+                  ),
+                  ButtonSegment(
+                    value: 'irrelevant',
+                    label: Text('Не актуально', maxLines: 1),
+                  ),
+                  ButtonSegment(
+                    value: 'unassigned',
+                    label: Text('Не распр.', maxLines: 1),
+                  ),
+                ],
+                selected: const {},
+                onSelectionChanged: saving
+                    ? null
+                    : (values) => assign(values.first),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Маркеры операций',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 0,
+                children: [
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Закупка'),
+                    selected: purchaseMarked,
+                    onSelected: saving
+                        ? null
+                        : (value) => updateOperationMarkers(purchase: value),
+                  ),
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Заказ'),
+                    selected: orderMarked,
+                    onSelected: saving
+                        ? null
+                        : (value) => updateOperationMarkers(order: value),
+                  ),
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Перемещение'),
+                    selected: transferMarked,
+                    onSelected: saving
+                        ? null
+                        : (value) => updateOperationMarkers(transfer: value),
+                  ),
+                ],
+              ),
+            ],
           ),
-        const SizedBox(height: 16),
-        const Text('Поставщик', style: TextStyle(fontWeight: FontWeight.bold)),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(supplier?['name'] as String? ?? 'Не назначен'),
-          subtitle: Text(supplier?['phone'] as String? ?? ''),
-          trailing: const Icon(Icons.search),
-          onTap: saving ? null : chooseSupplier,
         ),
-        const Text(
-          'Места хранения',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        if (assignments.isEmpty)
-          const Text('Места хранения не назначены')
-        else
-          ...assignments.map(
-            (row) => ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(row['warehouse_name'] as String),
-              subtitle: Text(row['location_name'] as String),
-              trailing: IconButton(
-                tooltip: 'Убрать место хранения',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: saving
-                    ? null
-                    : () async {
-                        setState(() => saving = true);
-                        try {
-                          await widget.repository
-                              .removeProductStorageAssignment(row['id'] as int);
-                          await loadProductDetails();
-                        } catch (error) {
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Не удалось убрать место: $error'),
-                            ),
-                          );
-                        } finally {
-                          if (mounted) setState(() => saving = false);
-                        }
-                      },
-              ),
-            ),
-          ),
-        OutlinedButton.icon(
-          onPressed: saving ? null : chooseStorage,
-          icon: const Icon(Icons.add_location_alt_outlined),
-          label: const Text('Назначить склад и место хранения'),
-        ),
-        const Divider(height: 32),
-        FilledButton(
-          onPressed: saving ? null : () => assign('relevant'),
-          child: const Text('Актуален'),
-        ),
-        OutlinedButton(
-          onPressed: saving ? null : () => assign('irrelevant'),
-          child: const Text('Не актуален'),
-        ),
-        TextButton(
-          onPressed: saving ? null : () => assign('unassigned'),
-          child: const Text('Нераспределён'),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: index == 0 || saving
-                    ? null
-                    : () => moveTo(index - 1),
-                child: const Text('Назад'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FilledButton(
-                onPressed: saving || index == widget.items.length - 1
-                    ? null
-                    : () => moveTo(index + 1),
-                child: const Text('Пропустить'),
-              ),
-            ),
-          ],
-        ),
+      ],
+    ),
+    bottomNavigationBar: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
         if (saving) const LinearProgressIndicator(),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: index == 0 || saving
+                        ? null
+                        : () => moveTo(index - 1),
+                    child: const Text('Назад'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: saving || index == widget.items.length - 1
+                        ? null
+                        : () => moveTo(index + 1),
+                    child: const Text('Пропустить'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     ),
   );
