@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
+import 'package:lerua_zakup/core/widgets/quantity_keyboard.dart';
 import 'package:lerua_zakup/features/purchase/data/purchase_repository.dart';
 import 'package:lerua_zakup/features/purchase/presentation/purchase_screens.dart';
 
@@ -47,7 +48,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'purchase draft switches between list and one-by-one modes and saves on exit',
+    'purchase input uses the inventory keypad, one-by-one navigation and autosaves',
     (tester) async {
       final repository = _MemoryPurchaseRepository();
 
@@ -64,40 +65,50 @@ void main() {
                     ),
                   ),
                 ),
-                child: const Text('Открыть закупку'),
+                child: const Text('Открыть операцию'),
               ),
             ),
           ),
         ),
       );
-      await tester.tap(find.text('Открыть закупку'));
+      await tester.tap(find.text('Открыть операцию'));
       await _pumpSeveral(tester);
 
-      expect(find.text('Шуруп UI'), findsOneWidget);
-      await tester.tap(find.byTooltip('Поштучный режим'));
-      await tester.pump();
       expect(find.text('1 из 2'), findsOneWidget);
+      expect(find.text('Шуруп UI'), findsOneWidget);
+      expect(find.byType(QuantityKeyboard), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
+
+      await tester.tap(find.text('7'));
+      await tester.tap(find.text(','));
+      await tester.tap(find.text('5'));
+      await tester.pump();
 
       await tester.tap(find.text('Далее'));
-      await tester.pump();
+      await _pumpSeveral(tester);
       expect(find.text('2 из 2'), findsOneWidget);
+      expect(repository.savedQuantities[101], 7.5);
+
+      await tester.tap(find.text('Назад'));
+      await _pumpSeveral(tester);
+      expect(find.text('1 из 2'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Список товаров'));
       await tester.pump();
-      expect(find.text('Шуруп UI'), findsOneWidget);
+      expect(find.text('Гайка UI'), findsOneWidget);
 
-      await tester.enterText(
-        find.byKey(const ValueKey('purchase-quantity-101')),
-        '7.5',
-      );
-      await tester.pump();
-      FocusManager.instance.primaryFocus?.unfocus();
-      await tester.pump();
+      await tester.tap(find.text('Гайка UI'));
+      await _pumpSeveral(tester);
+      expect(find.text('2 из 2'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Поштучный режим'));
+      await _pumpSeveral(tester);
+      expect(find.text('Гайка UI'), findsOneWidget);
+
       await tester.tap(find.byTooltip('Сохранить и выйти'));
       await _pumpSeveral(tester);
-
+      expect(find.text('Открыть операцию'), findsOneWidget);
       expect(repository.savedQuantities[101], 7.5);
-      expect(find.text('Открыть закупку'), findsOneWidget);
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
