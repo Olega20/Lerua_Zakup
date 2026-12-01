@@ -1282,10 +1282,12 @@ class ReferenceDataRepository {
     return result;
   }
 
-
-  Future<List<Map<String, Object?>>> negativeStockItems({String search = ''}) async {
+  Future<List<Map<String, Object?>>> negativeStockItems({
+    String search = '',
+  }) async {
     final term = search.trim();
-    return (await _db).rawQuery('''
+    return (await _db).rawQuery(
+      '''
       SELECT p.id AS product_id,p.moysklad_id AS product_moysklad_id,
              p.name,p.uom_name,p.relevance_status,
              pws.warehouse_moysklad_id,pws.warehouse_name,pws.stock,
@@ -1301,12 +1303,17 @@ class ReferenceDataRepository {
       WHERE p.is_present=1 AND p.is_archived=0 AND p.kind='product'
         AND pws.stock<0 AND (?='' OR p.name LIKE ?)
       ORDER BY pws.warehouse_name COLLATE NOCASE,p.name COLLATE NOCASE
-    ''', [term, '%' + term + '%']);
+    ''',
+      [term, '%' + term + '%'],
+    );
   }
 
-  Future<List<Map<String, Object?>>> misplacedStockItems({String search = ''}) async {
+  Future<List<Map<String, Object?>>> misplacedStockItems({
+    String search = '',
+  }) async {
     final term = search.trim();
-    return (await _db).rawQuery('''
+    return (await _db).rawQuery(
+      '''
       SELECT p.id AS product_id,p.moysklad_id AS product_moysklad_id,
              p.name,p.uom_name,p.relevance_status,
              actual.warehouse_moysklad_id,actual.warehouse_name,actual.stock,
@@ -1325,7 +1332,9 @@ class ReferenceDataRepository {
         AND (?='' OR p.name LIKE ?)
       ORDER BY assigned.name COLLATE NOCASE,sl.name COLLATE NOCASE,
                p.name COLLATE NOCASE,actual.warehouse_name COLLATE NOCASE
-    ''', [term, '%' + term + '%']);
+    ''',
+      [term, '%' + term + '%'],
+    );
   }
 
   String? _entityIdFromHref(Object? value) {
@@ -1333,7 +1342,8 @@ class ReferenceDataRepository {
     final href = value['href']?.toString();
     if (href == null) return null;
     final segments = Uri.tryParse(href)?.pathSegments
-        .where((segment) => segment.isNotEmpty).toList();
+        .where((segment) => segment.isNotEmpty)
+        .toList();
     return segments == null || segments.isEmpty ? null : segments.last;
   }
 
@@ -1347,8 +1357,13 @@ class ReferenceDataRepository {
       whereArgs: [organizationMoyskladId],
       limit: 1,
     );
-    if (organizationRows.isEmpty) throw StateError('Организация больше недоступна. Обновите справочники.');
-    final freshRows = await _all('/report/stock/bystore', 'negative_stock_before_enter', 'inventory');
+    if (organizationRows.isEmpty)
+      throw StateError('Организация больше недоступна. Обновите справочники.');
+    final freshRows = await _all(
+      '/report/stock/bystore',
+      'negative_stock_before_enter',
+      'inventory',
+    );
     final fresh = <String, Map<String, double>>{};
     for (final row in freshRows) {
       final productId = _entityIdFromHref(row['meta']);
@@ -1372,7 +1387,10 @@ class ReferenceDataRepository {
         (grouped[storeId] ??= {})[productId] = -stock;
       }
     }
-    if (grouped.isEmpty) throw StateError('Выбранные остатки уже не отрицательные. Обновите список.');
+    if (grouped.isEmpty)
+      throw StateError(
+        'Выбранные остатки уже не отрицательные. Обновите список.',
+      );
     for (final entry in grouped.entries) {
       final storeId = entry.key;
       final storeRows = await (await _db).query(
@@ -1381,16 +1399,25 @@ class ReferenceDataRepository {
         whereArgs: [storeId],
         limit: 1,
       );
-      if (storeRows.isEmpty) throw StateError('Склад больше недоступен. Обновите справочники.');
+      if (storeRows.isEmpty)
+        throw StateError('Склад больше недоступен. Обновите справочники.');
       final uid = _newInventoryUid();
-      final positions = entry.value.entries.map((position) => {
-        'quantity': position.value,
-        'assortment': {'meta': {
-          'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/' + position.key,
-          'type': 'product',
-          'mediaType': 'application/json',
-        }},
-      }).toList();
+      final positions = entry.value.entries
+          .map(
+            (position) => {
+              'quantity': position.value,
+              'assortment': {
+                'meta': {
+                  'href':
+                      'https://api.moysklad.ru/api/remap/1.2/entity/product/' +
+                      position.key,
+                  'type': 'product',
+                  'mediaType': 'application/json',
+                },
+              },
+            },
+          )
+          .toList();
       await api.requestPost(
         uid: 'negative-stock-enter:' + uid,
         type: 'negative_stock_enter',
@@ -1399,25 +1426,36 @@ class ReferenceDataRepository {
         timeout: const Duration(minutes: 3),
         body: {
           'name': 'Оприходование отрицательных остатков',
-          'description': 'Автоматическое доведение отрицательных остатков до нуля',
+          'description':
+              'Автоматическое доведение отрицательных остатков до нуля',
           'externalCode': 'LZ-NEG-' + uid,
           'syncId': uid,
-          'organization': {'meta': {
-            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/organization/' + organizationMoyskladId,
-            'type': 'organization',
-            'mediaType': 'application/json',
-          }},
-          'store': {'meta': {
-            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/store/' + storeId,
-            'type': 'store',
-            'mediaType': 'application/json',
-          }},
+          'organization': {
+            'meta': {
+              'href':
+                  'https://api.moysklad.ru/api/remap/1.2/entity/organization/' +
+                  organizationMoyskladId,
+              'type': 'organization',
+              'mediaType': 'application/json',
+            },
+          },
+          'store': {
+            'meta': {
+              'href':
+                  'https://api.moysklad.ru/api/remap/1.2/entity/store/' +
+                  storeId,
+              'type': 'store',
+              'mediaType': 'application/json',
+            },
+          },
           'positions': positions,
         },
       );
       await warehouseJournal?.recordInventoryEvent(
         entryUid: 'negative-stock:' + uid,
-        summary: 'Оприходование • ' + (storeRows.single['name']?.toString() ?? storeId),
+        summary:
+            'Оприходование • ' +
+            (storeRows.single['name']?.toString() ?? storeId),
         state: 'in_moysklad',
         eventType: 'negative_stock_entered',
         message: 'Создано оприходование для доведения остатков до нуля',

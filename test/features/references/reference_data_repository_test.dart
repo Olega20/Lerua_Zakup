@@ -331,73 +331,88 @@ void main() {
     },
   );
 
+  test(
+    'negative stock list ignores relevance but excludes archived products',
+    () async {
+      final sql = await db.database;
+      final negativeId = await sql.insert('products', {
+        'moysklad_id': 'negative-product',
+        'name': 'Отрицательный товар',
+        'kind': 'product',
+        'relevance_status': 'irrelevant',
+        'uom_name': 'шт',
+      });
+      final archivedId = await sql.insert('products', {
+        'moysklad_id': 'archived-negative',
+        'name': 'Архивный товар',
+        'kind': 'product',
+        'is_archived': 1,
+      });
+      await sql.insert('product_warehouse_stock', {
+        'product_id': negativeId,
+        'warehouse_moysklad_id': 'w-1',
+        'warehouse_name': 'Склад 1',
+        'stock': -3,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      });
+      await sql.insert('product_warehouse_stock', {
+        'product_id': archivedId,
+        'warehouse_moysklad_id': 'w-1',
+        'warehouse_name': 'Склад 1',
+        'stock': -8,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      });
 
-  test('negative stock list ignores relevance but excludes archived products', () async {
-    final sql = await db.database;
-    final negativeId = await sql.insert('products', {
-      'moysklad_id': 'negative-product',
-      'name': 'Отрицательный товар',
-      'kind': 'product',
-      'relevance_status': 'irrelevant',
-      'uom_name': 'шт',
-    });
-    final archivedId = await sql.insert('products', {
-      'moysklad_id': 'archived-negative',
-      'name': 'Архивный товар',
-      'kind': 'product',
-      'is_archived': 1,
-    });
-    await sql.insert('product_warehouse_stock', {
-      'product_id': negativeId,
-      'warehouse_moysklad_id': 'w-1',
-      'warehouse_name': 'Склад 1',
-      'stock': -3,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    });
-    await sql.insert('product_warehouse_stock', {
-      'product_id': archivedId,
-      'warehouse_moysklad_id': 'w-1',
-      'warehouse_name': 'Склад 1',
-      'stock': -8,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    });
+      final rows = await repository.negativeStockItems();
 
-    final rows = await repository.negativeStockItems();
+      expect(rows, hasLength(1));
+      expect(rows.single['product_id'], negativeId);
+      expect(rows.single['stock'], -3);
+    },
+  );
 
-    expect(rows, hasLength(1));
-    expect(rows.single['product_id'], negativeId);
-    expect(rows.single['stock'], -3);
-  });
+  test(
+    'misplaced stock lists nonzero balance on a warehouse other than assigned',
+    () async {
+      final sql = await db.database;
+      final productId = await sql.insert('products', {
+        'moysklad_id': 'misplaced-product',
+        'name': 'Товар не на месте',
+        'kind': 'product',
+        'uom_name': 'шт',
+      });
+      final warehouseId =
+          (await sql.query(
+                'warehouses',
+                where: 'moysklad_id=?',
+                whereArgs: ['w-1'],
+                limit: 1,
+              )).single['id']
+              as int;
+      await repository.saveStorageLocation(warehouseId, 'Стеллаж А');
+      final locationId =
+          (await repository.storageLocations(warehouseId)).single['id'] as int;
+      await repository.assignProductsToStorageLocation(
+        [productId],
+        warehouseId,
+        locationId,
+      );
+      await sql.insert('product_warehouse_stock', {
+        'product_id': productId,
+        'warehouse_moysklad_id': 'w-2',
+        'warehouse_name': 'Склад 2',
+        'stock': -2,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      });
 
-  test('misplaced stock lists nonzero balance on a warehouse other than assigned', () async {
-    final sql = await db.database;
-    final productId = await sql.insert('products', {
-      'moysklad_id': 'misplaced-product',
-      'name': 'Товар не на месте',
-      'kind': 'product',
-      'uom_name': 'шт',
-    });
-    final warehouseId = (await sql.query(
-      'warehouses', where: 'moysklad_id=?', whereArgs: ['w-1'], limit: 1,
-    )).single['id'] as int;
-    await repository.saveStorageLocation(warehouseId, 'Стеллаж А');
-    final locationId = (await repository.storageLocations(warehouseId)).single['id'] as int;
-    await repository.assignProductsToStorageLocation([productId], warehouseId, locationId);
-    await sql.insert('product_warehouse_stock', {
-      'product_id': productId,
-      'warehouse_moysklad_id': 'w-2',
-      'warehouse_name': 'Склад 2',
-      'stock': -2,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    });
+      final rows = await repository.misplacedStockItems();
 
-    final rows = await repository.misplacedStockItems();
-
-    expect(rows, hasLength(1));
-    expect(rows.single['warehouse_moysklad_id'], 'w-2');
-    expect(rows.single['assigned_warehouse_moysklad_id'], 'w-1');
-    expect(rows.single['location_name'], 'Стеллаж А');
-  });
+      expect(rows, hasLength(1));
+      expect(rows.single['warehouse_moysklad_id'], 'w-2');
+      expect(rows.single['assigned_warehouse_moysklad_id'], 'w-1');
+      expect(rows.single['location_name'], 'Стеллаж А');
+    },
+  );
 
   test('negative stock correction creates an enter document with fresh positive adjustment', () async {
     final sql = await db.database;
