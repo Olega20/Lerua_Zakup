@@ -450,6 +450,7 @@ void main() {
 
     expect(documents, 1);
     expect(api.postedPath, '/entity/enter');
+    expect(api.postedBody?['name'], '');
     expect(api.postedBody?['organization'], isNotNull);
     expect(api.postedBody?['store'], isNotNull);
     final positions = api.postedBody?['positions'] as List;
