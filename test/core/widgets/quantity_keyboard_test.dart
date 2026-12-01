@@ -16,10 +16,7 @@ void main() {
           body: Column(
             children: [
               TextField(controller: controller, readOnly: true),
-              QuantityKeyboard(
-                controller: controller,
-                onChanged: () {},
-              ),
+              QuantityKeyboard(controller: controller, onChanged: () {}),
             ],
           ),
         ),
@@ -46,10 +43,7 @@ void main() {
           body: Column(
             children: [
               TextField(controller: controller, readOnly: true),
-              QuantityKeyboard(
-                controller: controller,
-                onChanged: () {},
-              ),
+              QuantityKeyboard(controller: controller, onChanged: () {}),
             ],
           ),
         ),
