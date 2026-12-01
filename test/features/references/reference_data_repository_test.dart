@@ -101,6 +101,7 @@ class _FakeApi extends ApiTaskDispatcher {
   int postRequests = 0;
   int putRequests = 0;
   Map<String, Object?>? postedBody;
+  String? postedPath;
   Map<String, Object?>? putBody;
 
   @override
@@ -113,6 +114,7 @@ class _FakeApi extends ApiTaskDispatcher {
     Duration timeout = const Duration(minutes: 3),
   }) async {
     postRequests++;
+    postedPath = path;
     postedBody = body;
     return {
       'id': 'created-inventory-1',
@@ -328,6 +330,117 @@ void main() {
       expect(warehouses.single['name'], 'Склад напрямую');
     },
   );
+
+
+  test('negative stock list ignores relevance but excludes archived products', () async {
+    final sql = await db.database;
+    final negativeId = await sql.insert('products', {
+      'moysklad_id': 'negative-product',
+      'name': 'Отрицательный товар',
+      'kind': 'product',
+      'relevance_status': 'irrelevant',
+      'uom_name': 'шт',
+    });
+    final archivedId = await sql.insert('products', {
+      'moysklad_id': 'archived-negative',
+      'name': 'Архивный товар',
+      'kind': 'product',
+      'is_archived': 1,
+    });
+    await sql.insert('product_warehouse_stock', {
+      'product_id': negativeId,
+      'warehouse_moysklad_id': 'w-1',
+      'warehouse_name': 'Склад 1',
+      'stock': -3,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    await sql.insert('product_warehouse_stock', {
+      'product_id': archivedId,
+      'warehouse_moysklad_id': 'w-1',
+      'warehouse_name': 'Склад 1',
+      'stock': -8,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    final rows = await repository.negativeStockItems();
+
+    expect(rows, hasLength(1));
+    expect(rows.single['product_id'], negativeId);
+    expect(rows.single['stock'], -3);
+  });
+
+  test('misplaced stock lists nonzero balance on a warehouse other than assigned', () async {
+    final sql = await db.database;
+    final productId = await sql.insert('products', {
+      'moysklad_id': 'misplaced-product',
+      'name': 'Товар не на месте',
+      'kind': 'product',
+      'uom_name': 'шт',
+    });
+    final warehouseId = (await sql.query(
+      'warehouses', where: 'moysklad_id=?', whereArgs: ['w-1'], limit: 1,
+    )).single['id'] as int;
+    await repository.saveStorageLocation(warehouseId, 'Стеллаж А');
+    final locationId = (await repository.storageLocations(warehouseId)).single['id'] as int;
+    await repository.assignProductsToStorageLocation([productId], warehouseId, locationId);
+    await sql.insert('product_warehouse_stock', {
+      'product_id': productId,
+      'warehouse_moysklad_id': 'w-2',
+      'warehouse_name': 'Склад 2',
+      'stock': -2,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    final rows = await repository.misplacedStockItems();
+
+    expect(rows, hasLength(1));
+    expect(rows.single['warehouse_moysklad_id'], 'w-2');
+    expect(rows.single['assigned_warehouse_moysklad_id'], 'w-1');
+    expect(rows.single['location_name'], 'Стеллаж А');
+  });
+
+  test('negative stock correction creates an enter document with fresh positive adjustment', () async {
+    final sql = await db.database;
+    await sql.insert('organizations', {
+      'moysklad_id': 'enter-org',
+      'name': 'Организация оприходования',
+    });
+    api.stockByStoreRows = [
+      {
+        'meta': {
+          'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/negative-product',
+        },
+        'stockByStore': [
+          {
+            'meta': {
+              'href': 'https://api.moysklad.ru/api/remap/1.2/entity/store/w-1',
+            },
+            'name': 'Склад 1',
+            'stock': -4,
+          },
+        ],
+      },
+    ];
+
+    final documents = await repository.enterNegativeStockToZero(
+      organizationMoyskladId: 'enter-org',
+      items: [
+        {
+          'product_moysklad_id': 'negative-product',
+          'warehouse_moysklad_id': 'w-1',
+          'name': 'Тестовый товар',
+        },
+      ],
+    );
+
+    expect(documents, 1);
+    expect(api.postedPath, '/entity/enter');
+    expect(api.postedBody?['organization'], isNotNull);
+    expect(api.postedBody?['store'], isNotNull);
+    final positions = api.postedBody?['positions'] as List;
+    expect(positions.single['quantity'], 4.0);
+    expect(api.postRequests, 1);
+  });
 
   testWidgets('supplier search waits for typing to pause', (tester) async {
     await tester.pumpWidget(
