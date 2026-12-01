@@ -371,78 +371,76 @@ void main() {
     },
   );
 
-  test(
-    'misplaced stock excludes every assigned warehouse when a product has multiple assignments',
-    () async {
-      final sql = await db.database;
-      final productId = await sql.insert('products', {
-        'moysklad_id': 'misplaced-product',
-        'name': 'Товар не на месте',
-        'kind': 'product',
-        'uom_name': 'шт',
+  test('misplaced stock excludes every assigned warehouse when a product has multiple assignments', () async {
+    final sql = await db.database;
+    final productId = await sql.insert('products', {
+      'moysklad_id': 'misplaced-product',
+      'name': 'Товар не на месте',
+      'kind': 'product',
+      'uom_name': 'шт',
+    });
+    final warehouse1 =
+        (await sql.query(
+              'warehouses',
+              where: 'moysklad_id=?',
+              whereArgs: ['w-1'],
+              limit: 1,
+            )).single['id']
+            as int;
+    final warehouse2 =
+        (await sql.query(
+              'warehouses',
+              where: 'moysklad_id=?',
+              whereArgs: ['w-2'],
+              limit: 1,
+            )).single['id']
+            as int;
+    await sql.insert('warehouses', {'moysklad_id': 'w-3', 'name': 'Склад 3'});
+    await repository.saveStorageLocation(warehouse1, 'Стеллаж А');
+    await repository.saveStorageLocation(warehouse2, 'Стеллаж Б');
+    final location1 =
+        (await repository.storageLocations(warehouse1)).single['id'] as int;
+    final location2 =
+        (await repository.storageLocations(warehouse2)).single['id'] as int;
+    await repository.assignProductsToStorageLocation(
+      [productId],
+      warehouse1,
+      location1,
+    );
+    await repository.assignProductsToStorageLocation(
+      [productId],
+      warehouse2,
+      location2,
+    );
+    for (final stock in [
+      ('w-1', 'Склад 1', 4.0),
+      ('w-2', 'Склад 2', 7.0),
+      ('w-3', 'Склад 3', 2.0),
+    ]) {
+      await sql.insert('product_warehouse_stock', {
+        'product_id': productId,
+        'warehouse_moysklad_id': stock.$1,
+        'warehouse_name': stock.$2,
+        'stock': stock.$3,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
       });
-      final warehouse1 = (await sql.query(
-        'warehouses',
-        where: 'moysklad_id=?',
-        whereArgs: ['w-1'],
-        limit: 1,
-      )).single['id'] as int;
-      final warehouse2 = (await sql.query(
-        'warehouses',
-        where: 'moysklad_id=?',
-        whereArgs: ['w-2'],
-        limit: 1,
-      )).single['id'] as int;
-      await sql.insert('warehouses', {
-        'moysklad_id': 'w-3',
-        'name': 'Склад 3',
-      });
-      await repository.saveStorageLocation(warehouse1, 'Стеллаж А');
-      await repository.saveStorageLocation(warehouse2, 'Стеллаж Б');
-      final location1 =
-          (await repository.storageLocations(warehouse1)).single['id'] as int;
-      final location2 =
-          (await repository.storageLocations(warehouse2)).single['id'] as int;
-      await repository.assignProductsToStorageLocation(
-        [productId],
-        warehouse1,
-        location1,
-      );
-      await repository.assignProductsToStorageLocation(
-        [productId],
-        warehouse2,
-        location2,
-      );
-      for (final stock in [
-        ('w-1', 'Склад 1', 4.0),
-        ('w-2', 'Склад 2', 7.0),
-        ('w-3', 'Склад 3', 2.0),
-      ]) {
-        await sql.insert('product_warehouse_stock', {
-          'product_id': productId,
-          'warehouse_moysklad_id': stock.$1,
-          'warehouse_name': stock.$2,
-          'stock': stock.$3,
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
-        });
-      }
+    }
 
-      final rows = await repository.misplacedStockItems();
+    final rows = await repository.misplacedStockItems();
 
-      expect(rows, hasLength(1));
-      expect(rows.single['warehouse_moysklad_id'], 'w-3');
-      expect(rows.single['warehouse_name'], 'Склад 3');
-      expect(rows.single['stock'], 2);
-      expect(
-        (rows.single['assigned_warehouse_name'] as String).split(',').toSet(),
-        {'Склад 1', 'Склад 2'},
-      );
-      expect(
-        (rows.single['location_name'] as String).split(',').toSet(),
-        {'Стеллаж А', 'Стеллаж Б'},
-      );
-    },
-  );
+    expect(rows, hasLength(1));
+    expect(rows.single['warehouse_moysklad_id'], 'w-3');
+    expect(rows.single['warehouse_name'], 'Склад 3');
+    expect(rows.single['stock'], 2);
+    expect(
+      (rows.single['assigned_warehouse_name'] as String).split(',').toSet(),
+      {'Склад 1', 'Склад 2'},
+    );
+    expect((rows.single['location_name'] as String).split(',').toSet(), {
+      'Стеллаж А',
+      'Стеллаж Б',
+    });
+  });
 
   test('negative stock correction creates an enter document with fresh positive adjustment', () async {
     final sql = await db.database;
