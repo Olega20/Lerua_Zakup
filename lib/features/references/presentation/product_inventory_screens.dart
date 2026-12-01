@@ -1103,7 +1103,7 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                   ),
                   ButtonSegment(
                     value: 'unassigned',
-                    label: Text('Не распр.', maxLines: 1),
+                    label: Text('Не распределено', maxLines: 1),
                   ),
                 ],
                 selected: const {},
