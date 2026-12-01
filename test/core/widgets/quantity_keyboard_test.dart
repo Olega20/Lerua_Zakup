@@ -50,10 +50,7 @@ void main() {
       ),
     );
 
-    controller.selection = const TextSelection(
-      baseOffset: 1,
-      extentOffset: 4,
-    );
+    controller.selection = const TextSelection(baseOffset: 1, extentOffset: 4);
     await tester.tap(find.widgetWithText(FilledButton, '9'));
     await tester.pump();
 
