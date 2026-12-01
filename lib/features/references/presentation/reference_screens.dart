@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 
 import '../../connectivity/data/api_task_dispatcher.dart';
 import '../../connectivity/domain/api_task.dart';
@@ -1161,6 +1162,87 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
     }
   }
 
+  Future<void> pickPhoneFromContacts() async {
+    try {
+      final permission = await FlutterContacts.permissions.request(
+        PermissionType.read,
+      );
+      if (permission != PermissionStatus.granted &&
+          permission != PermissionStatus.limited) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Разрешите доступ к контактам, чтобы выбрать номер телефона.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
+      final contact = await FlutterContacts.native.showPicker(
+        properties: {ContactProperty.phone},
+      );
+      if (!mounted || contact == null) return;
+
+      final numbers = contact.phones
+          .map((phone) => phone.number.trim())
+          .where((number) => number.isNotEmpty)
+          .toSet()
+          .toList();
+      if (numbers.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('В выбранном контакте нет номера телефона.'),
+          ),
+        );
+        return;
+      }
+
+      String? selectedNumber = numbers.first;
+      if (numbers.length > 1) {
+        selectedNumber = await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(contact.displayName ?? 'Выберите номер'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: numbers
+                  .map(
+                    (number) => ListTile(
+                      leading: const Icon(Icons.phone_outlined),
+                      title: Text(number),
+                      onTap: () => Navigator.pop(dialogContext, number),
+                    ),
+                  )
+                  .toList(),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Отмена'),
+              ),
+            ],
+          ),
+        );
+      }
+
+      if (mounted && selectedNumber != null) {
+        phoneController.text = selectedNumber;
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Supplier contact picker failed: $error\\n$stackTrace');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Не удалось открыть контакты телефона.'),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   void dispose() {
     phoneController.dispose();
@@ -1182,7 +1264,14 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
           TextField(
             controller: phoneController,
             keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'Номер телефона'),
+            decoration: InputDecoration(
+              labelText: 'Номер телефона',
+              suffixIcon: IconButton(
+                tooltip: 'Выбрать из контактов',
+                onPressed: pickPhoneFromContacts,
+                icon: const Icon(Icons.contacts_outlined),
+              ),
+            ),
           ),
           DropdownButtonFormField<String>(
             initialValue: preferredContactMethod,
