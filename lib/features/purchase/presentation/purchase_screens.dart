@@ -371,7 +371,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         .catchError((Object error) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Не удалось сохранить количество: $error')),
+              SnackBar(
+                content: Text('Не удалось сохранить количество: $error'),
+              ),
             );
           }
         });
@@ -415,9 +417,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       _showCurrentValue();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString())),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.toString())));
     }
   }
 
@@ -557,7 +558,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             IconButton(
               tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
               onPressed: lines.isEmpty ? null : _toggleListMode,
-              icon: Icon(listMode ? Icons.view_agenda_outlined : Icons.list_alt),
+              icon: Icon(
+                listMode ? Icons.view_agenda_outlined : Icons.list_alt,
+              ),
             ),
           ],
         ),
@@ -574,7 +577,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                         final quantity = item['quantity'];
                         return ListTile(
                           selected: itemIndex == index,
-                          leading: CircleAvatar(child: Text('${itemIndex + 1}')),
+                          leading: CircleAvatar(
+                            child: Text('${itemIndex + 1}'),
+                          ),
                           title: Text(item['product_name_snapshot'] as String),
                           subtitle: Text(
                             'Количество: ${quantity == null ? '—' : _formatQuantity((quantity as num).toDouble())} ${item['uom_name_snapshot']}',
@@ -630,10 +635,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             QuantityKeyboard(
               controller: quantityController,
               enabled: !saving && !leaving,
-              onChanged: () => quantityChanged(
-                line['id'] as int,
-                quantityController.text,
-              ),
+              onChanged: () =>
+                  quantityChanged(line['id'] as int, quantityController.text),
             ),
             SafeArea(
               top: false,
@@ -660,8 +663,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                         child: Text(
                           index == lines.length - 1
                               ? widget.isCompletedRecord
-                                  ? 'Сохранить изменения'
-                                  : 'Завершить закупку'
+                                    ? 'Сохранить изменения'
+                                    : 'Завершить закупку'
                               : 'Далее',
                         ),
                       ),

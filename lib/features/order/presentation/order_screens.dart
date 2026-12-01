@@ -367,7 +367,9 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         .catchError((Object error) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Не удалось сохранить количество: $error')),
+              SnackBar(
+                content: Text('Не удалось сохранить количество: $error'),
+              ),
             );
           }
         });
@@ -411,9 +413,8 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       _showCurrentValue();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString())),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.toString())));
     }
   }
 
@@ -553,7 +554,9 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
             IconButton(
               tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
               onPressed: lines.isEmpty ? null : _toggleListMode,
-              icon: Icon(listMode ? Icons.view_agenda_outlined : Icons.list_alt),
+              icon: Icon(
+                listMode ? Icons.view_agenda_outlined : Icons.list_alt,
+              ),
             ),
           ],
         ),
@@ -570,7 +573,9 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                         final quantity = item['quantity'];
                         return ListTile(
                           selected: itemIndex == index,
-                          leading: CircleAvatar(child: Text('${itemIndex + 1}')),
+                          leading: CircleAvatar(
+                            child: Text('${itemIndex + 1}'),
+                          ),
                           title: Text(item['product_name_snapshot'] as String),
                           subtitle: Text(
                             'Количество: ${quantity == null ? '—' : _formatQuantity((quantity as num).toDouble())} ${item['uom_name_snapshot']}',
@@ -626,10 +631,8 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
             QuantityKeyboard(
               controller: quantityController,
               enabled: !saving && !leaving,
-              onChanged: () => quantityChanged(
-                line['id'] as int,
-                quantityController.text,
-              ),
+              onChanged: () =>
+                  quantityChanged(line['id'] as int, quantityController.text),
             ),
             SafeArea(
               top: false,
@@ -656,8 +659,8 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                         child: Text(
                           index == lines.length - 1
                               ? widget.isCompletedRecord
-                                  ? 'Сохранить изменения'
-                                  : 'Завершить заказ'
+                                    ? 'Сохранить изменения'
+                                    : 'Завершить заказ'
                               : 'Далее',
                         ),
                       ),
