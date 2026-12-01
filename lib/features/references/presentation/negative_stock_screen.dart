@@ -59,7 +59,10 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
     }
   }
 
-  Future<void> correct(List<Map<String, Object?>> items) async {
+  Future<void> correct(
+    List<Map<String, Object?>> items, {
+    bool allowPositiveStock = false,
+  }) async {
     if (items.isEmpty || posting) return;
     if (organizations.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -72,7 +75,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
     final organization = await showDialog<Map<String, Object?>>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('Организация для оприходования'),
+        title: const Text('Организация для корректировки остатков'),
         children: organizations
             .map(
               (row) => SimpleDialogOption(
@@ -92,10 +95,10 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          items.length == 1 ? 'Оприходовать до 0?' : 'Оприходовать в 0?',
+          items.length == 1 ? 'Свести остаток к 0?' : 'Свести остатки к 0?',
         ),
         content: Text(
-          'Будут созданы документы в МойСклад для ' +
+          'Будут созданы документы корректировки в МойСклад для ' +
               items.length.toString() +
               ' складских позиций на ' +
               storeCount.toString() +
@@ -121,13 +124,14 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
       final count = await widget.repository.enterNegativeStockToZero(
         organizationMoyskladId: organization['moysklad_id'] as String,
         items: items,
+        allowPositiveStock: allowPositiveStock,
       );
       if (!mounted) return;
       setState(() => selected.clear());
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Создано документов «Оприходование»: ' + count.toString(),
+            'Создано документов корректировки: ' + count.toString(),
           ),
         ),
       );
@@ -221,13 +225,19 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
                 (row['uom_name']?.toString() ?? ''),
           ),
           Text(
-            'Назначено: ' +
+            'Назначено на: ' +
                 row['assigned_warehouse_name'].toString() +
-                ' • ' +
+                ' • Места: ' +
                 row['location_name'].toString(),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Нажмите, чтобы предложить свести остаток к нулю',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ],
       ),
+      onTap: posting ? null : () => correct([row], allowPositiveStock: true),
     ),
   );
 
