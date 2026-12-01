@@ -1317,21 +1317,51 @@ class ReferenceDataRepository {
       SELECT p.id AS product_id,p.moysklad_id AS product_moysklad_id,
              p.name,p.uom_name,p.relevance_status,
              actual.warehouse_moysklad_id,actual.warehouse_name,actual.stock,
-             sl.name AS location_name,
-             assigned.moysklad_id AS assigned_warehouse_moysklad_id,
-             assigned.name AS assigned_warehouse_name
-      FROM product_storage_assignments psa
-      JOIN products p ON p.id=psa.product_id
-      JOIN warehouses assigned ON assigned.id=psa.warehouse_id
-      JOIN storage_locations sl ON sl.id=psa.storage_location_id AND sl.is_active=1
-      JOIN product_warehouse_stock actual
-        ON actual.product_id=p.id
-       AND actual.warehouse_moysklad_id<>assigned.moysklad_id
-       AND actual.stock<>0
+             (
+               SELECT group_concat(DISTINCT assigned.name)
+               FROM product_storage_assignments assigned_link
+               JOIN warehouses assigned
+                 ON assigned.id=assigned_link.warehouse_id
+               JOIN storage_locations assigned_location
+                 ON assigned_location.id=assigned_link.storage_location_id
+                AND assigned_location.is_active=1
+               WHERE assigned_link.product_id=p.id
+             ) AS assigned_warehouse_name,
+             (
+               SELECT group_concat(DISTINCT assigned_location.name)
+               FROM product_storage_assignments assigned_link
+               JOIN warehouses assigned
+                 ON assigned.id=assigned_link.warehouse_id
+               JOIN storage_locations assigned_location
+                 ON assigned_location.id=assigned_link.storage_location_id
+                AND assigned_location.is_active=1
+               WHERE assigned_link.product_id=p.id
+             ) AS location_name
+      FROM product_warehouse_stock actual
+      JOIN products p ON p.id=actual.product_id
       WHERE p.is_present=1 AND p.is_archived=0 AND p.kind='product'
+        AND actual.stock<>0
+        AND EXISTS (
+          SELECT 1
+          FROM product_storage_assignments assigned_link
+          JOIN storage_locations assigned_location
+            ON assigned_location.id=assigned_link.storage_location_id
+           AND assigned_location.is_active=1
+          WHERE assigned_link.product_id=p.id
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM product_storage_assignments assigned_link
+          JOIN warehouses assigned
+            ON assigned.id=assigned_link.warehouse_id
+          JOIN storage_locations assigned_location
+            ON assigned_location.id=assigned_link.storage_location_id
+           AND assigned_location.is_active=1
+          WHERE assigned_link.product_id=p.id
+            AND assigned.moysklad_id=actual.warehouse_moysklad_id
+        )
         AND (?='' OR p.name LIKE ?)
-      ORDER BY assigned.name COLLATE NOCASE,sl.name COLLATE NOCASE,
-               p.name COLLATE NOCASE,actual.warehouse_name COLLATE NOCASE
+      ORDER BY p.name COLLATE NOCASE,actual.warehouse_name COLLATE NOCASE
     ''',
       [term, '%' + term + '%'],
     );
@@ -1350,6 +1380,7 @@ class ReferenceDataRepository {
   Future<int> enterNegativeStockToZero({
     required String organizationMoyskladId,
     required Iterable<Map<String, Object?>> items,
+    bool allowPositiveStock = false,
   }) async {
     final organizationRows = await (await _db).query(
       'organizations',
@@ -1383,8 +1414,11 @@ class ReferenceDataRepository {
       final storeId = item['warehouse_moysklad_id']?.toString();
       if (productId == null || storeId == null) continue;
       final stock = fresh[productId]?[storeId];
-      if (stock != null && stock < 0) {
-        (grouped[storeId] ??= {})[productId] = -stock;
+      if (stock == null || stock == 0) continue;
+      if (stock < 0) {
+        (grouped['enter:$storeId'] ??= {})[productId] = -stock;
+      } else if (allowPositiveStock) {
+        (grouped['loss:$storeId'] ??= {})[productId] = stock;
       }
     }
     if (grouped.isEmpty)
@@ -1392,7 +1426,9 @@ class ReferenceDataRepository {
         'Выбранные остатки уже не отрицательные. Обновите список.',
       );
     for (final entry in grouped.entries) {
-      final storeId = entry.key;
+      final parts = entry.key.split(':');
+      final documentType = parts.first;
+      final storeId = parts.last;
       final storeRows = await (await _db).query(
         'warehouses',
         where: 'moysklad_id=? AND is_present=1 AND is_archived=0',
@@ -1422,7 +1458,7 @@ class ReferenceDataRepository {
         uid: 'negative-stock-enter:' + uid,
         type: 'negative_stock_enter',
         logicalQueue: 'inventory',
-        path: '/entity/enter',
+        path: '/entity/' + documentType,
         timeout: const Duration(minutes: 3),
         body: {
           'name': '',
@@ -1454,11 +1490,15 @@ class ReferenceDataRepository {
       await warehouseJournal?.recordInventoryEvent(
         entryUid: 'negative-stock:' + uid,
         summary:
-            'Оприходование • ' +
+            (documentType == 'enter' ? 'Оприходование • ' : 'Списание • ') +
             (storeRows.single['name']?.toString() ?? storeId),
         state: 'in_moysklad',
-        eventType: 'negative_stock_entered',
-        message: 'Создано оприходование для доведения остатков до нуля',
+        eventType: documentType == 'enter'
+            ? 'negative_stock_entered'
+            : 'misplaced_stock_written_off',
+        message: documentType == 'enter'
+            ? 'Создано оприходование для доведения отрицательного остатка до нуля'
+            : 'Создано списание для доведения положительного остатка до нуля',
         snapshot: {
           'moysklad_document_type': 'enter',
           'organization': organizationRows.single['name'],
