@@ -1423,7 +1423,7 @@ class ReferenceDataRepository {
     }
     if (grouped.isEmpty)
       throw StateError(
-        'Выбранные остатки уже не отрицательные. Обновите список.',
+        'Выбранные остатки уже равны нулю или изменились. Обновите список.',
       );
     for (final entry in grouped.entries) {
       final parts = entry.key.split(':');
