@@ -193,7 +193,7 @@ abstract final class AppTheme {
         backgroundColor: subtleFill,
         selectedColor: colors.primary.withOpacity(0.14),
         disabledColor: colors.surfaceContainerHighest,
-        side: BorderSide(color: outline, width: 1),
+        side: controlBorderSide(colors),
         shape: roundedShape,
         labelStyle: TextStyle(color: colors.onSurface),
         secondaryLabelStyle: TextStyle(color: colors.primary),
@@ -294,7 +294,7 @@ abstract final class AppTheme {
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: radius,
-          borderSide: BorderSide(color: outline, width: 1),
+          borderSide: controlBorderSide(colors),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: radius,
@@ -363,7 +363,7 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: radius),
+        shape: roundedShape,
       ),
       dialogTheme: DialogThemeData(
         shape: roundedShape,
