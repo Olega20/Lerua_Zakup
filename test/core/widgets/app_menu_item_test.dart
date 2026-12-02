@@ -41,10 +41,11 @@ void main() {
     );
     expect(titles.first.maxLines, 1);
     expect(titles.first.softWrap, isFalse);
-    expect(titles.last.maxLines, 1);
-    expect(titles.last.softWrap, isFalse);
+    final secondaryTitle = titles.elementAt(1);
+    expect(secondaryTitle.maxLines, 1);
+    expect(secondaryTitle.softWrap, isFalse);
     expect(titles.first.style!.fontSize, 20);
-    expect(titles.last.style!.fontSize, 16);
+    expect(secondaryTitle.style!.fontSize, 16);
 
     final items = find.byType(AppMenuItem);
     final firstInk = tester.widget<Ink>(
