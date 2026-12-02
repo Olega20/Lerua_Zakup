@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 abstract final class AppTheme {
   static const Color defaultSeedColor = Color(0xFF2E7D32);
+  static const double borderOpacity = 0.58;
+  static const double surfaceOpacity = 0.10;
+  static const double controlRadius = 13;
 
   static ThemeData light({Color seedColor = defaultSeedColor}) =>
       _build(seedColor: seedColor, brightness: Brightness.light);
@@ -18,9 +21,9 @@ abstract final class AppTheme {
       brightness: brightness,
     );
     // One shared visual language for every interactive surface.
-    final outline = colors.primary.withOpacity(0.58);
-    final subtleFill = colors.primary.withOpacity(0.10);
-    final radius = BorderRadius.circular(13);
+    final outline = colors.primary.withOpacity(borderOpacity);
+    final subtleFill = colors.primary.withOpacity(surfaceOpacity);
+    final radius = BorderRadius.circular(controlRadius);
     final roundedShape = RoundedRectangleBorder(
       borderRadius: radius,
       side: BorderSide(color: outline, width: 1),
@@ -148,7 +151,7 @@ abstract final class AppTheme {
           backgroundColor: subtleFill,
           minimumSize: const Size(42, 42),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: radius,
             side: BorderSide(color: outline, width: 1),
           ),
         ),
