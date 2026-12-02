@@ -11,7 +11,7 @@ class AppMenuItem extends StatelessWidget {
     super.key,
     required this.title,
     required this.onTap,
-    this.fontSize = 16,
+    this.fontSize = AppTheme.secondaryMenuFontSize,
     this.icon,
     this.subtitle,
     this.trailing,
