@@ -17,13 +17,10 @@ abstract final class AppTheme {
       seedColor: seedColor,
       brightness: brightness,
     );
-    final outline = colors.primary.withOpacity(
-      brightness == Brightness.light ? 0.24 : 0.38,
-    );
-    final subtleFill = colors.primary.withOpacity(
-      brightness == Brightness.light ? 0.045 : 0.12,
-    );
-    final radius = BorderRadius.circular(14);
+    // One shared visual language for every interactive surface.
+    final outline = colors.primary.withOpacity(0.58);
+    final subtleFill = colors.primary.withOpacity(0.10);
+    final radius = BorderRadius.circular(13);
     final roundedShape = RoundedRectangleBorder(
       borderRadius: radius,
       side: BorderSide(color: outline, width: 1),
@@ -98,8 +95,8 @@ abstract final class AppTheme {
         horizontalTitleGap: 12,
         minLeadingWidth: 28,
         titleTextStyle: TextStyle(
-          color: colors.onSurface,
-          fontSize: 14,
+          color: colors.primary,
+          fontSize: 16,
           fontWeight: FontWeight.w600,
         ),
         subtitleTextStyle: TextStyle(
@@ -137,6 +134,8 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: colors.primary,
+          backgroundColor: subtleFill,
+          side: BorderSide(color: outline, width: 1),
           minimumSize: const Size(44, 42),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           shape: RoundedRectangleBorder(borderRadius: radius),
