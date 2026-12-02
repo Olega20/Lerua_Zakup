@@ -137,6 +137,38 @@ void main() {
         'warehouse_name_snapshot': 'Склад 1',
       });
 
+      await db.insert('business_operation_lines', {
+        'operation_id': secondOperationId,
+        'product_moysklad_id_snapshot': 'product-zero',
+        'product_name_snapshot': 'Нулевой товар',
+        'quantity': 0,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик 1',
+        'warehouse_id': warehouseId,
+        'warehouse_name_snapshot': 'Склад 1',
+      });
+      final zeroOnlyOperationId = await db.insert('business_operations', {
+        'operation_uid': 'zero-only-calendar-test',
+        'operation_type': 'transfer',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'calendar_date': '2026-11-30',
+        'created_at': 5,
+        'updated_at': 6,
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': zeroOnlyOperationId,
+        'product_moysklad_id_snapshot': 'product-zero-only',
+        'product_name_snapshot': 'Только нулевой товар',
+        'quantity': 0,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': secondSupplierId,
+        'supplier_name_snapshot': 'Поставщик 2',
+        'warehouse_id': warehouseId,
+        'warehouse_name_snapshot': 'Склад 1',
+      });
+
       final repository = CalendarRepository(database: database);
       final rows = await repository.operationsForDate(DateTime(2026, 11, 30));
 
