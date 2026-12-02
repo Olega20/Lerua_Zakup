@@ -47,6 +47,41 @@ abstract final class AppTheme {
           fontWeight: FontWeight.w700,
         ),
       ),
+      cardTheme: CardThemeData(
+        color: colors.surfaceContainerLow,
+        surfaceTintColor: colors.surface,
+        elevation: 0,
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        shape: roundedShape,
+      ),
+      expansionTileTheme: ExpansionTileThemeData(
+        backgroundColor: subtleFill,
+        collapsedBackgroundColor: subtleFill,
+        iconColor: colors.primary,
+        collapsedIconColor: colors.primary,
+        textColor: colors.onSurface,
+        collapsedTextColor: colors.onSurface,
+        shape: roundedShape,
+        collapsedShape: roundedShape,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: colors.surfaceContainer,
+        surfaceTintColor: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: outline, width: 1),
+        ),
+        textStyle: TextStyle(color: colors.onSurface),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: colors.surface,
+        surfaceTintColor: colors.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+      ),
       listTileTheme: ListTileThemeData(
         tileColor: subtleFill,
         selectedTileColor: colors.primary.withOpacity(0.12),
