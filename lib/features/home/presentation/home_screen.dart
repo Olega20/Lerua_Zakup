@@ -134,15 +134,24 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
-              child: Column(
-                children: [
-                  for (final label in _businessActions)
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final menuFontSize = AppMenuItem.fitFontSize(
+                    context,
+                    availableWidth: constraints.maxWidth - 20,
+                    titles: [..._businessActions, 'Настройки'],
+                    baseFontSize: AppTheme.mainMenuFontSize,
+                    minimumFontSize: 16,
+                  );
+                  return Column(
+                    children: [
+                      for (final label in _businessActions)
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: AppMenuItem(
                           title: label,
-                          fontSize: AppTheme.mainMenuFontSize,
+                          fontSize: menuFontSize,
                           alignment: Alignment.center,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -178,7 +187,7 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: AppMenuItem(
                         title: 'Настройки',
-                        fontSize: 20,
+                        fontSize: menuFontSize,
                         alignment: Alignment.center,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -188,7 +197,9 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                       ),
                     ),
                   ),
-                ],
+                    ],
+                  );
+                },
               ),
             ),
           ),
