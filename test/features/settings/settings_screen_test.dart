@@ -114,6 +114,16 @@ void main() {
     },
   );
 
+  testWidgets('color setting row has horizontal inner spacing', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    final tile = tester.widget<ListTile>(
+      find.byKey(const ValueKey('primary-color-setting')),
+    );
+    expect(tile.contentPadding, const EdgeInsets.symmetric(horizontal: 14));
+  });
+
   testWidgets('opens the HSV color selector and persists the confirmed color', (
     tester,
   ) async {
