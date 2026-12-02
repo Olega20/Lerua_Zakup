@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/reference_data_repository.dart';
+import '../../../core/widgets/custom_units.dart';
 
 /// Compact warehouse breakdown shared by product lists and review screens.
 /// The stock value belongs to the warehouse, not to the local storage location.
@@ -645,6 +646,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ProductWarehouseOverview(
             rows: warehouseOverview,
             unit: p['uom_name']?.toString() ?? '',
+          ),
+          const SizedBox(height: 16),
+          ProductCustomUnitsEditor(
+            repository: CustomUnitsRepository(
+              database: widget.repository.database,
+            ),
+            productId: p['id'] as int,
+            baseUnit: p['uom_name']?.toString() ?? '\u0448\u0442',
           ),
           const SizedBox(height: 24),
           const Text(

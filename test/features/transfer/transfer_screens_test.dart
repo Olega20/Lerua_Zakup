@@ -33,6 +33,10 @@ class _MemoryTransferRepository extends TransferRepository {
     required int operationId,
     required int lineId,
     required double quantity,
+    double? displayQuantity,
+    String? displayUomName,
+    int? customUnitId,
+    double? conversionFactor,
   }) async {
     savedQuantities[lineId] = quantity;
   }

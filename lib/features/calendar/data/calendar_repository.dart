@@ -35,7 +35,9 @@ class CalendarRepository {
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
              l.id AS line_id,l.product_id,l.product_moysklad_id_snapshot,
-             l.product_name_snapshot,l.quantity,l.uom_name_snapshot,
+             l.product_name_snapshot,
+             COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
+             COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
              l.supplier_id,l.supplier_name_snapshot,
              l.warehouse_id,l.warehouse_name_snapshot,
              s.phone AS supplier_phone,s.preferred_contact_method,
@@ -61,6 +63,8 @@ class CalendarRepository {
     return db.rawQuery(
       '''
       SELECT l.*,o.operation_type,selected.calendar_date,selected.request_status,
+             COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
+             COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
              s.phone AS supplier_phone,s.preferred_contact_method,
              pm.name AS payment_method_name,org.name AS organization_name,
              s.name AS supplier_name

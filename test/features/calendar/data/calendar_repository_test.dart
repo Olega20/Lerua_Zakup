@@ -41,7 +41,10 @@ void main() {
         'product_moysklad_id_snapshot': 'receive-2',
         'product_name_snapshot': 'Товар 2',
         'quantity': 3,
-        'uom_name_snapshot': 'шт',
+        'uom_name_snapshot': '\u043a\u0433',
+        'display_quantity': 1.5,
+        'display_uom_name_snapshot': '\u043f\u0430\u043a',
+        'conversion_factor_snapshot': 2,
         'supplier_id': supplierId,
         'supplier_name_snapshot': 'Поставщик',
       });
@@ -130,7 +133,10 @@ void main() {
         'product_moysklad_id_snapshot': 'product-2',
         'product_name_snapshot': 'Гайка',
         'quantity': 3,
-        'uom_name_snapshot': 'шт',
+        'uom_name_snapshot': '\u043a\u0433',
+        'display_quantity': 1.5,
+        'display_uom_name_snapshot': '\u043f\u0430\u043a',
+        'conversion_factor_snapshot': 2,
         'supplier_id': supplierId,
         'supplier_name_snapshot': 'Поставщик 1',
         'warehouse_id': warehouseId,
@@ -190,8 +196,26 @@ void main() {
         isEmpty,
       );
 
+      final customUnitLine = rows.singleWhere(
+        (row) => row['product_moysklad_id_snapshot'] == 'product-2',
+      );
+      expect(customUnitLine['calendar_quantity'], 1.5);
+      expect(
+        customUnitLine['calendar_uom_name_snapshot'],
+        '\u043f\u0430\u043a',
+      );
+
       final cardId = rows.first['supplier_card_id'] as int;
-      expect(await repository.linesForSupplierCard(cardId), hasLength(2));
+      final cardLines = await repository.linesForSupplierCard(cardId);
+      expect(cardLines, hasLength(2));
+      final customCardLine = cardLines.singleWhere(
+        (row) => row['product_moysklad_id_snapshot'] == 'product-2',
+      );
+      expect(customCardLine['calendar_quantity'], 1.5);
+      expect(
+        customCardLine['calendar_uom_name_snapshot'],
+        '\u043f\u0430\u043a',
+      );
       await repository.updateSupplierCardStatus(cardId, 'confirmed');
       await repository.updateSupplierCardDate(cardId, DateTime(2026, 12, 1));
       expect(

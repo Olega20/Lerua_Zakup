@@ -599,7 +599,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                   as String,
                                             ),
                                             subtitle: Text(
-                                              '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['quantity'], line['uom_name_snapshot'])}',
+                                              '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
                                             ),
                                             trailing: PopupMenuButton<String>(
                                               tooltip: 'Действия с товаром',
@@ -678,7 +678,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                           '',
                                     ),
                                     subtitle: Text(
-                                      '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['quantity'], line['uom_name_snapshot'])}',
+                                      '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
                                     ),
                                   ),
                               ],

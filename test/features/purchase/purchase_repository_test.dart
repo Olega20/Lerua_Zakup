@@ -124,6 +124,10 @@ void main() {
         operationId: id,
         lineId: row['id'] as int,
         quantity: 12.5,
+        displayQuantity: 5,
+        displayUomName: '\u043f\u0430\u043a',
+        customUnitId: 7,
+        conversionFactor: 2.5,
       );
       await repository.completeDraft(id);
 
@@ -131,6 +135,13 @@ void main() {
       expect(completed, hasLength(1));
       final savedLines = await repository.lines(id);
       expect(savedLines.first['quantity'], 12.5);
+      expect(savedLines.first['display_quantity'], 5);
+      expect(
+        savedLines.first['display_uom_name_snapshot'],
+        '\u043f\u0430\u043a',
+      );
+      expect(savedLines.first['custom_unit_id_snapshot'], 7);
+      expect(savedLines.first['conversion_factor_snapshot'], 2.5);
       await repository.updateQuantity(
         operationId: id,
         lineId: row['id'] as int,

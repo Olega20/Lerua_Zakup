@@ -128,6 +128,10 @@ class OrderRepository {
     required int operationId,
     required int lineId,
     required double quantity,
+    double? displayQuantity,
+    String? displayUomName,
+    int? customUnitId,
+    double? conversionFactor,
   }) async {
     if (!quantity.isFinite || quantity < 0) {
       throw ArgumentError.value(quantity, 'quantity');
@@ -146,7 +150,13 @@ class OrderRepository {
       }
       final changed = await txn.update(
         'business_operation_lines',
-        {'quantity': quantity},
+        {
+          'quantity': quantity,
+          'display_quantity': displayQuantity ?? quantity,
+          'display_uom_name_snapshot': displayUomName,
+          'custom_unit_id_snapshot': customUnitId,
+          'conversion_factor_snapshot': conversionFactor ?? 1,
+        },
         where: 'id = ? AND operation_id = ?',
         whereArgs: [lineId, operationId],
       );
