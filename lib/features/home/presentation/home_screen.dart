@@ -203,13 +203,10 @@ class _HomeActionButton extends StatelessWidget {
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
-          foregroundColor: foregroundColor ?? colors.primary,
-          backgroundColor: colors.primary.withOpacity(0.13),
-          side: BorderSide(color: colors.primary.withOpacity(0.68), width: 1.2),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+          foregroundColor: colors.primary,
+          textStyle: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w600,
           ),
-          textStyle: Theme.of(context).textTheme.titleMedium,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         ),
         child: Text(label, textAlign: TextAlign.center),
