@@ -25,6 +25,19 @@ void main() {
     );
   });
 
+  test('applies the shared framed shape to interactive Material controls', () {
+    final theme = AppTheme.light();
+    expect(theme.listTileTheme.shape, isA<RoundedRectangleBorder>());
+    expect(theme.filledButtonTheme.style?.side, isNotNull);
+    expect(theme.outlinedButtonTheme.style?.side, isNotNull);
+    expect(theme.textButtonTheme.style?.side, isNotNull);
+    expect(theme.iconButtonTheme.style?.side, isNotNull);
+    expect(theme.chipTheme.side, isNotNull);
+    expect(theme.segmentedButtonTheme.style?.side, isNotNull);
+    expect(AppTheme.borderWidth, 1);
+    expect(AppTheme.controlRadius, greaterThan(0));
+  });
+
   test('uses green as the default seed color', () {
     expect(AppTheme.defaultSeedColor, const Color(0xFF2E7D32));
   });
