@@ -35,6 +35,9 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: colors.surface,
       useMaterial3: true,
       visualDensity: VisualDensity.standard,
+      splashColor: colors.primary.withOpacity(0.12),
+      highlightColor: colors.primary.withOpacity(0.07),
+      hoverColor: colors.primary.withOpacity(0.06),
       appBarTheme: AppBarTheme(
         backgroundColor: colors.surface,
         foregroundColor: colors.onSurface,
@@ -159,6 +162,75 @@ abstract final class AppTheme {
           ),
           side: WidgetStateProperty.all(BorderSide(color: outline, width: 1)),
           shape: WidgetStateProperty.all(roundedShape),
+        ),
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        textStyle: TextStyle(color: colors.onSurface),
+        menuStyle: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(colors.surfaceContainer),
+          surfaceTintColor: WidgetStatePropertyAll(colors.surface),
+          side: WidgetStatePropertyAll(BorderSide(color: outline, width: 1)),
+          shape: WidgetStatePropertyAll(roundedShape),
+          elevation: const WidgetStatePropertyAll(2),
+        ),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: colors.primary,
+        unselectedLabelColor: colors.onSurfaceVariant,
+        indicatorColor: colors.primary,
+        dividerColor: outline,
+        indicatorSize: TabBarIndicatorSize.tab,
+        overlayColor: WidgetStatePropertyAll(subtleFill),
+        labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+        unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: colors.surface,
+        surfaceTintColor: colors.surface,
+        headerBackgroundColor: colors.primary,
+        headerForegroundColor: colors.onPrimary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: outline, width: 1),
+        ),
+        dayForegroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return colors.onPrimary;
+          if (states.contains(WidgetState.disabled)) {
+            return colors.onSurface.withOpacity(0.35);
+          }
+          return colors.onSurface;
+        }),
+        dayBackgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return colors.primary;
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.focused)) {
+            return subtleFill;
+          }
+          return Colors.transparent;
+        }),
+        todayForegroundColor: WidgetStatePropertyAll(colors.primary),
+        todayBorder: BorderSide(color: colors.primary, width: 1),
+      ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: colors.primary,
+        inactiveTrackColor: outline,
+        thumbColor: colors.primary,
+        overlayColor: colors.primary.withOpacity(0.12),
+        valueIndicatorColor: colors.primary,
+        valueIndicatorTextStyle: TextStyle(color: colors.onPrimary),
+        trackHeight: 4,
+      ),
+      dataTableTheme: DataTableThemeData(
+        headingRowColor: WidgetStatePropertyAll(subtleFill),
+        dataRowColor: WidgetStatePropertyAll(colors.surface),
+        headingTextStyle: TextStyle(
+          color: colors.onSurface,
+          fontWeight: FontWeight.w700,
+        ),
+        dividerThickness: 1,
+        decoration: BoxDecoration(
+          border: Border.all(color: outline, width: 1),
+          borderRadius: radius,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
