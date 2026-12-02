@@ -295,6 +295,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Цвет рамок и элементов'),
                     subtitle: Text(
+                      'Контуры, подложки и акценты · '
                       '#${_seedColor.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
                     ),
                     trailing: Container(
