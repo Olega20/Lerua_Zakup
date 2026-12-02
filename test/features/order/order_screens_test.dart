@@ -78,6 +78,10 @@ void main() {
       expect(find.text('Шуруп UI'), findsOneWidget);
       expect(find.byType(QuantityKeyboard), findsOneWidget);
       expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        isEmpty,
+      );
 
       await tester.tap(find.text('7'));
       await tester.tap(find.text(','));
