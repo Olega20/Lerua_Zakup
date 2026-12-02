@@ -21,12 +21,29 @@ class WeekStrip extends StatelessWidget {
       children: [
         for (final day in days)
           Expanded(
-            child: InkWell(
-              onTap: () => onDateSelected(day),
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 1),
-                child: Column(
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              decoration: BoxDecoration(
+                color: CalendarDate.sameDay(day, selectedDate)
+                    ? colors.primary.withOpacity(0.10)
+                    : colors.primary.withOpacity(0.035),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: colors.primary.withOpacity(
+                    CalendarDate.sameDay(day, selectedDate) ? 0.72 : 0.22,
+                  ),
+                  width: 1,
+                ),
+              ),
+              child: InkWell(
+                onTap: () => onDateSelected(day),
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 1,
+                  ),
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
@@ -64,6 +81,7 @@ class WeekStrip extends StatelessWidget {
                       ),
                     ),
                   ],
+                  ),
                 ),
               ),
             ),
