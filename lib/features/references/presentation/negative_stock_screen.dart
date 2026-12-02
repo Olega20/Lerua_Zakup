@@ -109,7 +109,11 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
               items.length.toString() +
               ' складских позиций на ' +
               storeCount.toString() +
-              ' складах.\nОрганизация: ' +
+              ' складах.' +
+              (allowPositiveStock
+                  ? '\nБудут созданы отдельные документы оприходования и списания для каждого склада.'
+                  : '') +
+              '\nОрганизация: ' +
               organization['name'].toString() +
               '.\nОстатки будут проверены повторно перед созданием.',
         ),
@@ -134,7 +138,10 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
         allowPositiveStock: allowPositiveStock,
       );
       if (!mounted) return;
-      setState(() => selected.clear());
+      setState(() {
+        selected.clear();
+        selectedMisplaced.clear();
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -259,7 +266,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Нажмите, чтобы предложить свести остаток к нулю',
+            'Выберите товар для массовой корректировки остатка',
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ],
