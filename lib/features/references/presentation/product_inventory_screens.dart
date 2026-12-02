@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/app_segmented_button.dart';
 import '../data/reference_data_repository.dart';
 import '../../../core/widgets/custom_units.dart';
 
@@ -674,18 +675,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
           const Text('Статус', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'relevant', label: Text('Актуален')),
-              ButtonSegment(value: 'irrelevant', label: Text('Не актуален')),
-              ButtonSegment(value: 'unassigned', label: Text('Не распр.')),
+          AppSegmentedButton<String>(
+            options: const [
+              AppSegmentOption(value: 'relevant', label: 'Актуален'),
+              AppSegmentOption(value: 'irrelevant', label: 'Не актуален'),
+              AppSegmentOption(value: 'unassigned', label: 'Не распр.'),
             ],
             selected: {currentStatus},
-            onSelectionChanged: (v) async {
+            onSelectionChanged: (values) async {
               await widget.repository.setProductStatus([
                 p['id'] as int,
-              ], v.first);
-              if (mounted) setState(() => currentStatus = v.first);
+              ], values.first);
+              if (mounted) setState(() => currentStatus = values.first);
             },
           ),
           const SizedBox(height: 24),
@@ -1111,33 +1112,16 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 6),
-              SegmentedButton<String>(
+              AppSegmentedButton<String>(
                 emptySelectionAllowed: true,
-                showSelectedIcon: false,
-                style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 4, vertical: 9),
-                  ),
-                  textStyle: const WidgetStatePropertyAll(
-                    TextStyle(fontSize: 11),
-                  ),
-                ),
-                segments: const [
-                  ButtonSegment(
-                    value: 'relevant',
-                    label: Text('Актуально', maxLines: 1),
-                  ),
-                  ButtonSegment(
-                    value: 'irrelevant',
-                    label: Text('Не актуально', maxLines: 1),
-                  ),
-                  ButtonSegment(
-                    value: 'unassigned',
-                    label: Text('Не распределено', maxLines: 1),
-                  ),
+                options: const [
+                  AppSegmentOption(value: 'relevant', label: 'Актуально'),
+                  AppSegmentOption(value: 'irrelevant', label: 'Не актуально'),
+                  AppSegmentOption(value: 'unassigned', label: 'Не распределено'),
                 ],
                 selected: const {},
+                baseFontSize: 14,
+                minimumFontSize: 10,
                 onSelectionChanged: saving
                     ? null
                     : (values) => assign(values.first),
