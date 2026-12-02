@@ -31,7 +31,7 @@ class AppMenuItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(AppTheme.controlRadius);
+    final radius = AppTheme.controlBorderRadius;
     final titleStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
       color: colors.primary,
       fontSize: fontSize,
@@ -44,14 +44,7 @@ class AppMenuItem extends StatelessWidget {
         onTap: onTap,
         borderRadius: radius,
         child: Ink(
-          decoration: BoxDecoration(
-            color: colors.primary.withOpacity(AppTheme.surfaceOpacity),
-            borderRadius: radius,
-            border: Border.all(
-              color: colors.primary.withOpacity(AppTheme.borderOpacity),
-              width: AppTheme.borderWidth,
-            ),
-          ),
+          decoration: AppTheme.controlDecoration(colors),
           child: Padding(
             padding: padding,
             child: Row(
