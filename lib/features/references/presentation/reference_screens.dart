@@ -67,12 +67,10 @@ class OtherActionsScreen extends StatelessWidget {
           'Поставщики',
           SuppliersScreen(repository: repository),
         ),
-        ListTile(
-          leading: const Icon(Icons.backup_outlined),
-          title: const Text('Резервные копии и экспорт'),
-          subtitle: const Text(
-            'Автоматические и ручные копии, восстановление, CSV/JSON',
-          ),
+        _ActionListTile(
+          icon: Icons.backup_outlined,
+          title: 'Резервные копии и экспорт',
+          subtitle: 'Автоматические и ручные копии, восстановление, CSV/JSON',
           onTap: () => Navigator.push(
             c,
             MaterialPageRoute<void>(
@@ -80,24 +78,21 @@ class OtherActionsScreen extends StatelessWidget {
             ),
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.article_outlined),
-          title: const Text('Журнал склада'),
-          subtitle: const Text('Диагностика API, синхронизации и ошибок'),
+        _ActionListTile(
+          icon: Icons.article_outlined,
+          title: 'Журнал склада',
+          subtitle: 'Диагностика API, синхронизации и ошибок',
           onTap: () => Navigator.push(
             c,
             MaterialPageRoute<void>(
-              builder: (_) =>
-                  WarehouseLogScreen(repository: warehouseLogRepository),
+              builder: (_) => WarehouseLogScreen(repository: warehouseLogRepository),
             ),
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.menu_book_outlined),
-          title: const Text('Журнал операций'),
-          subtitle: const Text(
-            'История локально сохранённых операций и событий',
-          ),
+        _ActionListTile(
+          icon: Icons.menu_book_outlined,
+          title: 'Журнал операций',
+          subtitle: 'История локально сохранённых операций и событий',
           onTap: () => Navigator.push(
             c,
             MaterialPageRoute<void>(
@@ -105,10 +100,10 @@ class OtherActionsScreen extends StatelessWidget {
             ),
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.sync_alt),
-          title: const Text('Менеджер API'),
-          subtitle: const Text('Очереди и состояние задач'),
+        _ActionListTile(
+          icon: Icons.sync_alt,
+          title: 'Менеджер API',
+          subtitle: 'Очереди и состояние задач',
           onTap: () => Navigator.push(
             c,
             MaterialPageRoute<void>(
@@ -123,13 +118,50 @@ class OtherActionsScreen extends StatelessWidget {
     ),
   );
   Widget _entry(BuildContext c, IconData icon, String title, Widget page) =>
-      ListTile(
-        leading: Icon(icon),
-        title: Text(title),
-        trailing: const Icon(Icons.chevron_right),
+      _ActionListTile(
+        icon: icon,
+        title: title,
         onTap: () =>
             Navigator.push(c, MaterialPageRoute<void>(builder: (_) => page)),
       );
+}
+
+class _ActionListTile extends StatelessWidget {
+  const _ActionListTile({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: Material(
+        color: colors.primary.withOpacity(0.10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(13),
+          side: BorderSide(color: colors.primary.withOpacity(0.58), width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: Icon(icon, color: colors.primary),
+          title: Text(title),
+          subtitle: subtitle == null ? null : Text(subtitle!),
+          trailing: Icon(Icons.chevron_right, color: colors.primary),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
 }
 
 class ProductCatalogScreen extends StatefulWidget {
