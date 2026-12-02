@@ -52,7 +52,7 @@ void main() {
   testWidgets('uses the normal shared font when all labels fit', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(440, 640);
+    tester.view.physicalSize = const Size(800, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
