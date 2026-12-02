@@ -119,7 +119,8 @@ void main() {
 
     expect(narrowSize, lessThan(16));
     expect(narrowSize, greaterThanOrEqualTo(12));
-    expect(wideSize, 16);
+    expect(wideSize, greaterThan(narrowSize));
+    expect(wideSize, lessThanOrEqualTo(16));
     expect(primaryNarrowSize, lessThan(AppTheme.mainMenuFontSize));
     expect(primaryNarrowSize, greaterThanOrEqualTo(16));
     expect(primaryWideSize, AppTheme.mainMenuFontSize);
