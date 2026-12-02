@@ -339,7 +339,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
 
   void _showCurrentValue() {
     final value = current?['quantity'];
-    quantityController.text = value == null
+    quantityController.text = value == null || (value as num) <= 0
         ? ''
         : _formatQuantity((value as num).toDouble());
     if (mounted) setState(() {});
@@ -582,11 +582,11 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           ),
                           title: Text(item['product_name_snapshot'] as String),
                           subtitle: Text(
-                            'Количество: ${quantity == null ? '—' : _formatQuantity((quantity as num).toDouble())} ${item['uom_name_snapshot']}',
+                            'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity((quantity as num).toDouble())} ${item['uom_name_snapshot']}',
                           ),
                           trailing: itemIndex == index
                               ? const Icon(Icons.edit)
-                              : quantity == null
+                              : quantity == null || (quantity as num) <= 0
                               ? const Icon(Icons.radio_button_unchecked)
                               : const Icon(
                                   Icons.check_circle_outline,
@@ -606,7 +606,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Текущее количество: ${line['quantity'] == null ? '—' : _formatQuantity((line['quantity'] as num).toDouble())} ${line['uom_name_snapshot']}',
+                          'Текущее количество: ${line['quantity'] == null || (line['quantity'] as num) <= 0 ? '—' : _formatQuantity((line['quantity'] as num).toDouble())} ${line['uom_name_snapshot']}',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
