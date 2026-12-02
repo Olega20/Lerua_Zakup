@@ -53,7 +53,7 @@ class OtherActionsScreen extends StatelessWidget {
             'Журнал операций',
             'Менеджер API',
           ],
-          baseFontSize: 16,
+          baseFontSize: AppTheme.secondaryMenuFontSize,
         );
         return ListView(
           children: [
