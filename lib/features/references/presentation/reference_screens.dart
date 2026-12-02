@@ -95,7 +95,8 @@ class OtherActionsScreen extends StatelessWidget {
             _ActionListTile(
               icon: Icons.backup_outlined,
               title: 'Резервные копии и экспорт',
-              subtitle: 'Автоматические и ручные копии, восстановление, CSV/JSON',
+              subtitle:
+                  'Автоматические и ручные копии, восстановление, CSV/JSON',
               fontSize: menuFontSize,
               onTap: () => Navigator.push(
                 c,

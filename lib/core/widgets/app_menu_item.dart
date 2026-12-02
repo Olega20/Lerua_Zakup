@@ -28,7 +28,6 @@ class AppMenuItem extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final AlignmentGeometry alignment;
 
-
   /// Calculates one common title size for an entire menu group.
   ///
   /// The longest title determines the scale, so short labels never become
@@ -40,10 +39,10 @@ class AppMenuItem extends StatelessWidget {
     required double baseFontSize,
     double minimumFontSize = 12,
   }) {
-    final style = Theme.of(context).textTheme.titleMedium?.copyWith(
-      fontSize: baseFontSize,
-      fontWeight: FontWeight.w600,
-    ) ?? TextStyle(fontSize: baseFontSize, fontWeight: FontWeight.w600);
+    final style =
+        Theme.of(context).textTheme.titleMedium
+            ?.copyWith(fontSize: baseFontSize, fontWeight: FontWeight.w600) ??
+        TextStyle(fontSize: baseFontSize, fontWeight: FontWeight.w600);
     var widestTitle = 0.0;
     for (final title in titles) {
       final painter = TextPainter(
