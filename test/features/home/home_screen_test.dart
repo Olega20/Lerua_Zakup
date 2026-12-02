@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:lerua_zakup/core/widgets/app_menu_item.dart';
 import 'package:lerua_zakup/features/calendar/presentation/week_strip.dart';
 import 'package:lerua_zakup/features/home/presentation/home_screen.dart';
