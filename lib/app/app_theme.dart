@@ -107,8 +107,11 @@ abstract final class AppTheme {
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: colors.surface,
         surfaceTintColor: colors.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(controlRadius),
+          ),
+          side: controlBorderSide(colors),
         ),
       ),
       listTileTheme: ListTileThemeData(
@@ -369,7 +372,7 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: radius),
       ),
       dialogTheme: DialogThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: roundedShape,
         surfaceTintColor: colors.surface,
       ),
     );
