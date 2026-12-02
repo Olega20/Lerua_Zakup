@@ -37,96 +37,133 @@ class OtherActionsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('Прочие действия')),
-    body: ListView(
-      children: [
-        _entry(
-          c,
-          Icons.inventory_2_outlined,
-          'Актуальные товары МойСклад',
-          InventoryCatalogScreen(repository: repository),
-        ),
-        _entry(
-          c,
-          Icons.warning_amber_outlined,
-          'Товары в минусе',
-          NegativeStockScreen(repository: repository),
-        ),
-        _entry(
-          c,
-          Icons.warehouse_outlined,
-          'Склады и места хранения',
-          WarehousesScreen(repository: repository),
-        ),
-        _entry(
-          c,
-          Icons.business_outlined,
-          'Организации и способы оплаты',
-          OrganizationsScreen(repository: repository),
-        ),
-        _entry(
-          c,
-          Icons.local_shipping_outlined,
-          'Поставщики',
-          SuppliersScreen(repository: repository),
-        ),
-        _ActionListTile(
-          icon: Icons.backup_outlined,
-          title: 'Резервные копии и экспорт',
-          subtitle: 'Автоматические и ручные копии, восстановление, CSV/JSON',
-          onTap: () => Navigator.push(
-            c,
-            MaterialPageRoute<void>(
-              builder: (_) => BackupScreen(service: backupService, api: api),
+    body: LayoutBuilder(
+      builder: (context, constraints) {
+        final menuFontSize = AppMenuItem.fitFontSize(
+          context,
+          availableWidth: constraints.maxWidth - 124,
+          titles: const [
+            'Актуальные товары МойСклад',
+            'Товары в минусе',
+            'Склады и места хранения',
+            'Организации и способы оплаты',
+            'Поставщики',
+            'Резервные копии и экспорт',
+            'Журнал склада',
+            'Журнал операций',
+            'Менеджер API',
+          ],
+          baseFontSize: 16,
+        );
+        return ListView(
+          children: [
+            _entry(
+              c,
+              Icons.inventory_2_outlined,
+              'Актуальные товары МойСклад',
+              InventoryCatalogScreen(repository: repository),
+              menuFontSize,
             ),
-          ),
-        ),
-        _ActionListTile(
-          icon: Icons.article_outlined,
-          title: 'Журнал склада',
-          subtitle: 'Диагностика API, синхронизации и ошибок',
-          onTap: () => Navigator.push(
-            c,
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  WarehouseLogScreen(repository: warehouseLogRepository),
+            _entry(
+              c,
+              Icons.warning_amber_outlined,
+              'Товары в минусе',
+              NegativeStockScreen(repository: repository),
+              menuFontSize,
             ),
-          ),
-        ),
-        _ActionListTile(
-          icon: Icons.menu_book_outlined,
-          title: 'Журнал операций',
-          subtitle: 'История локально сохранённых операций и событий',
-          onTap: () => Navigator.push(
-            c,
-            MaterialPageRoute<void>(
-              builder: (_) => WarehouseJournalScreen(repository: journal),
+            _entry(
+              c,
+              Icons.warehouse_outlined,
+              'Склады и места хранения',
+              WarehousesScreen(repository: repository),
+              menuFontSize,
             ),
-          ),
-        ),
-        _ActionListTile(
-          icon: Icons.sync_alt,
-          title: 'Менеджер API',
-          subtitle: 'Очереди и состояние задач',
-          onTap: () => Navigator.push(
-            c,
-            MaterialPageRoute<void>(
-              builder: (_) => ApiTasksScreen(
-                api: api,
-                onResumeConfirmed: onResumeConfirmed,
+            _entry(
+              c,
+              Icons.business_outlined,
+              'Организации и способы оплаты',
+              OrganizationsScreen(repository: repository),
+              menuFontSize,
+            ),
+            _entry(
+              c,
+              Icons.local_shipping_outlined,
+              'Поставщики',
+              SuppliersScreen(repository: repository),
+              menuFontSize,
+            ),
+            _ActionListTile(
+              icon: Icons.backup_outlined,
+              title: 'Резервные копии и экспорт',
+              subtitle: 'Автоматические и ручные копии, восстановление, CSV/JSON',
+              fontSize: menuFontSize,
+              onTap: () => Navigator.push(
+                c,
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      BackupScreen(service: backupService, api: api),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+            _ActionListTile(
+              icon: Icons.article_outlined,
+              title: 'Журнал склада',
+              subtitle: 'Диагностика API, синхронизации и ошибок',
+              fontSize: menuFontSize,
+              onTap: () => Navigator.push(
+                c,
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      WarehouseLogScreen(repository: warehouseLogRepository),
+                ),
+              ),
+            ),
+            _ActionListTile(
+              icon: Icons.menu_book_outlined,
+              title: 'Журнал операций',
+              subtitle: 'История локально сохранённых операций и событий',
+              fontSize: menuFontSize,
+              onTap: () => Navigator.push(
+                c,
+                MaterialPageRoute<void>(
+                  builder: (_) => WarehouseJournalScreen(repository: journal),
+                ),
+              ),
+            ),
+            _ActionListTile(
+              icon: Icons.sync_alt,
+              title: 'Менеджер API',
+              subtitle: 'Очереди и состояние задач',
+              fontSize: menuFontSize,
+              onTap: () => Navigator.push(
+                c,
+                MaterialPageRoute<void>(
+                  builder: (_) => ApiTasksScreen(
+                    api: api,
+                    onResumeConfirmed: onResumeConfirmed,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     ),
   );
-  Widget _entry(BuildContext c, IconData icon, String title, Widget page) =>
-      _ActionListTile(
-        icon: icon,
-        title: title,
-        onTap: () =>
-            Navigator.push(c, MaterialPageRoute<void>(builder: (_) => page)),
-      );
+
+  Widget _entry(
+    BuildContext c,
+    IconData icon,
+    String title,
+    Widget page,
+    double fontSize,
+  ) => _ActionListTile(
+    icon: icon,
+    title: title,
+    fontSize: fontSize,
+    onTap: () =>
+        Navigator.push(c, MaterialPageRoute<void>(builder: (_) => page)),
+  );
 }
 
 class _ActionListTile extends StatelessWidget {
@@ -135,11 +172,13 @@ class _ActionListTile extends StatelessWidget {
     required this.title,
     required this.onTap,
     this.subtitle,
+    required this.fontSize,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
+  final double fontSize;
   final VoidCallback onTap;
 
   @override
@@ -150,7 +189,7 @@ class _ActionListTile extends StatelessWidget {
         icon: icon,
         title: title,
         subtitle: subtitle,
-        fontSize: 16,
+        fontSize: fontSize,
         onTap: onTap,
       ),
     );
