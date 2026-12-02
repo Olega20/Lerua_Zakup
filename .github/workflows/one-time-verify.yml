@@ -36,59 +36,8 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Format changed Dart files
-        run: |
-          dart format \
-            lib/core/widgets/quantity_keyboard.dart \
-            lib/app/app.dart \
-            lib/app/app_theme.dart \
-            lib/app/app_lifecycle.dart \
-            lib/core/storage/app_database.dart \
-            lib/features/connectivity/data/moysklad_api_client.dart \
-            lib/features/connectivity/data/api_task_dispatcher.dart \
-            lib/features/home/presentation/home_screen.dart \
-            lib/features/references/data/reference_data_repository.dart \
-            lib/features/references/presentation/product_inventory_screens.dart \
-            lib/features/references/presentation/inventory_screens.dart \
-            lib/features/purchase/data/purchase_repository.dart \
-            lib/features/purchase/presentation/purchase_screens.dart \
-            lib/features/order/data/order_repository.dart \
-            lib/features/order/presentation/order_screens.dart \
-            lib/features/transfer/data/transfer_repository.dart \
-            lib/features/transfer/presentation/transfer_screens.dart \
-            lib/features/business_operations/presentation/operation_scope_picker.dart \
-            lib/features/calendar/data/calendar_repository.dart \
-            lib/features/calendar/presentation/full_calendar_screen.dart \
-            lib/features/calendar/presentation/week_strip.dart \
-            lib/features/calendar/data/calendar_repository.dart \
-            lib/features/references/presentation/reference_screens.dart \
-            lib/features/references/presentation/negative_stock_screen.dart \
-            lib/features/backup/data/backup_service.dart \
-            lib/features/backup/presentation/backup_screen.dart \
-            lib/features/warehouse_journal/data/warehouse_journal_repository.dart \
-            lib/features/warehouse_journal/presentation/warehouse_journal_screen.dart \
-            test/app/app_lifecycle_test.dart \
-            test/app/app_smoke_test.dart \
-            test/app/app_restoration_test.dart \
-            test/core/storage/app_database_test.dart \
-            test/features/connectivity/moysklad_api_client_test.dart \
-            test/features/connectivity/api_task_dispatcher_test.dart \
-            test/features/warehouse_journal/warehouse_journal_repository_test.dart \
-            test/features/home/home_screen_test.dart \
-            test/features/home/placeholder_navigation_test.dart \
-            test/features/references/reference_data_repository_test.dart \
-            test/features/references/inventory_session_screen_test.dart \
-            test/features/references/inventory_home_screen_test.dart \
-            test/features/purchase/purchase_repository_test.dart \
-            test/features/purchase/purchase_screens_test.dart \
-            test/features/order/order_repository_test.dart \
-            test/features/order/order_screens_test.dart \
-            test/features/transfer/transfer_repository_test.dart \
-            test/features/transfer/transfer_screens_test.dart \
-            test/features/calendar/data/calendar_repository_test.dart \
-            test/features/calendar/presentation/full_calendar_screen_test.dart \
-            test/features/calendar/presentation/full_calendar_screen_test.dart \
-            test/features/backup/backup_service_test.dart
+      - name: Format Dart source and tests
+        run: dart format lib test
 
       - name: Commit formatting changes
         run: |
