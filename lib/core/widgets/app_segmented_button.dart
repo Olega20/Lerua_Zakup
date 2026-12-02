@@ -17,7 +17,7 @@ class AppSegmentedButton<T> extends StatelessWidget {
     required this.selected,
     required this.onSelectionChanged,
     this.emptySelectionAllowed = false,
-    this.baseFontSize = 14,
+    this.baseFontSize = AppTheme.actionFontSize,
     this.minimumFontSize = 10,
   }) : assert(options.isNotEmpty);
 
