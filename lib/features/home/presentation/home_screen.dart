@@ -194,10 +194,8 @@ class _HomeActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final textStyle = Theme.of(context).textTheme.titleLarge?.copyWith(
-      color: colors.primary,
-      fontWeight: FontWeight.w600,
-    );
+    final textStyle = Theme.of(context).textTheme.titleLarge
+        ?.copyWith(color: colors.primary, fontWeight: FontWeight.w600);
     return SizedBox.expand(
       child: FilledButton.tonal(
         onPressed: onPressed,
