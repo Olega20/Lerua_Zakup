@@ -99,6 +99,8 @@ class _FakeApi extends ApiTaskDispatcher {
   List<Map<String, dynamic>> stockByStoreRows = [];
   bool failStockByStore = false;
   int postRequests = 0;
+  final List<String> postedPaths = [];
+  final List<Map<String, Object?>> postedBodies = [];
   int putRequests = 0;
   Map<String, Object?>? postedBody;
   String? postedPath;
@@ -116,6 +118,8 @@ class _FakeApi extends ApiTaskDispatcher {
     postRequests++;
     postedPath = path;
     postedBody = body;
+    postedPaths.add(path);
+    postedBodies.add(body);
     return {
       'id': 'created-inventory-1',
       'meta': {
@@ -484,6 +488,69 @@ void main() {
     final positions = api.postedBody?['positions'] as List;
     expect(positions.single['quantity'], 4.0);
     expect(api.postRequests, 1);
+  });
+
+  test('misplaced stock creates one document per warehouse and stock sign', () async {
+    final sql = await db.database;
+    await sql.insert('organizations', {
+      'moysklad_id': 'bulk-org',
+      'name': 'Организация массовой корректировки',
+    });
+    await sql.update(
+      'warehouses',
+      {'is_present': 1, 'is_archived': 0},
+    );
+    api.stockByStoreRows = [
+      ('bulk-negative-1', 'w-1', -4.0),
+      ('bulk-positive-1', 'w-1', 6.0),
+      ('bulk-negative-2', 'w-2', -2.0),
+      ('bulk-positive-2', 'w-2', 5.0),
+    ].map((item) => {
+      'meta': {
+        'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/${item.$1}',
+      },
+      'stockByStore': [
+        {
+          'meta': {
+            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/store/${item.$2}',
+          },
+          'stock': item.$3,
+        },
+      ],
+    }).toList();
+
+    final documents = await repository.enterNegativeStockToZero(
+      organizationMoyskladId: 'bulk-org',
+      allowPositiveStock: true,
+      items: [
+        {'product_moysklad_id': 'bulk-negative-1', 'warehouse_moysklad_id': 'w-1'},
+        {'product_moysklad_id': 'bulk-positive-1', 'warehouse_moysklad_id': 'w-1'},
+        {'product_moysklad_id': 'bulk-negative-2', 'warehouse_moysklad_id': 'w-2'},
+        {'product_moysklad_id': 'bulk-positive-2', 'warehouse_moysklad_id': 'w-2'},
+      ],
+    );
+
+    expect(documents, 4);
+    expect(api.postRequests, 4);
+    expect(api.postedPaths, [
+      '/entity/enter',
+      '/entity/loss',
+      '/entity/enter',
+      '/entity/loss',
+    ]);
+    expect(
+      api.postedBodies.map((body) => (body['store'] as Map)['meta']['href']),
+      [
+        'https://api.moysklad.ru/api/remap/1.2/entity/store/w-1',
+        'https://api.moysklad.ru/api/remap/1.2/entity/store/w-1',
+        'https://api.moysklad.ru/api/remap/1.2/entity/store/w-2',
+        'https://api.moysklad.ru/api/remap/1.2/entity/store/w-2',
+      ],
+    );
+    expect(
+      api.postedBodies.map((body) => (body['positions'] as List).single['quantity']),
+      [4.0, 6.0, 2.0, 5.0],
+    );
   });
 
   test('misplaced positive stock is zeroed with a loss document', () async {
