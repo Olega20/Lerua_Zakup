@@ -37,7 +37,7 @@ jobs:
         run: flutter pub get
 
       - name: Format Dart source and tests
-        run: dart format lib test
+        run: dart format .
 
       - name: Commit formatting changes
         run: |
