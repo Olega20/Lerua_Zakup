@@ -42,7 +42,7 @@ class OtherActionsScreen extends StatelessWidget {
       builder: (context, constraints) {
         final menuFontSize = AppMenuItem.fitFontSize(
           context,
-          availableWidth: constraints.maxWidth - 124,
+          availableWidth: constraints.maxWidth - 116,
           titles: const [
             'Актуальные товары МойСклад',
             'Товары в минусе',
