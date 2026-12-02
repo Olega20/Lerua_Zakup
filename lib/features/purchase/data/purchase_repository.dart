@@ -84,7 +84,7 @@ class PurchaseRepository {
           AND w.is_present=1 AND w.is_archived=0
           AND sl.is_active=1
           AND psa.storage_location_id IN ($placeholders)
-        ORDER BY s.name COLLATE NOCASE,w.name COLLATE NOCASE,p.name COLLATE NOCASE
+        ORDER BY w.name COLLATE NOCASE,sl.sort_order,sl.name COLLATE NOCASE,p.name COLLATE NOCASE
         ''', selectedLocationIds);
       if (products.isEmpty) {
         throw StateError(
