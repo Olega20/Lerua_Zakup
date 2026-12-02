@@ -415,7 +415,13 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
                     Text(statusName(p['relevance_status'] as String?)),
                     if (operationMarkers.isNotEmpty)
                       Text('Маркеры: ${operationMarkers.join(' • ')}'),
-                    Text('Поставщик: ${p['supplier_name'] ?? 'Не назначен'}'),
+                    Text(
+                      'Поставщик: ${p['supplier_name'] ?? 'Не назначен'}',
+                      style: p['supplier_name'] == null ||
+                              (p['supplier_name'] as String).trim().isEmpty
+                          ? TextStyle(color: Theme.of(context).colorScheme.error)
+                          : null,
+                    ),
                     ProductWarehouseOverview(
                       rows: warehouseOverview[id] ?? const [],
                       unit: p['uom_name']?.toString() ?? '',
@@ -644,7 +650,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(supplier?['name'] as String? ?? 'Не назначен'),
+            title: Text(
+                  supplier?['name'] as String? ?? 'Не назначен',
+                  style: supplierLoaded && supplier == null
+                      ? TextStyle(color: Theme.of(context).colorScheme.error)
+                      : null,
+                ),
             subtitle: Text(supplier?['phone'] as String? ?? ''),
             trailing: const Icon(Icons.search),
             onTap: chooseSupplier,
@@ -760,6 +771,7 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
   List<Map<String, Object?>> assignments = [];
   List<Map<String, Object?>> warehouseOverview = [];
   Map<String, Object?>? supplier;
+  bool supplierLoaded = false;
   String? detailsError;
   Map<String, Object?> get product => widget.items[index];
 
@@ -791,6 +803,7 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
           assignments = nextAssignments;
           warehouseOverview = nextOverview;
           supplier = nextSupplier;
+          supplierLoaded = true;
           detailsError = null;
         });
       }
@@ -809,6 +822,7 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
       assignments = [];
       warehouseOverview = [];
       supplier = null;
+      supplierLoaded = false;
       detailsError = null;
     });
     await loadProductDetails();
@@ -1176,7 +1190,7 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                     onPressed: saving || index == widget.items.length - 1
                         ? null
                         : () => moveTo(index + 1),
-                    child: const Text('Пропустить'),
+                    child: const Text('Далее'),
                   ),
                 ),
               ],
