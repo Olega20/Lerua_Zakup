@@ -141,7 +141,7 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: AppMenuItem(
                           title: label,
-                          fontSize: 20,
+                          fontSize: AppTheme.mainMenuFontSize,
                           alignment: Alignment.center,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
