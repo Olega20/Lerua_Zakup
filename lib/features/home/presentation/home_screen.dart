@@ -184,10 +184,7 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
 }
 
 class _HomeActionButton extends StatelessWidget {
-  const _HomeActionButton({
-    required this.label,
-    required this.onPressed,
-  });
+  const _HomeActionButton({required this.label, required this.onPressed});
 
   final String label;
   final VoidCallback onPressed;
@@ -200,9 +197,8 @@ class _HomeActionButton extends StatelessWidget {
         onPressed: onPressed,
         style: TextButton.styleFrom(
           foregroundColor: colors.primary,
-          textStyle: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+          textStyle: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.w600),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         ),
         child: Text(label, textAlign: TextAlign.center),
