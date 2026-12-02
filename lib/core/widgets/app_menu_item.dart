@@ -28,6 +28,40 @@ class AppMenuItem extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final AlignmentGeometry alignment;
 
+
+  /// Calculates one common title size for an entire menu group.
+  ///
+  /// The longest title determines the scale, so short labels never become
+  /// larger than their neighbours when the screen gets wider.
+  static double fitFontSize(
+    BuildContext context, {
+    required double availableWidth,
+    required Iterable<String> titles,
+    required double baseFontSize,
+    double minimumFontSize = 12,
+  }) {
+    final style = Theme.of(context).textTheme.titleMedium?.copyWith(
+      fontSize: baseFontSize,
+      fontWeight: FontWeight.w600,
+    ) ?? TextStyle(fontSize: baseFontSize, fontWeight: FontWeight.w600);
+    var widestTitle = 0.0;
+    for (final title in titles) {
+      final painter = TextPainter(
+        text: TextSpan(text: title, style: style),
+        textDirection: Directionality.of(context),
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widestTitle) widestTitle = painter.width;
+    }
+    if (widestTitle <= 0 || widestTitle <= availableWidth) {
+      return baseFontSize;
+    }
+    return (baseFontSize * availableWidth / widestTitle).clamp(
+      minimumFontSize,
+      baseFontSize,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
