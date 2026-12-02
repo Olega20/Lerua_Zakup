@@ -224,21 +224,12 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
                         FilledButton.tonal(
                           onPressed: widget.enabled ? () => _press(key) : null,
                           style: FilledButton.styleFrom(
-                            backgroundColor: colors.primary.withOpacity(
-                              AppTheme.surfaceOpacity,
+                            backgroundColor: AppTheme.controlSurfaceColor(
+                              colors,
                             ),
                             foregroundColor: colors.primary,
-                            side: BorderSide(
-                              color: colors.primary.withOpacity(
-                                AppTheme.borderOpacity,
-                              ),
-                              width: 1,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppTheme.controlRadius,
-                              ),
-                            ),
+                            side: AppTheme.controlBorderSide(colors),
+                            shape: AppTheme.controlShape(colors),
                             padding: EdgeInsets.zero,
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
