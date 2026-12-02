@@ -169,7 +169,7 @@ abstract final class AppTheme {
           minimumSize: const Size(44, 42),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           shape: roundedShape,
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: actionFontSize, fontWeight: FontWeight.w600),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
