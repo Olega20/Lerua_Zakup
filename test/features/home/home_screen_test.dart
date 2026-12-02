@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:lerua_zakup/core/widgets/app_menu_item.dart';
 import 'package:lerua_zakup/features/calendar/presentation/week_strip.dart';
 import 'package:lerua_zakup/features/home/presentation/home_screen.dart';
@@ -84,6 +85,49 @@ void main() {
     final weekTop = tester.getTopLeft(find.byType(WeekStrip)).dy;
     final firstButtonTop = tester.getTopLeft(find.text('Закупка')).dy;
     expect(firstButtonTop, greaterThan(weekTop));
+  });
+
+  testWidgets('scales all primary menu labels together on narrow screens', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(180, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeScreen(
+            now: now,
+            onOpenCalendar: () {},
+            onOpenSettings: () {},
+            onShowPlaceholder: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final labels = [
+      for (final label in [
+        'Закупка',
+        'Заказ',
+        'Перемещение',
+        'Инвентаризация',
+        'Прочие действия',
+        'Настройки',
+      ])
+        tester.widget<Text>(find.text(label)),
+    ];
+    final fontSizes = labels.map((label) => label.style!.fontSize).toSet();
+    expect(fontSizes.length, 1);
+    expect(fontSizes.single, lessThan(AppTheme.mainMenuFontSize));
+    expect(fontSizes.single, greaterThanOrEqualTo(16));
+    for (final label in labels) {
+      expect(label.maxLines, 1);
+      expect(label.softWrap, isFalse);
+    }
   });
 
   testWidgets('distributes all six buttons evenly in the remaining space', (
