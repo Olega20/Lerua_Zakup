@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lerua_zakup/core/widgets/app_menu_item.dart';
 import 'package:lerua_zakup/features/calendar/presentation/week_strip.dart';
 import 'package:lerua_zakup/features/home/presentation/home_screen.dart';
 
@@ -62,13 +63,22 @@ void main() {
       final text = tester.widget<Text>(labelFinder);
       expect(text.maxLines, 1);
       expect(text.softWrap, isFalse);
-      final buttonFinder = find.ancestor(
+      final menuItemFinder = find.ancestor(
         of: labelFinder,
-        matching: find.byType(FilledButton),
+        matching: find.byType(AppMenuItem),
       );
-      expect(buttonFinder, findsOneWidget);
-      final button = tester.widget<FilledButton>(buttonFinder);
-      expect(button.style?.side, isNotNull);
+      expect(menuItemFinder, findsOneWidget);
+      final menuItem = tester.widget<AppMenuItem>(menuItemFinder);
+      expect(menuItem.fontSize, 20);
+      final inkFinder = find.descendant(
+        of: menuItemFinder,
+        matching: find.byType(Ink),
+      );
+      expect(inkFinder, findsOneWidget);
+      final ink = tester.widget<Ink>(inkFinder);
+      final decoration = ink.decoration! as BoxDecoration;
+      expect(decoration.border, isA<Border>());
+      expect((decoration.border! as Border).top.width, 1);
     }
     expect(find.byIcon(Icons.expand_more), findsOneWidget);
     final weekTop = tester.getTopLeft(find.byType(WeekStrip)).dy;
