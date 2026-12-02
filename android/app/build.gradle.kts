@@ -20,11 +20,17 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "Lerua Zakup"
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "Lerua Zakup — Тестовая"
+        }
         release {
             signingConfig = signingConfigs.getByName("debug")
+            manifestPlaceholders["appLabel"] = "Lerua Zakup"
         }
     }
 }
