@@ -68,19 +68,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _snackbar.show(context, message);
   }
 
-  Widget _themeButton(ThemeMode mode, String label) {
+  Widget _themeButton(
+    ThemeMode mode,
+    String label, {
+    required TextStyle textStyle,
+  }) {
     final selected = _themeMode == mode;
+    final content = Text(
+      label,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.clip,
+      style: textStyle,
+    );
     return Expanded(
       child: Padding(
-        padding: const EdgeInsets.only(right: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 2),
         child: selected
             ? FilledButton(
                 onPressed: () => _changeTheme(mode),
-                child: Text(label),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 10,
+                  ),
+                  textStyle: textStyle,
+                ),
+                child: content,
               )
             : OutlinedButton(
                 onPressed: () => _changeTheme(mode),
-                child: Text(label),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 10,
+                  ),
+                  textStyle: textStyle,
+                ),
+                child: content,
               ),
       ),
     );
@@ -282,12 +309,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      _themeButton(ThemeMode.light, 'Светлая'),
-                      _themeButton(ThemeMode.dark, 'Тёмная'),
-                      _themeButton(ThemeMode.system, 'Системная'),
-                    ],
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final baseStyle =
+                          Theme.of(context).textTheme.labelLarge ??
+                          const TextStyle(fontSize: 14);
+                      final painter = TextPainter(
+                        text: TextSpan(
+                          text: 'Системная',
+                          style: baseStyle,
+                        ),
+                        maxLines: 1,
+                        textDirection: Directionality.of(context),
+                      )..layout();
+                      // All three segments use one shared font size. Calculate
+                      // it from the longest caption so no label wraps or gets
+                      // a one-off smaller style.
+                      const horizontalInsets = 14.0;
+                      final availableWidth =
+                          constraints.maxWidth / 3 - horizontalInsets;
+                      final scale = (availableWidth / painter.width)
+                          .clamp(0.72, 1.0)
+                          .toDouble();
+                      final optionStyle = baseStyle.copyWith(
+                        fontSize: (baseStyle.fontSize ?? 14) * scale,
+                        fontWeight: FontWeight.w600,
+                      );
+                      return Row(
+                        children: [
+                          _themeButton(
+                            ThemeMode.light,
+                            'Светлая',
+                            textStyle: optionStyle,
+                          ),
+                          _themeButton(
+                            ThemeMode.dark,
+                            'Тёмная',
+                            textStyle: optionStyle,
+                          ),
+                          _themeButton(
+                            ThemeMode.system,
+                            'Системная',
+                            textStyle: optionStyle,
+                          ),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 20),
                   ListTile(
