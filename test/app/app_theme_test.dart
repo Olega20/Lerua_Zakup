@@ -27,7 +27,10 @@ void main() {
 
   test('applies the shared framed shape to interactive Material controls', () {
     final theme = AppTheme.light();
-    expect(theme.listTileTheme.shape, isA<RoundedRectangleBorder>());
+    final listShape = theme.listTileTheme.shape! as RoundedRectangleBorder;
+    expect(listShape.side.width, AppTheme.borderWidth);
+    expect(theme.dialogTheme.shape, isA<RoundedRectangleBorder>());
+    expect(theme.datePickerTheme.shape, isA<RoundedRectangleBorder>());
     expect(theme.filledButtonTheme.style?.side, isNotNull);
     expect(theme.outlinedButtonTheme.style?.side, isNotNull);
     expect(theme.textButtonTheme.style?.side, isNotNull);
@@ -36,6 +39,20 @@ void main() {
     expect(theme.segmentedButtonTheme.style?.side, isNotNull);
     expect(AppTheme.borderWidth, 1);
     expect(AppTheme.controlRadius, greaterThan(0));
+  });
+
+  test('selected seed color controls the shared frame and surface', () {
+    final green = AppTheme.controlDecoration(
+      AppTheme.light().colorScheme,
+    );
+    final blue = AppTheme.controlDecoration(
+      AppTheme.light(seedColor: const Color(0xFF1565C0)).colorScheme,
+    );
+    expect(green.color, isNot(blue.color));
+    expect(
+      (green.border! as Border).top.color,
+      isNot((blue.border! as Border).top.color),
+    );
   });
 
   test('uses green as the default seed color', () {
