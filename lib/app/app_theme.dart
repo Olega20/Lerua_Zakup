@@ -7,6 +7,29 @@ abstract final class AppTheme {
   static const double controlRadius = 13;
   static const double borderWidth = 1;
 
+  static BorderRadius get controlBorderRadius =>
+      BorderRadius.circular(controlRadius);
+
+  static BorderSide controlBorderSide(ColorScheme colors) => BorderSide(
+    color: colors.primary.withOpacity(borderOpacity),
+    width: borderWidth,
+  );
+
+  static Color controlSurfaceColor(ColorScheme colors) =>
+      colors.primary.withOpacity(surfaceOpacity);
+
+  static RoundedRectangleBorder controlShape(ColorScheme colors) =>
+      RoundedRectangleBorder(
+        borderRadius: controlBorderRadius,
+        side: controlBorderSide(colors),
+      );
+
+  static BoxDecoration controlDecoration(ColorScheme colors) => BoxDecoration(
+    color: controlSurfaceColor(colors),
+    borderRadius: controlBorderRadius,
+    border: Border.fromBorderSide(controlBorderSide(colors)),
+  );
+
   static ThemeData light({Color seedColor = defaultSeedColor}) =>
       _build(seedColor: seedColor, brightness: Brightness.light);
 
@@ -23,12 +46,9 @@ abstract final class AppTheme {
     );
     // One shared visual language for every interactive surface.
     final outline = colors.primary.withOpacity(borderOpacity);
-    final subtleFill = colors.primary.withOpacity(surfaceOpacity);
-    final radius = BorderRadius.circular(controlRadius);
-    final roundedShape = RoundedRectangleBorder(
-      borderRadius: radius,
-      side: BorderSide(color: outline, width: borderWidth),
-    );
+    final subtleFill = controlSurfaceColor(colors);
+    final radius = controlBorderRadius;
+    final roundedShape = controlShape(colors);
 
     return ThemeData(
       brightness: brightness,
@@ -121,17 +141,18 @@ abstract final class AppTheme {
           disabledForegroundColor: colors.onSurface.withOpacity(0.38),
           minimumSize: const Size(48, 46),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: radius),
+          shape: roundedShape,
+          side: controlBorderSide(colors),
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: colors.primary,
-          side: BorderSide(color: outline, width: 1),
+          side: controlBorderSide(colors),
           minimumSize: const Size(48, 44),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          shape: RoundedRectangleBorder(borderRadius: radius),
+          shape: roundedShape,
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
@@ -248,7 +269,7 @@ abstract final class AppTheme {
         ),
         dividerThickness: 1,
         decoration: BoxDecoration(
-          border: Border.all(color: outline, width: 1),
+          border: Border.all(color: outline, width: borderWidth),
           borderRadius: radius,
         ),
       ),
