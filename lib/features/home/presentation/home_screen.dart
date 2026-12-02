@@ -100,7 +100,6 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return SafeArea(
       child: Column(
         children: [
@@ -171,7 +170,6 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                       child: _HomeActionButton(
                         label: 'Настройки',
                         onPressed: _openSettings,
-                        foregroundColor: colors.onSurface,
                       ),
                     ),
                   ),
@@ -189,12 +187,10 @@ class _HomeActionButton extends StatelessWidget {
   const _HomeActionButton({
     required this.label,
     required this.onPressed,
-    this.foregroundColor,
   });
 
   final String label;
   final VoidCallback onPressed;
-  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context) {
