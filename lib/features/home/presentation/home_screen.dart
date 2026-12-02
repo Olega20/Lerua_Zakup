@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/app_theme.dart';
+
 import '../../calendar/presentation/week_strip.dart';
 import '../../connectivity/domain/api_connection_state.dart';
 import '../../connectivity/presentation/connectivity_indicator.dart';
@@ -192,16 +194,35 @@ class _HomeActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final textStyle = Theme.of(context).textTheme.titleLarge?.copyWith(
+      color: colors.primary,
+      fontWeight: FontWeight.w600,
+    );
     return SizedBox.expand(
-      child: TextButton(
+      child: FilledButton.tonal(
         onPressed: onPressed,
-        style: TextButton.styleFrom(
+        style: FilledButton.styleFrom(
+          backgroundColor: colors.primary.withOpacity(AppTheme.surfaceOpacity),
           foregroundColor: colors.primary,
-          textStyle: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(fontWeight: FontWeight.w600),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          side: BorderSide(
+            color: colors.primary.withOpacity(AppTheme.borderOpacity),
+            width: 1,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.controlRadius),
+          ),
+          minimumSize: Size.zero,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          textStyle: textStyle,
         ),
-        child: Text(label, textAlign: TextAlign.center),
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: textStyle,
+        ),
       ),
     );
   }
