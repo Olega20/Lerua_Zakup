@@ -85,7 +85,7 @@ void main() {
             );
             wideSize = AppMenuItem.fitFontSize(
               context,
-              availableWidth: 400,
+              availableWidth: 600,
               titles: titles,
               baseFontSize: 16,
             );
