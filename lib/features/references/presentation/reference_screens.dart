@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 
+import '../../../core/widgets/app_menu_item.dart';
+
 import '../../connectivity/data/api_task_dispatcher.dart';
 import '../../connectivity/domain/api_task.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
@@ -144,12 +146,11 @@ class _ActionListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-      child: ListTile(
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: subtitle == null ? null : Text(subtitle!),
-        trailing: const Icon(Icons.chevron_right),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: AppMenuItem(
+        icon: icon,
+        title: title,
+        subtitle: subtitle,
+        fontSize: 16,
         onTap: onTap,
       ),
     );
