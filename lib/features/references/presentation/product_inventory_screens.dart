@@ -651,11 +651,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(
-                  supplier?['name'] as String? ?? 'Не назначен',
-                  style: supplierLoaded && supplier == null
-                      ? TextStyle(color: Theme.of(context).colorScheme.error)
-                      : null,
-                ),
+              supplier?['name'] as String? ?? 'Не назначен',
+              style: !loading && supplier == null
+                  ? TextStyle(color: Theme.of(context).colorScheme.error)
+                  : null,
+            ),
             subtitle: Text(supplier?['phone'] as String? ?? ''),
             trailing: const Icon(Icons.search),
             onTap: chooseSupplier,
@@ -1081,7 +1081,12 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                 visualDensity: VisualDensity.compact,
                 minVerticalPadding: 0,
                 contentPadding: EdgeInsets.zero,
-                title: Text(supplier?['name'] as String? ?? 'Не назначен'),
+                title: Text(
+                  supplier?['name'] as String? ?? 'Не назначен',
+                  style: supplierLoaded && supplier == null
+                      ? TextStyle(color: Theme.of(context).colorScheme.error)
+                      : null,
+                ),
                 subtitle: (supplier?['phone'] as String?)?.isNotEmpty == true
                     ? Text(supplier!['phone'] as String)
                     : null,
