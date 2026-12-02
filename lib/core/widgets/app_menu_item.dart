@@ -15,7 +15,7 @@ class AppMenuItem extends StatelessWidget {
     this.icon,
     this.subtitle,
     this.trailing,
-    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+    this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
     this.alignment = Alignment.centerLeft,
   });
 
