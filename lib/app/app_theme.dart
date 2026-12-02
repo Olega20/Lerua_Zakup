@@ -98,10 +98,7 @@ abstract final class AppTheme {
       popupMenuTheme: PopupMenuThemeData(
         color: colors.surfaceContainer,
         surfaceTintColor: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: outline, width: borderWidth),
-        ),
+        shape: roundedShape,
         textStyle: TextStyle(color: colors.onSurface),
       ),
       bottomSheetTheme: BottomSheetThemeData(
@@ -243,10 +240,7 @@ abstract final class AppTheme {
         surfaceTintColor: colors.surface,
         headerBackgroundColor: colors.primary,
         headerForegroundColor: colors.onPrimary,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: outline, width: 1),
-        ),
+        shape: roundedShape,
         dayForegroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return colors.onPrimary;
           if (states.contains(WidgetState.disabled)) {
@@ -364,7 +358,7 @@ abstract final class AppTheme {
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: colors.primary,
         foregroundColor: colors.onPrimary,
-        shape: RoundedRectangleBorder(borderRadius: radius),
+        shape: roundedShape,
         elevation: 2,
       ),
       snackBarTheme: SnackBarThemeData(
