@@ -3,28 +3,201 @@ import 'package:material_ui/material_ui.dart';
 abstract final class AppTheme {
   static const Color defaultSeedColor = Color(0xFF2E7D32);
 
-  static ThemeData light({Color seedColor = defaultSeedColor}) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: seedColor,
-      brightness: Brightness.light,
-    );
-    return ThemeData(
-      brightness: Brightness.light,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: colorScheme.surface,
-      useMaterial3: true,
-    );
-  }
+  static ThemeData light({Color seedColor = defaultSeedColor}) =>
+      _build(seedColor: seedColor, brightness: Brightness.light);
 
-  static ThemeData dark({Color seedColor = defaultSeedColor}) {
-    final colorScheme = ColorScheme.fromSeed(
+  static ThemeData dark({Color seedColor = defaultSeedColor}) =>
+      _build(seedColor: seedColor, brightness: Brightness.dark);
+
+  static ThemeData _build({
+    required Color seedColor,
+    required Brightness brightness,
+  }) {
+    final colors = ColorScheme.fromSeed(
       seedColor: seedColor,
-      brightness: Brightness.dark,
+      brightness: brightness,
     );
+    final outline = colors.primary.withOpacity(
+      brightness == Brightness.light ? 0.24 : 0.38,
+    );
+    final subtleFill = colors.primary.withOpacity(
+      brightness == Brightness.light ? 0.045 : 0.12,
+    );
+    final radius = BorderRadius.circular(14);
+    final roundedShape = RoundedRectangleBorder(
+      borderRadius: radius,
+      side: BorderSide(color: outline, width: 1),
+    );
+
     return ThemeData(
-      brightness: Brightness.dark,
-      colorScheme: colorScheme,
+      brightness: brightness,
+      colorScheme: colors,
+      scaffoldBackgroundColor: colors.surface,
       useMaterial3: true,
+      visualDensity: VisualDensity.standard,
+      appBarTheme: AppBarTheme(
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
+        surfaceTintColor: colors.primary.withOpacity(0.04),
+        elevation: 0,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: colors.onSurface,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        tileColor: subtleFill,
+        selectedTileColor: colors.primary.withOpacity(0.12),
+        iconColor: colors.primary,
+        selectedColor: colors.primary,
+        textColor: colors.onSurface,
+        shape: roundedShape,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 4,
+        ),
+        minVerticalPadding: 8,
+        dense: false,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: colors.primary,
+          foregroundColor: colors.onPrimary,
+          disabledBackgroundColor: colors.surfaceContainerHighest,
+          disabledForegroundColor: colors.onSurface.withOpacity(0.38),
+          minimumSize: const Size(48, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          textStyle: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: colors.primary,
+          foregroundColor: colors.onPrimary,
+          disabledBackgroundColor: colors.surfaceContainerHighest,
+          disabledForegroundColor: colors.onSurface.withOpacity(0.38),
+          minimumSize: const Size(48, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          textStyle: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: colors.primary,
+          side: BorderSide(color: outline, width: 1),
+          minimumSize: const Size(48, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: colors.primary,
+          minimumSize: const Size(44, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          foregroundColor: colors.primary,
+          backgroundColor: subtleFill,
+          minimumSize: const Size(42, 42),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: outline, width: 1),
+          ),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colors.surfaceContainerLow,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(color: outline, width: 1),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(color: outline, width: 1),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(color: colors.primary, width: 1.8),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(color: colors.error, width: 1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(color: colors.error, width: 1.8),
+        ),
+        labelStyle: TextStyle(color: colors.onSurfaceVariant),
+        floatingLabelStyle: TextStyle(
+          color: colors.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        side: BorderSide(color: outline, width: 1.4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return colors.primary;
+          return colors.surface;
+        }),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return colors.primary;
+          return colors.onSurfaceVariant;
+        }),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return colors.onPrimary;
+          return colors.outline;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colors.primary;
+          }
+          return colors.surfaceContainerHighest;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? colors.primary
+              : outline,
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: colors.outlineVariant.withOpacity(0.7),
+        thickness: 1,
+        space: 1,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+      ),
+      dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        surfaceTintColor: colors.surface,
+      ),
     );
   }
 }
