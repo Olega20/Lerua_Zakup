@@ -67,7 +67,7 @@ void main() {
               AppSegmentOption(value: 'two', label: 'Не актуально'),
               AppSegmentOption(value: 'three', label: 'Не распределено'),
             ],
-            selected: const {},
+            selected: const {'one'},
             onSelectionChanged: (_) {},
           ),
         ),
