@@ -341,7 +341,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     final value = current?['quantity'];
     quantityController.text = value == null || (value as num) <= 0
         ? ''
-        : _formatQuantity((value as num).toDouble());
+        : _formatQuantity(value.toDouble());
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && current != null) quantityFocus.requestFocus();
@@ -582,7 +582,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           ),
                           title: Text(item['product_name_snapshot'] as String),
                           subtitle: Text(
-                            'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity((quantity as num).toDouble())} ${item['uom_name_snapshot']}',
+                            'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} ${item['uom_name_snapshot']}',
                           ),
                           trailing: itemIndex == index
                               ? const Icon(Icons.edit)
