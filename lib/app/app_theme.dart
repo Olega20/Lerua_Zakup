@@ -135,6 +135,32 @@ abstract final class AppTheme {
           ),
         ),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: subtleFill,
+        selectedColor: colors.primary.withOpacity(0.14),
+        disabledColor: colors.surfaceContainerHighest,
+        side: BorderSide(color: outline, width: 1),
+        shape: roundedShape,
+        labelStyle: TextStyle(color: colors.onSurface),
+        secondaryLabelStyle: TextStyle(color: colors.primary),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? colors.onPrimary
+                : colors.primary,
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? colors.primary
+                : subtleFill,
+          ),
+          side: WidgetStateProperty.all(BorderSide(color: outline, width: 1)),
+          shape: WidgetStateProperty.all(roundedShape),
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: colors.surfaceContainerLow,
