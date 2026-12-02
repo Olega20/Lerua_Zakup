@@ -315,10 +315,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Theme.of(context).textTheme.labelLarge ??
                           const TextStyle(fontSize: 14);
                       final painter = TextPainter(
-                        text: TextSpan(
-                          text: 'Системная',
-                          style: baseStyle,
-                        ),
+                        text: TextSpan(text: 'Системная', style: baseStyle),
                         maxLines: 1,
                         textDirection: Directionality.of(context),
                       )..layout();

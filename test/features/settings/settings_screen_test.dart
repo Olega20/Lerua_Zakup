@@ -90,28 +90,29 @@ void main() {
     expect(themeChanges, [ThemeMode.dark]);
   });
 
-  testWidgets('theme options stay on one line with a shared font size on narrow screens', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(280, 800);
-    tester.view.devicePixelRatio = 1;
-    await tester.pumpWidget(app());
-    await tester.pumpAndSettle();
+  testWidgets(
+    'theme options stay on one line with a shared font size on narrow screens',
+    (tester) async {
+      tester.view.physicalSize = const Size(280, 800);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
 
-    final labels = ['Светлая', 'Тёмная', 'Системная'];
-    final fontSizes = <double?>[];
-    for (final label in labels) {
-      final text = tester.widget<Text>(find.text(label));
-      expect(text.maxLines, 1);
-      expect(text.softWrap, isFalse);
-      fontSizes.add(text.style?.fontSize);
-    }
-    expect(fontSizes.toSet(), hasLength(1));
-    expect(tester.takeException(), isNull);
+      final labels = ['Светлая', 'Тёмная', 'Системная'];
+      final fontSizes = <double?>[];
+      for (final label in labels) {
+        final text = tester.widget<Text>(find.text(label));
+        expect(text.maxLines, 1);
+        expect(text.softWrap, isFalse);
+        fontSizes.add(text.style?.fontSize);
+      }
+      expect(fontSizes.toSet(), hasLength(1));
+      expect(tester.takeException(), isNull);
 
-    tester.view.resetPhysicalSize();
-    tester.view.resetDevicePixelRatio();
-  });
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    },
+  );
 
   testWidgets('opens the HSV color selector and persists the confirmed color', (
     tester,
