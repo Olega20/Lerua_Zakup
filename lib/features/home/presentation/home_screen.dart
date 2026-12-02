@@ -204,8 +204,8 @@ class _HomeActionButton extends StatelessWidget {
         onPressed: onPressed,
         style: TextButton.styleFrom(
           foregroundColor: foregroundColor ?? colors.primary,
-          backgroundColor: colors.primary.withOpacity(0.045),
-          side: BorderSide(color: colors.primary.withOpacity(0.28), width: 1),
+          backgroundColor: colors.primary.withOpacity(0.13),
+          side: BorderSide(color: colors.primary.withOpacity(0.68), width: 1.2),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
