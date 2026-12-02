@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/app_theme.dart';
+
 /// Shared quantity keypad used by purchasing and inventory workflows.
 /// The calculator edits the same field as the numeric keypad; only a
 /// successfully evaluated expression becomes a numeric quantity.
@@ -222,14 +224,14 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
                         FilledButton.tonal(
                           onPressed: widget.enabled ? () => _press(key) : null,
                           style: FilledButton.styleFrom(
-                            backgroundColor: colors.primary.withOpacity(0.10),
+                            backgroundColor: colors.primary.withOpacity(AppTheme.surfaceOpacity),
                             foregroundColor: colors.primary,
                             side: BorderSide(
-                              color: colors.primary.withOpacity(0.58),
+                              color: colors.primary.withOpacity(AppTheme.borderOpacity),
                               width: 1,
                             ),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(13),
+                              borderRadius: BorderRadius.circular(AppTheme.controlRadius),
                             ),
                             padding: EdgeInsets.zero,
                             minimumSize: Size.zero,
