@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../app/app_theme.dart';
+import '../../../core/widgets/app_menu_item.dart';
 
 import '../../calendar/presentation/week_strip.dart';
 import '../../connectivity/domain/api_connection_state.dart';
@@ -139,9 +139,12 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: _HomeActionButton(
-                          label: label,
-                          onPressed: () {
+                        child: AppMenuItem(
+                          title: label,
+                          fontSize: 20,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          onTap: () {
                             if (label == 'Прочие действия' &&
                                 widget.onOpenOtherActions != null) {
                               widget.onOpenOtherActions!.call();
@@ -169,9 +172,12 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: _HomeActionButton(
-                        label: 'Настройки',
-                        onPressed: _openSettings,
+                      child: AppMenuItem(
+                        title: 'Настройки',
+                        fontSize: 20,
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        onTap: _openSettings,
                       ),
                     ),
                   ),
@@ -185,43 +191,3 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
   }
 }
 
-class _HomeActionButton extends StatelessWidget {
-  const _HomeActionButton({required this.label, required this.onPressed});
-
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final textStyle = Theme.of(context).textTheme.titleLarge
-        ?.copyWith(color: colors.primary, fontWeight: FontWeight.w600);
-    return SizedBox.expand(
-      child: FilledButton.tonal(
-        onPressed: onPressed,
-        style: FilledButton.styleFrom(
-          backgroundColor: colors.primary.withOpacity(AppTheme.surfaceOpacity),
-          foregroundColor: colors.primary,
-          side: BorderSide(
-            color: colors.primary.withOpacity(AppTheme.borderOpacity),
-            width: 1,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTheme.controlRadius),
-          ),
-          minimumSize: Size.zero,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          textStyle: textStyle,
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: textStyle,
-        ),
-      ),
-    );
-  }
-}
