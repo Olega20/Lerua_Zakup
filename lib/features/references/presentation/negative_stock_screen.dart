@@ -231,62 +231,63 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
     final key = keyOf(row);
     final checked = selectedMisplaced.contains(key);
     return Container(
-      color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.35),
+      color: Theme.of(context).colorScheme.errorContainer
+          .withValues(alpha: 0.35),
       child: ListTile(
-      selected: checked,
-      leading: Checkbox(
-        value: checked,
-        onChanged: posting
+        selected: checked,
+        leading: Checkbox(
+          value: checked,
+          onChanged: posting
+              ? null
+              : (value) => setState(() {
+                  selected.clear();
+                  if (value == true) {
+                    selectedMisplaced.add(key);
+                  } else {
+                    selectedMisplaced.remove(key);
+                  }
+                }),
+        ),
+        title: Text(row['name'] as String),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              row['warehouse_name'].toString() +
+                  ' • Остаток: ' +
+                  quantity(row['stock']) +
+                  ' ' +
+                  (row['uom_name']?.toString() ?? ''),
+            ),
+            Text(
+              'Назначено на: ' +
+                  row['assigned_warehouse_name'].toString() +
+                  ' • Места: ' +
+                  row['location_name'].toString(),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Выберите товар для массовой корректировки остатка',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ),
+        onLongPress: posting
             ? null
-            : (value) => setState(() {
+            : () => setState(() {
                 selected.clear();
-                if (value == true) {
-                  selectedMisplaced.add(key);
-                } else {
+                selectedMisplaced.add(key);
+              }),
+        onTap: posting
+            ? null
+            : () => setState(() {
+                selected.clear();
+                if (checked) {
                   selectedMisplaced.remove(key);
+                } else {
+                  selectedMisplaced.add(key);
                 }
               }),
-      ),
-      title: Text(row['name'] as String),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            row['warehouse_name'].toString() +
-                ' • Остаток: ' +
-                quantity(row['stock']) +
-                ' ' +
-                (row['uom_name']?.toString() ?? ''),
-          ),
-          Text(
-            'Назначено на: ' +
-                row['assigned_warehouse_name'].toString() +
-                ' • Места: ' +
-                row['location_name'].toString(),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Выберите товар для массовой корректировки остатка',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ],
-      ),
-      onLongPress: posting
-          ? null
-          : () => setState(() {
-              selected.clear();
-              selectedMisplaced.add(key);
-            }),
-      onTap: posting
-          ? null
-          : () => setState(() {
-              selected.clear();
-              if (checked) {
-                selectedMisplaced.remove(key);
-              } else {
-                selectedMisplaced.add(key);
-              }
-            }),
       ),
     );
   }
@@ -399,18 +400,20 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
                 onPressed: posting
                     ? null
                     : () => selectedMisplaced.isNotEmpty
-                        ? correct(
-                            misplaced
-                                .where((row) =>
-                                    selectedMisplaced.contains(keyOf(row)))
-                                .toList(),
-                            allowPositiveStock: true,
-                          )
-                        : correct(
-                            negative
-                                .where((row) => selected.contains(keyOf(row)))
-                                .toList(),
-                          ),
+                          ? correct(
+                              misplaced
+                                  .where(
+                                    (row) =>
+                                        selectedMisplaced.contains(keyOf(row)),
+                                  )
+                                  .toList(),
+                              allowPositiveStock: true,
+                            )
+                          : correct(
+                              negative
+                                  .where((row) => selected.contains(keyOf(row)))
+                                  .toList(),
+                            ),
                 icon: const Icon(Icons.playlist_add_check),
                 label: Text(
                   selectedMisplaced.isNotEmpty
