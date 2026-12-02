@@ -417,9 +417,12 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
                       Text('Маркеры: ${operationMarkers.join(' • ')}'),
                     Text(
                       'Поставщик: ${p['supplier_name'] ?? 'Не назначен'}',
-                      style: p['supplier_name'] == null ||
+                      style:
+                          p['supplier_name'] == null ||
                               (p['supplier_name'] as String).trim().isEmpty
-                          ? TextStyle(color: Theme.of(context).colorScheme.error)
+                          ? TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            )
                           : null,
                     ),
                     ProductWarehouseOverview(
