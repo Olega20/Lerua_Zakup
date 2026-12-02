@@ -60,6 +60,44 @@ void main() {
     expect(tapped, isTrue);
   });
 
+  testWidgets('scales all secondary menu titles using the longest label', (
+    tester,
+  ) async {
+    late double narrowSize;
+    late double wideSize;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) {
+            const titles = [
+              'Актуальные товары МойСклад',
+              'Товары в минусе',
+              'Организации и способы оплаты',
+            ];
+            narrowSize = AppMenuItem.fitFontSize(
+              context,
+              availableWidth: 150,
+              titles: titles,
+              baseFontSize: 16,
+            );
+            wideSize = AppMenuItem.fitFontSize(
+              context,
+              availableWidth: 400,
+              titles: titles,
+              baseFontSize: 16,
+            );
+            return const Scaffold(body: SizedBox.shrink());
+          },
+        ),
+      ),
+    );
+
+    expect(narrowSize, lessThan(16));
+    expect(narrowSize, greaterThanOrEqualTo(12));
+    expect(wideSize, 16);
+  });
+
   testWidgets('long menu title does not wrap on a narrow screen', (
     tester,
   ) async {
