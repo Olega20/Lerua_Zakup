@@ -59,6 +59,7 @@ jobs:
             lib/features/business_operations/presentation/operation_scope_picker.dart \
             lib/features/calendar/data/calendar_repository.dart \
             lib/features/calendar/presentation/full_calendar_screen.dart \
+            lib/features/calendar/presentation/week_strip.dart \
             lib/features/calendar/data/calendar_repository.dart \
             lib/features/references/presentation/reference_screens.dart \
             lib/features/references/presentation/negative_stock_screen.dart \
