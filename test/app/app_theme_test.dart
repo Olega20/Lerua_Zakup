@@ -42,9 +42,7 @@ void main() {
   });
 
   test('selected seed color controls the shared frame and surface', () {
-    final green = AppTheme.controlDecoration(
-      AppTheme.light().colorScheme,
-    );
+    final green = AppTheme.controlDecoration(AppTheme.light().colorScheme);
     final blue = AppTheme.controlDecoration(
       AppTheme.light(seedColor: const Color(0xFF1565C0)).colorScheme,
     );

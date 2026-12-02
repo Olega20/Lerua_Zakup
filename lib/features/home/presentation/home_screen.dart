@@ -146,57 +146,57 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                   return Column(
                     children: [
                       for (final label in _businessActions)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: AppMenuItem(
-                          title: label,
-                          fontSize: menuFontSize,
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: AppMenuItem(
+                              title: label,
+                              fontSize: menuFontSize,
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              onTap: () {
+                                if (label == 'Прочие действия' &&
+                                    widget.onOpenOtherActions != null) {
+                                  widget.onOpenOtherActions!.call();
+                                } else if (label == 'Закупка' &&
+                                    widget.onOpenPurchase != null) {
+                                  widget.onOpenPurchase!.call();
+                                } else if (label == 'Заказ' &&
+                                    widget.onOpenOrder != null) {
+                                  widget.onOpenOrder!.call();
+                                } else if (label == 'Перемещение' &&
+                                    widget.onOpenTransfer != null) {
+                                  widget.onOpenTransfer!.call();
+                                } else if (label == 'Инвентаризация' &&
+                                    widget.onOpenInventory != null) {
+                                  widget.onOpenInventory!.call();
+                                } else {
+                                  widget.onShowPlaceholder(
+                                    'Функция находится в разработке',
+                                  );
+                                }
+                              },
+                            ),
                           ),
-                          onTap: () {
-                            if (label == 'Прочие действия' &&
-                                widget.onOpenOtherActions != null) {
-                              widget.onOpenOtherActions!.call();
-                            } else if (label == 'Закупка' &&
-                                widget.onOpenPurchase != null) {
-                              widget.onOpenPurchase!.call();
-                            } else if (label == 'Заказ' &&
-                                widget.onOpenOrder != null) {
-                              widget.onOpenOrder!.call();
-                            } else if (label == 'Перемещение' &&
-                                widget.onOpenTransfer != null) {
-                              widget.onOpenTransfer!.call();
-                            } else if (label == 'Инвентаризация' &&
-                                widget.onOpenInventory != null) {
-                              widget.onOpenInventory!.call();
-                            } else {
-                              widget.onShowPlaceholder(
-                                'Функция находится в разработке',
-                              );
-                            }
-                          },
+                        ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: AppMenuItem(
+                            title: 'Настройки',
+                            fontSize: menuFontSize,
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            onTap: _openSettings,
+                          ),
                         ),
                       ),
-                    ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: AppMenuItem(
-                        title: 'Настройки',
-                        fontSize: menuFontSize,
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        onTap: _openSettings,
-                      ),
-                    ),
-                  ),
                     ],
                   );
                 },
