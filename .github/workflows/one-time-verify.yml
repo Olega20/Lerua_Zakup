@@ -41,6 +41,7 @@ jobs:
           dart format \
             lib/core/widgets/quantity_keyboard.dart \
             lib/app/app.dart \
+            lib/app/app_theme.dart \
             lib/app/app_lifecycle.dart \
             lib/core/storage/app_database.dart \
             lib/features/connectivity/data/moysklad_api_client.dart \
