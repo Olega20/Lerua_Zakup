@@ -237,7 +237,9 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
                           child: Text(
                             key,
                             style: TextStyle(
-                              fontSize: key.length > 1 ? 18 : 22,
+                              fontSize: key.length > 1
+                                  ? AppTheme.keypadOperatorFontSize
+                                  : AppTheme.keypadKeyFontSize,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
