@@ -34,7 +34,7 @@ void main() {
     expect(theme.filledButtonTheme.style?.side, isNotNull);
     expect(theme.outlinedButtonTheme.style?.side, isNotNull);
     expect(theme.textButtonTheme.style?.side, isNotNull);
-    expect(theme.iconButtonTheme.style?.side, isNotNull);
+    expect(theme.iconButtonTheme.style?.shape, isNotNull);
     expect(theme.chipTheme.side, isNotNull);
     expect(theme.segmentedButtonTheme.style?.side, isNotNull);
     expect(AppTheme.borderWidth, 1);
