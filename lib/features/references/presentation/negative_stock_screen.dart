@@ -14,6 +14,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
   List<Map<String, Object?>> misplaced = [];
   List<Map<String, Object?>> organizations = [];
   final Set<String> selected = {};
+  final Set<String> selectedMisplaced = {};
   String search = '';
   bool loading = true;
   bool posting = false;
@@ -22,6 +23,9 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
       row['product_id'].toString() +
       ':' +
       row['warehouse_moysklad_id'].toString();
+
+  int get selectedCount =>
+      selected.isNotEmpty ? selected.length : selectedMisplaced.length;
 
   @override
   void initState() {
@@ -45,6 +49,9 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
         organizations = result[2];
         selected.removeWhere(
           (key) => !negative.any((row) => keyOf(row) == key),
+        );
+        selectedMisplaced.removeWhere(
+          (key) => !misplaced.any((row) => keyOf(row) == key),
         );
         loading = false;
       });
@@ -141,7 +148,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Не удалось выполнить оприходование: ' + error.toString(),
+              'Не удалось выполнить корректировку: ' + error.toString(),
             ),
           ),
         );
@@ -161,11 +168,12 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
     final location = row['location_name']?.toString();
     return ListTile(
       selected: checked,
-      leading: selected.isEmpty
+      leading: selected.isEmpty && selectedMisplaced.isEmpty
           ? const Icon(Icons.inventory_2_outlined)
           : Checkbox(
               value: checked,
               onChanged: (v) => setState(() {
+                selectedMisplaced.clear();
                 if (v == true) {
                   selected.add(key);
                 } else {
@@ -187,12 +195,18 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
           if (location != null) Text('Место хранения: ' + location),
         ],
       ),
-      onLongPress: posting ? null : () => setState(() => selected.add(key)),
+      onLongPress: posting
+          ? null
+          : () => setState(() {
+              selectedMisplaced.clear();
+              selected.add(key);
+            }),
       onTap: posting
           ? null
           : () {
-              if (selected.isNotEmpty) {
+              if (selected.isNotEmpty || selectedMisplaced.isNotEmpty) {
                 setState(() {
+                  selectedMisplaced.clear();
                   if (checked) {
                     selected.remove(key);
                   } else {
@@ -206,12 +220,25 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
     );
   }
 
-  Widget misplacedTile(Map<String, Object?> row) => Container(
-    color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.35),
-    child: ListTile(
-      leading: Icon(
-        Icons.location_off_outlined,
-        color: Theme.of(context).colorScheme.error,
+  Widget misplacedTile(Map<String, Object?> row) {
+    final key = keyOf(row);
+    final checked = selectedMisplaced.contains(key);
+    return Container(
+      color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.35),
+      child: ListTile(
+      selected: checked,
+      leading: Checkbox(
+        value: checked,
+        onChanged: posting
+            ? null
+            : (value) => setState(() {
+                selected.clear();
+                if (value == true) {
+                  selectedMisplaced.add(key);
+                } else {
+                  selectedMisplaced.remove(key);
+                }
+              }),
       ),
       title: Text(row['name'] as String),
       subtitle: Column(
@@ -237,23 +264,42 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
           ),
         ],
       ),
-      onTap: posting ? null : () => correct([row], allowPositiveStock: true),
-    ),
-  );
+      onLongPress: posting
+          ? null
+          : () => setState(() {
+              selected.clear();
+              selectedMisplaced.add(key);
+            }),
+      onTap: posting
+          ? null
+          : () => setState(() {
+              selected.clear();
+              if (checked) {
+                selectedMisplaced.remove(key);
+              } else {
+                selectedMisplaced.add(key);
+              }
+            }),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
-        selected.isEmpty
+        selectedCount == 0
             ? 'Товары в минусе'
-            : 'Выбрано: ' + selected.length.toString(),
+            : 'Выбрано: ' + selectedCount.toString(),
       ),
       actions: [
-        if (selected.isNotEmpty)
+        if (selectedCount > 0)
           IconButton(
             tooltip: 'Снять выделение',
-            onPressed: () => setState(() => selected.clear()),
+            onPressed: () => setState(() {
+              selected.clear();
+              selectedMisplaced.clear();
+            }),
             icon: const Icon(Icons.close),
           ),
         IconButton(
@@ -311,14 +357,33 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
                 ),
                 children: misplaced.isEmpty
                     ? [const ListTile(title: Text('Таких товаров нет'))]
-                    : misplaced.map(misplacedTile).toList(),
+                    : [
+                        CheckboxListTile(
+                          dense: true,
+                          value: selectedMisplaced.length == misplaced.length,
+                          title: const Text('Выбрать все товары'),
+                          onChanged: posting
+                              ? null
+                              : (value) => setState(() {
+                                  selected.clear();
+                                  selectedMisplaced
+                                    ..clear()
+                                    ..addAll(
+                                      value == true
+                                          ? misplaced.map(keyOf)
+                                          : const <String>[],
+                                    );
+                                }),
+                        ),
+                        ...misplaced.map(misplacedTile),
+                      ],
               ),
             ],
           ),
         ),
       ],
     ),
-    bottomNavigationBar: selected.isEmpty
+    bottomNavigationBar: selectedCount == 0
         ? null
         : SafeArea(
             child: Padding(
@@ -326,14 +391,24 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
               child: FilledButton.icon(
                 onPressed: posting
                     ? null
-                    : () => correct(
-                        negative
-                            .where((row) => selected.contains(keyOf(row)))
-                            .toList(),
-                      ),
+                    : () => selectedMisplaced.isNotEmpty
+                        ? correct(
+                            misplaced
+                                .where((row) =>
+                                    selectedMisplaced.contains(keyOf(row)))
+                                .toList(),
+                            allowPositiveStock: true,
+                          )
+                        : correct(
+                            negative
+                                .where((row) => selected.contains(keyOf(row)))
+                                .toList(),
+                          ),
                 icon: const Icon(Icons.playlist_add_check),
                 label: Text(
-                  'Оприходовать в 0 (' + selected.length.toString() + ')',
+                  selectedMisplaced.isNotEmpty
+                      ? 'Исправить выбранные (${selectedMisplaced.length})'
+                      : 'Оприходовать в 0 (${selected.length})',
                 ),
               ),
             ),
