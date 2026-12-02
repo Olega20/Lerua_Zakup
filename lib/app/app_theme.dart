@@ -160,10 +160,10 @@ abstract final class AppTheme {
         style: TextButton.styleFrom(
           foregroundColor: colors.primary,
           backgroundColor: subtleFill,
-          side: BorderSide(color: outline, width: 1),
+          side: controlBorderSide(colors),
           minimumSize: const Size(44, 42),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          shape: RoundedRectangleBorder(borderRadius: radius),
+          shape: roundedShape,
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
@@ -172,10 +172,7 @@ abstract final class AppTheme {
           foregroundColor: colors.primary,
           backgroundColor: subtleFill,
           minimumSize: const Size(42, 42),
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: BorderSide(color: outline, width: 1),
-          ),
+          shape: roundedShape,
         ),
       ),
       chipTheme: ChipThemeData(
@@ -200,7 +197,7 @@ abstract final class AppTheme {
                 ? colors.primary
                 : subtleFill,
           ),
-          side: WidgetStateProperty.all(BorderSide(color: outline, width: 1)),
+          side: WidgetStateProperty.all(controlBorderSide(colors)),
           shape: WidgetStateProperty.all(roundedShape),
         ),
       ),
@@ -209,7 +206,7 @@ abstract final class AppTheme {
         menuStyle: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(colors.surfaceContainer),
           surfaceTintColor: WidgetStatePropertyAll(colors.surface),
-          side: WidgetStatePropertyAll(BorderSide(color: outline, width: 1)),
+          side: WidgetStatePropertyAll(controlBorderSide(colors)),
           shape: WidgetStatePropertyAll(roundedShape),
           elevation: const WidgetStatePropertyAll(2),
         ),
@@ -282,7 +279,7 @@ abstract final class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: radius,
-          borderSide: BorderSide(color: outline, width: 1),
+          borderSide: controlBorderSide(colors),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: radius,
