@@ -113,7 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (_) {
       setState(() => _seedColor = initialColor);
       widget.onSeedColorChanged?.call(initialColor);
-      _message('Не удалось сохранить основной цвет');
+      _message('Не удалось сохранить цвет рамок и элементов');
     }
   }
 
@@ -293,7 +293,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ListTile(
                     key: const ValueKey('primary-color-setting'),
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Основной цвет'),
+                    title: const Text('Цвет рамок и элементов'),
                     subtitle: Text(
                       '#${_seedColor.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
                     ),
