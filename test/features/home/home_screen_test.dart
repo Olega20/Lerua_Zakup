@@ -57,7 +57,18 @@ void main() {
       'Настройки',
     ];
     for (final label in labels) {
-      expect(find.text(label), findsOneWidget);
+      final labelFinder = find.text(label);
+      expect(labelFinder, findsOneWidget);
+      final text = tester.widget<Text>(labelFinder);
+      expect(text.maxLines, 1);
+      expect(text.softWrap, isFalse);
+      final buttonFinder = find.ancestor(
+        of: labelFinder,
+        matching: find.byType(FilledButton),
+      );
+      expect(buttonFinder, findsOneWidget);
+      final button = tester.widget<FilledButton>(buttonFinder);
+      expect(button.style?.side, isNotNull);
     }
     expect(find.byIcon(Icons.expand_more), findsOneWidget);
     final weekTop = tester.getTopLeft(find.byType(WeekStrip)).dy;
