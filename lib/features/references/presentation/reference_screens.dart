@@ -85,7 +85,8 @@ class OtherActionsScreen extends StatelessWidget {
           onTap: () => Navigator.push(
             c,
             MaterialPageRoute<void>(
-              builder: (_) => WarehouseLogScreen(repository: warehouseLogRepository),
+              builder: (_) =>
+                  WarehouseLogScreen(repository: warehouseLogRepository),
             ),
           ),
         ),
@@ -156,7 +157,10 @@ class _ActionListTile extends StatelessWidget {
           title: Text(title),
           subtitle: subtitle == null ? null : Text(subtitle!),
           trailing: Icon(Icons.chevron_right, color: colors.primary),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 5,
+          ),
           onTap: onTap,
         ),
       ),
