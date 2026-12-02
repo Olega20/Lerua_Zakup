@@ -1117,7 +1117,10 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                 options: const [
                   AppSegmentOption(value: 'relevant', label: 'Актуально'),
                   AppSegmentOption(value: 'irrelevant', label: 'Не актуально'),
-                  AppSegmentOption(value: 'unassigned', label: 'Не распределено'),
+                  AppSegmentOption(
+                    value: 'unassigned',
+                    label: 'Не распределено',
+                  ),
                 ],
                 selected: const {},
                 baseFontSize: 14,

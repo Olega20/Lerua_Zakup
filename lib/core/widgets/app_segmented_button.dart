@@ -33,7 +33,9 @@ class AppSegmentedButton<T> extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final segmentWidth = constraints.maxWidth / options.length;
-      final labelWidth = (segmentWidth - 16).clamp(0.0, segmentWidth).toDouble();
+      final labelWidth = (segmentWidth - 16)
+          .clamp(0.0, segmentWidth)
+          .toDouble();
       final fontSize = AppMenuItem.fitFontSize(
         context,
         availableWidth: labelWidth,

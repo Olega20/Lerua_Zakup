@@ -148,7 +148,10 @@ abstract final class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           shape: roundedShape,
           side: controlBorderSide(colors),
-          textStyle: const TextStyle(fontSize: actionFontSize, fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(
+            fontSize: actionFontSize,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -158,7 +161,10 @@ abstract final class AppTheme {
           minimumSize: const Size(48, 44),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           shape: roundedShape,
-          textStyle: const TextStyle(fontSize: actionFontSize, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+            fontSize: actionFontSize,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -169,7 +175,10 @@ abstract final class AppTheme {
           minimumSize: const Size(44, 42),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           shape: roundedShape,
-          textStyle: const TextStyle(fontSize: actionFontSize, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+            fontSize: actionFontSize,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
