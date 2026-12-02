@@ -65,6 +65,8 @@ void main() {
   ) async {
     late double narrowSize;
     late double wideSize;
+    late double primaryNarrowSize;
+    late double primaryWideSize;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
@@ -87,6 +89,28 @@ void main() {
               titles: titles,
               baseFontSize: 16,
             );
+            const primaryTitles = [
+              'Закупка',
+              'Заказ',
+              'Перемещение',
+              'Инвентаризация',
+              'Прочие действия',
+              'Настройки',
+            ];
+            primaryNarrowSize = AppMenuItem.fitFontSize(
+              context,
+              availableWidth: 140,
+              titles: primaryTitles,
+              baseFontSize: AppTheme.mainMenuFontSize,
+              minimumFontSize: 16,
+            );
+            primaryWideSize = AppMenuItem.fitFontSize(
+              context,
+              availableWidth: 400,
+              titles: primaryTitles,
+              baseFontSize: AppTheme.mainMenuFontSize,
+              minimumFontSize: 16,
+            );
             return const Scaffold(body: SizedBox.shrink());
           },
         ),
@@ -96,6 +120,9 @@ void main() {
     expect(narrowSize, lessThan(16));
     expect(narrowSize, greaterThanOrEqualTo(12));
     expect(wideSize, 16);
+    expect(primaryNarrowSize, lessThan(AppTheme.mainMenuFontSize));
+    expect(primaryNarrowSize, greaterThanOrEqualTo(16));
+    expect(primaryWideSize, AppTheme.mainMenuFontSize);
   });
 
   testWidgets('long menu title does not wrap on a narrow screen', (
