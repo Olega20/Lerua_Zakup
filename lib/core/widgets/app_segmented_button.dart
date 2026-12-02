@@ -34,52 +34,52 @@ class AppSegmentedButton<T> extends StatelessWidget {
     if (options.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(
       builder: (context, constraints) {
-      final segmentWidth = constraints.maxWidth / options.length;
-      final labelWidth = (segmentWidth - 16)
-          .clamp(0.0, segmentWidth)
-          .toDouble();
-      final fontSize = AppMenuItem.fitFontSize(
-        context,
-        availableWidth: labelWidth,
-        titles: options.map((option) => option.label),
-        baseFontSize: baseFontSize,
-        minimumFontSize: minimumFontSize,
-      );
-      return SegmentedButton<T>(
-        emptySelectionAllowed: emptySelectionAllowed,
-        showSelectedIcon: false,
-        style: ButtonStyle(
-          visualDensity: VisualDensity.compact,
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+        final segmentWidth = constraints.maxWidth / options.length;
+        final labelWidth = (segmentWidth - 16)
+            .clamp(0.0, segmentWidth)
+            .toDouble();
+        final fontSize = AppMenuItem.fitFontSize(
+          context,
+          availableWidth: labelWidth,
+          titles: options.map((option) => option.label),
+          baseFontSize: baseFontSize,
+          minimumFontSize: minimumFontSize,
+        );
+        return SegmentedButton<T>(
+          emptySelectionAllowed: emptySelectionAllowed,
+          showSelectedIcon: false,
+          style: ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+            ),
+            textStyle: WidgetStatePropertyAll(
+              TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600),
+            ),
           ),
-          textStyle: WidgetStatePropertyAll(
-            TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600),
-          ),
-        ),
-        segments: [
-          for (final option in options)
-            ButtonSegment<T>(
-              value: option.value,
-              label: SizedBox(
-                width: labelWidth,
-                child: Text(
-                  option.label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    fontWeight: FontWeight.w600,
+          segments: [
+            for (final option in options)
+              ButtonSegment<T>(
+                value: option.value,
+                label: SizedBox(
+                  width: labelWidth,
+                  child: Text(
+                    option.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
-        selected: selected,
-        onSelectionChanged: onSelectionChanged,
-      );
+          ],
+          selected: selected,
+          onSelectionChanged: onSelectionChanged,
+        );
       },
     );
   }
