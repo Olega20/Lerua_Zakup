@@ -95,6 +95,22 @@ abstract final class AppTheme {
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         minVerticalPadding: 8,
         dense: false,
+        horizontalTitleGap: 12,
+        minLeadingWidth: 28,
+        titleTextStyle: TextStyle(
+          color: colors.onSurface,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+        subtitleTextStyle: TextStyle(
+          color: colors.onSurfaceVariant,
+          fontSize: 12,
+          height: 1.25,
+        ),
+        leadingAndTrailingTextStyle: TextStyle(
+          color: colors.primary,
+          fontWeight: FontWeight.w600,
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -300,6 +316,18 @@ abstract final class AppTheme {
         color: colors.outlineVariant.withOpacity(0.7),
         thickness: 1,
         space: 1,
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: colors.primary,
+        linearTrackColor: subtleFill,
+        circularTrackColor: outline,
+        linearMinHeight: 3,
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: colors.primary,
+        foregroundColor: colors.onPrimary,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        elevation: 2,
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
