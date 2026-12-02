@@ -356,7 +356,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 20),
                   ListTile(
                     key: const ValueKey('primary-color-setting'),
-                    contentPadding: EdgeInsets.zero,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
                     title: const Text('Цвет рамок и элементов'),
                     subtitle: Text(
                       'Контуры, подложки и акценты · '
