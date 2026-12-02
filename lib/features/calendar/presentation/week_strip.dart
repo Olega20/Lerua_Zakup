@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/app_theme.dart';
 import '../domain/calendar_date.dart';
 
 class WeekStrip extends StatelessWidget {
@@ -17,6 +18,7 @@ class WeekStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final days = CalendarDate.weekDays(now);
     final colors = Theme.of(context).colorScheme;
+    final radius = AppTheme.controlBorderRadius;
     return Row(
       children: [
         for (final day in days)
@@ -24,20 +26,24 @@ class WeekStrip extends StatelessWidget {
             child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 2),
               decoration: BoxDecoration(
-                color: CalendarDate.sameDay(day, selectedDate)
-                    ? colors.primary.withOpacity(0.10)
-                    : colors.primary.withOpacity(0.035),
-                borderRadius: BorderRadius.circular(10),
+                color: colors.primary.withOpacity(
+                  CalendarDate.sameDay(day, selectedDate)
+                      ? AppTheme.surfaceOpacity
+                      : AppTheme.surfaceOpacity * 0.35,
+                ),
+                borderRadius: radius,
                 border: Border.all(
                   color: colors.primary.withOpacity(
-                    CalendarDate.sameDay(day, selectedDate) ? 0.72 : 0.22,
+                    CalendarDate.sameDay(day, selectedDate)
+                        ? AppTheme.borderOpacity
+                        : AppTheme.borderOpacity * 0.4,
                   ),
-                  width: 1,
+                  width: AppTheme.borderWidth,
                 ),
               ),
               child: InkWell(
                 onTap: () => onDateSelected(day),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: radius,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     vertical: 8,
