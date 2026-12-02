@@ -21,7 +21,7 @@ class CalendarRepository {
         ),'not_sent')
       FROM business_operations o
       JOIN business_operation_lines l ON l.operation_id=o.id
-      WHERE o.business_status='completed' AND l.supplier_id IS NOT NULL
+      WHERE o.business_status='completed' AND l.supplier_id IS NOT NULL AND l.quantity > 0
     ''');
   }
 
@@ -43,7 +43,7 @@ class CalendarRepository {
       FROM business_operation_supplier_cards c
       JOIN business_operations o ON o.id=c.operation_id
       JOIN business_operation_lines l
-        ON l.operation_id=o.id AND l.supplier_id=c.supplier_id
+        ON l.operation_id=o.id AND l.supplier_id=c.supplier_id AND l.quantity > 0
       LEFT JOIN suppliers s ON s.id=c.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
@@ -69,7 +69,7 @@ class CalendarRepository {
         ON c.supplier_id=selected.supplier_id
        AND c.calendar_date=selected.calendar_date
       JOIN business_operation_lines l
-        ON l.operation_id=c.operation_id AND l.supplier_id=c.supplier_id
+        ON l.operation_id=c.operation_id AND l.supplier_id=c.supplier_id AND l.quantity > 0
       JOIN business_operations o ON o.id=l.operation_id
       LEFT JOIN suppliers s ON s.id=selected.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
