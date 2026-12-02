@@ -5,6 +5,7 @@ abstract final class AppTheme {
   static const double borderOpacity = 0.58;
   static const double surfaceOpacity = 0.10;
   static const double controlRadius = 13;
+  static const double borderWidth = 1;
 
   static ThemeData light({Color seedColor = defaultSeedColor}) =>
       _build(seedColor: seedColor, brightness: Brightness.light);
@@ -26,7 +27,7 @@ abstract final class AppTheme {
     final radius = BorderRadius.circular(controlRadius);
     final roundedShape = RoundedRectangleBorder(
       borderRadius: radius,
-      side: BorderSide(color: outline, width: 1),
+      side: BorderSide(color: outline, width: borderWidth),
     );
 
     return ThemeData(
@@ -74,7 +75,7 @@ abstract final class AppTheme {
         surfaceTintColor: colors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
-          side: BorderSide(color: outline, width: 1),
+          side: BorderSide(color: outline, width: borderWidth),
         ),
         textStyle: TextStyle(color: colors.onSurface),
       ),
