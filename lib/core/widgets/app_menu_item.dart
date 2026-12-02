@@ -62,7 +62,8 @@ class AppMenuItem extends StatelessWidget {
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.ellipsis,
-                            textAlign: icon == null && alignment == Alignment.center
+                            textAlign:
+                                icon == null && alignment == Alignment.center
                                 ? TextAlign.center
                                 : TextAlign.start,
                             style: titleStyle,

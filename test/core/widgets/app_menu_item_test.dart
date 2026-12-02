@@ -49,16 +49,10 @@ void main() {
 
     final items = find.byType(AppMenuItem);
     final firstInk = tester.widget<Ink>(
-      find.descendant(
-        of: items.at(0),
-        matching: find.byType(Ink),
-      ),
+      find.descendant(of: items.at(0), matching: find.byType(Ink)),
     );
     final secondInk = tester.widget<Ink>(
-      find.descendant(
-        of: items.at(1),
-        matching: find.byType(Ink),
-      ),
+      find.descendant(of: items.at(1), matching: find.byType(Ink)),
     );
     expect(firstInk.decoration, secondInk.decoration);
 
@@ -91,9 +85,7 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    final title = tester.widget<Text>(
-      find.text('Актуальные товары МойСклад'),
-    );
+    final title = tester.widget<Text>(find.text('Актуальные товары МойСклад'));
     expect(title.maxLines, 1);
     expect(title.softWrap, isFalse);
     expect(title.overflow, TextOverflow.ellipsis);

@@ -143,7 +143,10 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                           title: label,
                           fontSize: 20,
                           alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           onTap: () {
                             if (label == 'Прочие действия' &&
                                 widget.onOpenOtherActions != null) {
@@ -176,7 +179,10 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                         title: 'Настройки',
                         fontSize: 20,
                         alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         onTap: _openSettings,
                       ),
                     ),
@@ -190,4 +196,3 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
     );
   }
 }
-
