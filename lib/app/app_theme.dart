@@ -6,6 +6,11 @@ abstract final class AppTheme {
   static const double surfaceOpacity = 0.10;
   static const double controlRadius = 13;
   static const double borderWidth = 1;
+  static const double mainMenuFontSize = 20;
+  static const double secondaryMenuFontSize = 16;
+  static const double actionFontSize = 14;
+  static const double keypadKeyFontSize = 22;
+  static const double keypadOperatorFontSize = 18;
 
   static BorderRadius get controlBorderRadius =>
       BorderRadius.circular(controlRadius);
@@ -120,7 +125,7 @@ abstract final class AppTheme {
         minLeadingWidth: 28,
         titleTextStyle: TextStyle(
           color: colors.primary,
-          fontSize: 16,
+          fontSize: secondaryMenuFontSize,
           fontWeight: FontWeight.w600,
         ),
         subtitleTextStyle: TextStyle(
@@ -143,7 +148,7 @@ abstract final class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           shape: roundedShape,
           side: controlBorderSide(colors),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(fontSize: actionFontSize, fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -153,7 +158,7 @@ abstract final class AppTheme {
           minimumSize: const Size(48, 44),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           shape: roundedShape,
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: actionFontSize, fontWeight: FontWeight.w600),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
