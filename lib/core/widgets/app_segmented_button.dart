@@ -20,7 +20,7 @@ class AppSegmentedButton<T> extends StatelessWidget {
     this.emptySelectionAllowed = false,
     this.baseFontSize = AppTheme.actionFontSize,
     this.minimumFontSize = 10,
-  }) : assert(options.isNotEmpty);
+  });
 
   final List<AppSegmentOption<T>> options;
   final Set<T> selected;
@@ -30,8 +30,10 @@ class AppSegmentedButton<T> extends StatelessWidget {
   final double minimumFontSize;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
+  Widget build(BuildContext context) {
+    if (options.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
       final segmentWidth = constraints.maxWidth / options.length;
       final labelWidth = (segmentWidth - 16)
           .clamp(0.0, segmentWidth)
@@ -78,6 +80,7 @@ class AppSegmentedButton<T> extends StatelessWidget {
         selected: selected,
         onSelectionChanged: onSelectionChanged,
       );
-    },
-  );
+      },
+    );
+  }
 }
