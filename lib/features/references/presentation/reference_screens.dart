@@ -142,27 +142,18 @@ class _ActionListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-      child: Material(
-        color: colors.primary.withOpacity(0.10),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(13),
-          side: BorderSide(color: colors.primary.withOpacity(0.58), width: 1),
+      child: ListTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: subtitle == null ? null : Text(subtitle!),
+        trailing: const Icon(Icons.chevron_right),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 5,
         ),
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          leading: Icon(icon, color: colors.primary),
-          title: Text(title),
-          subtitle: subtitle == null ? null : Text(subtitle!),
-          trailing: Icon(Icons.chevron_right, color: colors.primary),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 5,
-          ),
-          onTap: onTap,
-        ),
+        onTap: onTap,
       ),
     );
   }
