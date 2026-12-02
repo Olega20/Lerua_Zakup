@@ -890,11 +890,16 @@ class _CalendarDay extends StatelessWidget {
           onTap: onTap,
           child: Container(
             decoration: BoxDecoration(
-              color: isSelected ? colors.primary : Colors.transparent,
+              color: isSelected
+                  ? colors.primary
+                  : colors.primary.withOpacity(0.045),
               shape: BoxShape.circle,
-              border: isToday && !isSelected
-                  ? Border.all(color: colors.primary, width: 1)
-                  : null,
+              border: isSelected
+                  ? null
+                  : Border.all(
+                      color: colors.primary.withOpacity(isToday ? 0.72 : 0.22),
+                      width: isToday ? 1.4 : 1,
+                    ),
             ),
             alignment: Alignment.center,
             child: Text(
