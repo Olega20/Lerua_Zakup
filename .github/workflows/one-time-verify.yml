@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: flutter-checks-main
+  group: flutter-checks-main-v2
   cancel-in-progress: true
 
 jobs:
