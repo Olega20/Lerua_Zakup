@@ -54,10 +54,7 @@ abstract final class AppTheme {
         selectedColor: colors.primary,
         textColor: colors.onSurface,
         shape: roundedShape,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 4,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         minVerticalPadding: 8,
         dense: false,
       ),
@@ -70,10 +67,7 @@ abstract final class AppTheme {
           minimumSize: const Size(48, 46),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           shape: RoundedRectangleBorder(borderRadius: radius),
-          textStyle: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-          ),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -165,9 +159,8 @@ abstract final class AppTheme {
           return colors.surfaceContainerHighest;
         }),
         trackOutlineColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? colors.primary
-              : outline,
+          (states) =>
+              states.contains(WidgetState.selected) ? colors.primary : outline,
         ),
       ),
       dividerTheme: DividerThemeData(
