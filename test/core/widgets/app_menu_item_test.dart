@@ -1,0 +1,100 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lerua_zakup/app/app_theme.dart';
+import 'package:lerua_zakup/core/widgets/app_menu_item.dart';
+
+void main() {
+  testWidgets('menu levels share one surface and keep titles on one line', (
+    tester,
+  ) async {
+    var tapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              AppMenuItem(
+                title: 'Прочие действия',
+                fontSize: 20,
+                alignment: Alignment.center,
+                onTap: () => tapped = true,
+              ),
+              AppMenuItem(
+                title: 'Актуальные товары МойСклад',
+                subtitle: 'Список товаров и настройка актуальности',
+                fontSize: 16,
+                icon: Icons.inventory_2_outlined,
+                onTap: () => tapped = true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final titles = tester.widgetList<Text>(
+      find.descendant(
+        of: find.byType(AppMenuItem),
+        matching: find.byType(Text),
+      ),
+    );
+    expect(titles.first.maxLines, 1);
+    expect(titles.first.softWrap, isFalse);
+    expect(titles.last.maxLines, 1);
+    expect(titles.last.softWrap, isFalse);
+    expect(titles.first.style!.fontSize, 20);
+    expect(titles.last.style!.fontSize, 16);
+
+    final items = find.byType(AppMenuItem);
+    final firstInk = tester.widget<Ink>(
+      find.descendant(
+        of: items.at(0),
+        matching: find.byType(Ink),
+      ),
+    );
+    final secondInk = tester.widget<Ink>(
+      find.descendant(
+        of: items.at(1),
+        matching: find.byType(Ink),
+      ),
+    );
+    expect(firstInk.decoration, secondInk.decoration);
+
+    await tester.tap(find.text('Прочие действия'));
+    expect(tapped, isTrue);
+  });
+
+  testWidgets('long menu title does not wrap on a narrow screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(280, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(8),
+            child: AppMenuItem(
+              title: 'Актуальные товары МойСклад',
+              fontSize: 16,
+              onTap: null,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final title = tester.widget<Text>(
+      find.text('Актуальные товары МойСклад'),
+    );
+    expect(title.maxLines, 1);
+    expect(title.softWrap, isFalse);
+    expect(title.overflow, TextOverflow.ellipsis);
+  });
+}
