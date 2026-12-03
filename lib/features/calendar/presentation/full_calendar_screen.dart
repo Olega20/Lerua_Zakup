@@ -841,10 +841,15 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       final factor =
           (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
       final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
-      final initialAmount = savedAmount ?? displayQuantity * factor * price;
+      final calculatedAmount = displayQuantity * factor * price;
+      final initialAmount = savedAmount != null && savedAmount > 0
+          ? savedAmount
+          : calculatedAmount;
       return TextEditingController(text: _formatMoney(initialAmount));
     }).toList();
-    amountManuallyEdited = List<bool>.filled(widget.lines.length, false);
+    amountManuallyEdited = widget.lines
+        .map((line) => ((line['receipt_amount'] as num?)?.toDouble() ?? 0) > 0)
+        .toList();
     lineKeys = List<GlobalKey>.generate(
       widget.lines.length,
       (_) => GlobalKey(),
