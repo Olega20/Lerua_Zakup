@@ -503,7 +503,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                             final supplierName =
                                 card['supplier_name_snapshot'] as String? ??
                                 'Без поставщика';
-                            final estimatedCost = _supplierEstimatedCost(supplierLines);
+                            final estimatedCost = _supplierEstimatedCost(
+                              supplierLines,
+                            );
                             final productsCount = supplierLines
                                 .map(
                                   (line) =>
@@ -830,16 +832,23 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     amountControllers = widget.lines.map((line) {
       final savedAmount = (line['receipt_amount'] as num?)?.toDouble();
       final displayQuantity = line['receipt_quantity'] == null
-          ? ((line['calendar_quantity'] ?? line['quantity']) as num?)?.toDouble() ?? 0
+          ? ((line['calendar_quantity'] ?? line['quantity']) as num?)
+                    ?.toDouble() ??
+                0
           : ((line['receipt_quantity'] as num).toDouble() /
-                ((line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1));
-      final factor = (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+                ((line['conversion_factor_snapshot'] as num?)?.toDouble() ??
+                    1));
+      final factor =
+          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
       final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
       final initialAmount = savedAmount ?? displayQuantity * factor * price;
       return TextEditingController(text: _formatMoney(initialAmount));
     }).toList();
     amountManuallyEdited = List<bool>.filled(widget.lines.length, false);
-    lineKeys = List<GlobalKey>.generate(widget.lines.length, (_) => GlobalKey());
+    lineKeys = List<GlobalKey>.generate(
+      widget.lines.length,
+      (_) => GlobalKey(),
+    );
   }
 
   void _selectField(int index, bool selectAmount) {
@@ -849,11 +858,12 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target = lineKeys[index].currentContext;
-      if (target != null) Scrollable.ensureVisible(
-        target,
-        duration: const Duration(milliseconds: 180),
-        alignment: 0.35,
-      );
+      if (target != null)
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 180),
+          alignment: 0.35,
+        );
     });
   }
 
@@ -871,10 +881,13 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         quantityControllers[activeIndex].text.trim().replaceAll(',', '.'),
       );
       final line = widget.lines[activeIndex];
-      final factor = (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      final factor =
+          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
       final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
       if (quantity != null && quantity.isFinite) {
-        amountControllers[activeIndex].text = _formatMoney(quantity * factor * price);
+        amountControllers[activeIndex].text = _formatMoney(
+          quantity * factor * price,
+        );
       }
     }
     setState(() {});
@@ -1069,7 +1082,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         TextButton.icon(
-                          onPressed: saving || (activeIndex == 0 && !amountActive)
+                          onPressed:
+                              saving || (activeIndex == 0 && !amountActive)
                               ? null
                               : () => _moveField(-1),
                           icon: const Icon(Icons.chevron_left, size: 18),
@@ -1077,8 +1091,10 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                         ),
                         const SizedBox(width: 20),
                         TextButton.icon(
-                          onPressed: saving ||
-                                  (activeIndex == widget.lines.length - 1 && amountActive)
+                          onPressed:
+                              saving ||
+                                  (activeIndex == widget.lines.length - 1 &&
+                                      amountActive)
                               ? null
                               : () => _moveField(1),
                           icon: const Icon(Icons.chevron_right, size: 18),
@@ -1090,12 +1106,12 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                    onPressed: saving ? null : _confirm,
-                    child: Text(
-                      saving
-                          ? 'Отправка и проверка…'
-                          : 'Подтвердить приёмку записи',
-                    ),
+                        onPressed: saving ? null : _confirm,
+                        child: Text(
+                          saving
+                              ? 'Отправка и проверка…'
+                              : 'Подтвердить приёмку записи',
+                        ),
                       ),
                     ),
                   ],
@@ -1243,8 +1259,10 @@ double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
   for (final line in lines) {
     final price = (line['purchase_price_snapshot'] as num?)?.toDouble();
     if (price == null || !price.isFinite) return null;
-    final displayQuantity = (line['calendar_quantity'] ?? line['quantity']) as num?;
-    final factor = (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+    final displayQuantity =
+        (line['calendar_quantity'] ?? line['quantity']) as num?;
+    final factor =
+        (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
     final quantity = (displayQuantity?.toDouble() ?? 0) * factor;
     total += quantity * price;
   }

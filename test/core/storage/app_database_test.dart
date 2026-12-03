@@ -101,7 +101,10 @@ void main() {
     );
 
     final productColumns = await db.rawQuery('PRAGMA table_info(products)');
-    expect(productColumns.map((row) => row['name']), contains('purchase_price'));
+    expect(
+      productColumns.map((row) => row['name']),
+      contains('purchase_price'),
+    );
 
     final operationLineColumns = await db.rawQuery(
       'PRAGMA table_info(business_operation_lines)',

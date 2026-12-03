@@ -272,7 +272,8 @@ class AppDatabase {
               'version': 15,
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
-          }        },
+          }
+        },
       ),
     );
     if (databasePath == null) await _importLegacyLog(db);
