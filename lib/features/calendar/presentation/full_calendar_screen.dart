@@ -881,7 +881,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       };
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
-      if (status == 'accepted') {
+      if (status == 'accepted' || status == 'partial') {
         Navigator.pop(context);
       } else {
         setState(() => saving = false);
