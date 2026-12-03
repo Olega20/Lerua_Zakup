@@ -248,6 +248,20 @@ void main() {
     expect(preferences.theme, isNull);
   });
 
+  testWidgets('saves the executor employee number from manual input', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('employee-number-field'));
+    await tester.enterText(field, '  004271  ');
+    await tester.tap(find.text('Сохранить номер'));
+    await tester.pumpAndSettle();
+
+    expect(preferences.employeeNumber, '004271');
+    expect(tester.widget<TextField>(field).controller!.text, '004271');
+  });
+
   testWidgets('shows version in Settings', (tester) async {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
