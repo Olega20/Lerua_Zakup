@@ -414,9 +414,18 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(statusName(p['relevance_status'] as String?)),
-                    if (operationMarkers.isNotEmpty)
-                      Text('Маркеры: ${operationMarkers.join(' • ')}'),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        _productMarkerChip(statusName(p['relevance_status'] as String?)),
+                        if (p['is_purchase'] == 1) _productMarkerChip('Закупка'),
+                        if (p['is_order'] == 1) _productMarkerChip('Заказ'),
+                        if (p['is_transfer'] == 1) _productMarkerChip('Перемещение'),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     Text(
                       'Поставщик: ${p['supplier_name'] ?? 'Не назначен'}',
                       style:
@@ -694,32 +703,35 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             'Маркеры операций',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
-          CheckboxListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            value: purchaseMarked,
-            title: const Text('Закупка'),
-            onChanged: operationMarkersSaving
-                ? null
-                : (value) => updateOperationMarkers(purchase: value ?? false),
-          ),
-          CheckboxListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            value: orderMarked,
-            title: const Text('Заказ'),
-            onChanged: operationMarkersSaving
-                ? null
-                : (value) => updateOperationMarkers(order: value ?? false),
-          ),
-          CheckboxListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            value: transferMarked,
-            title: const Text('Перемещение'),
-            onChanged: operationMarkersSaving
-                ? null
-                : (value) => updateOperationMarkers(transfer: value ?? false),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Закупка'),
+                selected: purchaseMarked,
+                onSelected: operationMarkersSaving
+                    ? null
+                    : (value) => updateOperationMarkers(purchase: value),
+              ),
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Заказ'),
+                selected: orderMarked,
+                onSelected: operationMarkersSaving
+                    ? null
+                    : (value) => updateOperationMarkers(order: value),
+              ),
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Перемещение'),
+                selected: transferMarked,
+                onSelected: operationMarkersSaving
+                    ? null
+                    : (value) => updateOperationMarkers(transfer: value),
+              ),
+            ],
           ),
           const SizedBox(height: 24),
           Row(
