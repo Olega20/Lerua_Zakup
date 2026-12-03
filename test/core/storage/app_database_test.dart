@@ -28,6 +28,12 @@ void main() {
               'CREATE TABLE suppliers(id INTEGER PRIMARY KEY, moysklad_id TEXT NOT NULL, name TEXT NOT NULL)',
             );
             await db.execute(
+              'CREATE TABLE business_operations(id INTEGER PRIMARY KEY, operation_type TEXT, business_status TEXT, payload_json TEXT, created_at INTEGER, updated_at INTEGER)',
+            );
+            await db.execute(
+              'CREATE TABLE business_operation_lines(id INTEGER PRIMARY KEY, operation_id INTEGER, quantity REAL)',
+            );
+            await db.execute(
               'CREATE TABLE product_warehouse_stock(id INTEGER PRIMARY KEY, product_id INTEGER, warehouse_moysklad_id TEXT, warehouse_name TEXT, stock REAL, updated_at INTEGER)',
             );
             await db.insert('products', {
