@@ -683,19 +683,41 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
           const Text('Статус', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          AppSegmentedButton<String>(
-            options: const [
-              AppSegmentOption(value: 'relevant', label: 'Актуален'),
-              AppSegmentOption(value: 'irrelevant', label: 'Не актуален'),
-              AppSegmentOption(value: 'unassigned', label: 'Не распр.'),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Актуально'),
+                selected: currentStatus == 'relevant',
+                onSelected: (value) async {
+                  if (!value) return;
+                  await widget.repository.setProductStatus([p['id'] as int], 'relevant');
+                  if (mounted) setState(() => currentStatus = 'relevant');
+                },
+              ),
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Не актуально'),
+                selected: currentStatus == 'irrelevant',
+                onSelected: (value) async {
+                  if (!value) return;
+                  await widget.repository.setProductStatus([p['id'] as int], 'irrelevant');
+                  if (mounted) setState(() => currentStatus = 'irrelevant');
+                },
+              ),
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Не распределено'),
+                selected: currentStatus == 'unassigned',
+                onSelected: (value) async {
+                  if (!value) return;
+                  await widget.repository.setProductStatus([p['id'] as int], 'unassigned');
+                  if (mounted) setState(() => currentStatus = 'unassigned');
+                },
+              ),
             ],
-            selected: {currentStatus},
-            onSelectionChanged: (values) async {
-              await widget.repository.setProductStatus([
-                p['id'] as int,
-              ], values.first);
-              if (mounted) setState(() => currentStatus = values.first);
-            },
           ),
           const SizedBox(height: 24),
           const Text(
@@ -1123,22 +1145,35 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 6),
-              AppSegmentedButton<String>(
-                emptySelectionAllowed: true,
-                options: const [
-                  AppSegmentOption(value: 'relevant', label: 'Актуально'),
-                  AppSegmentOption(value: 'irrelevant', label: 'Не актуально'),
-                  AppSegmentOption(
-                    value: 'unassigned',
-                    label: 'Не распределено',
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Актуально'),
+                    selected: false,
+                    onSelected: saving ? null : (value) {
+                      if (value) assign('relevant');
+                    },
+                  ),
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Не актуально'),
+                    selected: false,
+                    onSelected: saving ? null : (value) {
+                      if (value) assign('irrelevant');
+                    },
+                  ),
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Не распределено'),
+                    selected: false,
+                    onSelected: saving ? null : (value) {
+                      if (value) assign('unassigned');
+                    },
                   ),
                 ],
-                selected: const {},
-                baseFontSize: 14,
-                minimumFontSize: 10,
-                onSelectionChanged: saving
-                    ? null
-                    : (values) => assign(values.first),
               ),
               const SizedBox(height: 10),
               const Text(
