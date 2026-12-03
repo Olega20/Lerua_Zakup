@@ -22,7 +22,7 @@ class AppDatabase {
     final db = await _factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 15,
+        version: 16,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
@@ -270,6 +270,15 @@ class AppDatabase {
             );
             await db.insert('schema_migrations', {
               'version': 15,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
+          if (oldVersion < 16) {
+            await db.execute(
+              '''CREATE TABLE product_transfer_source_preferences(product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE, warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT, updated_at INTEGER NOT NULL)''',
+            );
+            await db.insert('schema_migrations', {
+              'version': 16,
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
           }
