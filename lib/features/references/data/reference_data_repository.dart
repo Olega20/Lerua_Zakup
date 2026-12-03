@@ -495,6 +495,7 @@ class ReferenceDataRepository {
   Future<List<Map<String, Object?>>> products({
     String search = '',
     String? status,
+    String? operationFilter,
     bool archived = false,
     String? warehouseMoyskladId,
   }) async {
@@ -503,6 +504,16 @@ class ReferenceDataRepository {
     if (status != null) {
       clauses.add('p.relevance_status=?');
       args.add(status);
+    }
+    if (operationFilter != null) {
+      const operationColumns = {
+        'purchase': 'p.is_purchase',
+        'order': 'p.is_order',
+        'transfer': 'p.is_transfer',
+      };
+      final column = operationColumns[operationFilter];
+      if (column == null) throw ArgumentError.value(operationFilter);
+      clauses.add('$column=1');
     }
     if (search.trim().isNotEmpty) {
       clauses.add('p.name LIKE ?');
