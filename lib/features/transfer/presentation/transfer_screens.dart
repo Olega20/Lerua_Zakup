@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -387,6 +388,8 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
   Map<String, Object?>? selectedCustomUnit;
   double selectedConversionFactor = 1;
   List<Map<String, Object?>> lines = [];
+  List<Map<String, Object?>> sourceWarehouses = [];
+  Map<String, Object?>? operation;
   Future<void> saveQueue = Future<void>.value();
   bool loading = true;
   bool saving = false;
@@ -409,10 +412,18 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
 
   Future<void> load() async {
     try {
-      final rows = await widget.repository.lines(widget.operationId);
+      final values = await Future.wait([
+        widget.repository.lines(widget.operationId),
+        widget.repository.warehouses(),
+        widget.repository.operation(widget.operationId),
+      ]);
       if (!mounted) return;
       setState(() {
-        lines = rows.map((row) => Map<String, Object?>.from(row)).toList();
+        lines = (values[0] as List<Map<String, Object?>>)
+            .map((row) => Map<String, Object?>.from(row))
+            .toList();
+        sourceWarehouses = values[1] as List<Map<String, Object?>>;
+        operation = values[2] as Map<String, Object?>?;
         loading = false;
       });
       _showCurrentValue();
@@ -422,6 +433,81 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Не удалось открыть черновик: $error')),
       );
+    }
+  }
+
+  int? get _destinationWarehouseId {
+    final raw = operation?['payload_json'];
+    if (raw is! String) return null;
+    final payload = jsonDecode(raw) as Map<String, dynamic>;
+    return (payload['destination_warehouse_id'] as num?)?.toInt();
+  }
+
+  String get _destinationWarehouseName {
+    final raw = operation?['payload_json'];
+    if (raw is! String) return 'Не выбран';
+    final payload = jsonDecode(raw) as Map<String, dynamic>;
+    return payload['destination_warehouse_name'] as String? ?? 'Не выбран';
+  }
+
+  Future<void> _chooseSourceWarehouse(int lineIndex) async {
+    final line = lines[lineIndex];
+    final destinationId = _destinationWarehouseId;
+    final choices = sourceWarehouses
+        .where((warehouse) => warehouse['id'] != destinationId)
+        .toList();
+    if (choices.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Нет доступных складов-источников.')),
+      );
+      return;
+    }
+    final selectedId = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text('Склад-источник: ${line['product_name_snapshot']}'),
+        children: [
+          for (final warehouse in choices)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, warehouse['id'] as int),
+              child: Row(
+                children: [
+                  Icon(line['warehouse_id'] == warehouse['id']
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(warehouse['name'] as String)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (selectedId == null || !mounted) return;
+    try {
+      await widget.repository.updateSourceWarehouse(
+        operationId: widget.operationId,
+        lineId: line['id'] as int,
+        productId: line['product_id'] as int,
+        warehouseId: selectedId,
+      );
+      final warehouse = choices.firstWhere((item) => item['id'] == selectedId);
+      if (!mounted) return;
+      setState(() {
+        lines[lineIndex] = {
+          ...lines[lineIndex],
+          'warehouse_id': selectedId,
+          'warehouse_name_snapshot': warehouse['name'],
+          'storage_location_id': null,
+          'storage_location_name_snapshot': null,
+        };
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось выбрать склад-источник: $error')),
+        );
+      }
     }
   }
 
@@ -665,6 +751,16 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     setState(() => saving = true);
     try {
       await persistAll();
+      final positiveLines = lines.where((item) {
+        final quantity = (item['quantity'] as num?)?.toDouble() ?? 0;
+        return quantity > 0;
+      });
+      final missingSource = positiveLines.where((item) => item['warehouse_id'] == null);
+      if (missingSource.isNotEmpty) {
+        throw StateError(
+          'Выберите склад-источник для товара «${missingSource.first['product_name_snapshot']}».',
+        );
+      }
       if (!mounted) return;
       if (widget.isCompletedRecord) {
         setState(() => allowPop = true);
@@ -742,9 +838,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
             children: [
               Text('${index + 1} из ${lines.length}'),
               Text(
-                widget.isCompletedRecord
-                    ? 'Редактирование перемещение'
-                    : 'Перемещение • Ввод количества',
+                'Назначение: $_destinationWarehouseName',
                 style: Theme.of(context).textTheme.labelSmall,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -788,16 +882,25 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           ),
                           title: Text(item['product_name_snapshot'] as String),
                           subtitle: Text(
-                            '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity == null || (quantity as num) <= 0 ? '\u2014' : _formatQuantity(quantity.toDouble())} $displayUnit',
+                            'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} $displayUnit'
+                            '\\nИсточник: ${item['warehouse_name_snapshot'] ?? 'Не выбран'}',
                           ),
-                          trailing: itemIndex == index
-                              ? const Icon(Icons.edit)
-                              : quantity == null || (quantity as num) <= 0
-                              ? const Icon(Icons.radio_button_unchecked)
-                              : const Icon(
-                                  Icons.check_circle_outline,
-                                  color: Colors.green,
-                                ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Выбрать склад-источник',
+                                onPressed: () => _chooseSourceWarehouse(itemIndex),
+                                icon: const Icon(Icons.warehouse_outlined),
+                              ),
+                              if (itemIndex == index)
+                                const Icon(Icons.edit)
+                              else if (quantity == null || (quantity as num) <= 0)
+                                const Icon(Icons.radio_button_unchecked)
+                              else
+                                const Icon(Icons.check_circle_outline, color: Colors.green),
+                            ],
+                          ),
                           onTap: () => _selectListItem(itemIndex),
                         );
                       },
@@ -816,7 +919,19 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        const SizedBox(height: 28),
+                        const SizedBox(height: 16),
+                        OutlinedButton.icon(
+                          onPressed: saving || leaving
+                              ? null
+                              : () => _chooseSourceWarehouse(index),
+                          icon: const Icon(Icons.warehouse_outlined),
+                          label: Text(
+                            line['warehouse_name_snapshot'] == null
+                                ? 'Выбрать склад-источник'
+                                : 'Источник: ${line['warehouse_name_snapshot']}',
+                          ),
+                        ),
+                        const SizedBox(height: 16),
                         TextField(
                           controller: quantityController,
                           focusNode: quantityFocus,
