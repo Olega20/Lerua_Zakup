@@ -60,7 +60,9 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
         throw StateError('Нет доступных организаций МойСклад.');
       }
       if (warehouses.length < 2) {
-        throw StateError('Для перемещения нужны как минимум два доступных склада.');
+        throw StateError(
+          'Для перемещения нужны как минимум два доступных склада.',
+        );
       }
       int? organizationId = organizations.first['id'] as int;
       int? destinationWarehouseId = warehouses.first['id'] as int;
@@ -121,8 +123,8 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
                 child: const Text('Отмена'),
               ),
               FilledButton(
-                onPressed: organizationId == null ||
-                        destinationWarehouseId == null
+                onPressed:
+                    organizationId == null || destinationWarehouseId == null
                     ? null
                     : () => Navigator.pop(dialogContext, {
                         'organization_id': organizationId!,

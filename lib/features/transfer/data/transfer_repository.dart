@@ -109,9 +109,7 @@ class TransferRepository {
         ORDER BY p.name COLLATE NOCASE
       ''');
       if (products.isEmpty) {
-        throw StateError(
-          'Нет актуальных товаров с маркером «Перемещение».',
-        );
+        throw StateError('Нет актуальных товаров с маркером «Перемещение».');
       }
 
       final operationId = await txn.insert('business_operations', {
@@ -175,10 +173,13 @@ class TransferRepository {
         limit: 1,
       );
       if (operation.isEmpty) throw StateError('Перемещение не найдено.');
-      final payload = jsonDecode(operation.first['payload_json'] as String)
-          as Map<String, dynamic>;
+      final payload = jsonDecode(
+        operation.first['payload_json'] as String,
+      ) as Map<String, dynamic>;
       if (payload['destination_warehouse_id'] == warehouseId) {
-        throw StateError('Склад-источник не может совпадать со складом назначения.');
+        throw StateError(
+          'Склад-источник не может совпадать со складом назначения.',
+        );
       }
       final changed = await txn.update(
         'business_operation_lines',
@@ -192,15 +193,11 @@ class TransferRepository {
         whereArgs: [lineId, operationId, productId],
       );
       if (changed != 1) throw StateError('Позиция перемещения не найдена.');
-      await txn.insert(
-        'product_transfer_source_preferences',
-        {
-          'product_id': productId,
-          'warehouse_id': warehouseId,
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await txn.insert('product_transfer_source_preferences', {
+        'product_id': productId,
+        'warehouse_id': warehouseId,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       await txn.update(
         'business_operations',
         {'updated_at': DateTime.now().millisecondsSinceEpoch},
