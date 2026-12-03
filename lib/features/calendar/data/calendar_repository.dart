@@ -1,11 +1,24 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
+import '../../warehouse_journal/data/warehouse_journal_repository.dart';
 
 class CalendarRepository {
-  CalendarRepository({required this.database});
+  CalendarRepository({required this.database, this.warehouseJournal});
 
   final AppDatabase database;
+  final WarehouseJournalRepository? warehouseJournal;
+
+  Future<T> _guard<T>(String component, Future<T> Function() action) async {
+    try {
+      return await action();
+    } catch (error) {
+      if (error is DatabaseException) {
+        await warehouseJournal?.recordFailure(component, error);
+      }
+      rethrow;
+    }
+  }
 
   Future<void> _ensureSupplierCards(dynamic db) async {
     await db.execute('''
@@ -26,10 +39,11 @@ class CalendarRepository {
   }
 
   Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async {
+    return _guard('Загрузка календаря', () async {
     final db = await database.database;
     await _ensureSupplierCards(db);
     final dateKey = _dateKey(date);
-    return db.rawQuery(
+    return await db.rawQuery(
       '''
       SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
@@ -123,11 +137,13 @@ class CalendarRepository {
       ''',
       [dateKey, dateKey, dateKey],
     );
+    });
   }
 
   Future<List<Map<String, Object?>>> linesForSupplierCard(int cardId) async {
+    return _guard('Загрузка строк календарной операции', () async {
     final db = await database.database;
-    return db.rawQuery(
+    return await db.rawQuery(
       '''
       SELECT l.*,o.operation_type,selected.calendar_date,selected.request_status,
              p.purchase_price AS purchase_price_snapshot,
@@ -155,9 +171,11 @@ class CalendarRepository {
     ''',
       [cardId],
     );
+    });
   }
 
   Future<void> updateSupplierCardDate(int cardId, DateTime date) async {
+    return _guard('Изменение даты календарной операции', () async {
     final db = await database.database;
     final selected = await db.query(
       'business_operation_supplier_cards',
@@ -176,9 +194,11 @@ class CalendarRepository {
         selected.first['calendar_date'],
       ],
     );
+    });
   }
 
   Future<void> updateSupplierCardStatus(int cardId, String status) async {
+    return _guard('Изменение статуса заявки', () async {
     if (!{'not_sent', 'not_confirmed', 'confirmed'}.contains(status)) {
       throw ArgumentError.value(status);
     }
@@ -200,9 +220,11 @@ class CalendarRepository {
         selected.first['calendar_date'],
       ],
     );
+    });
   }
 
   Future<void> reassignLineSupplier(int lineId, int supplierId) async {
+    return _guard('Назначение поставщика товару', () async {
     final db = await database.database;
     final suppliers = await db.query(
       'suppliers',
@@ -261,6 +283,7 @@ class CalendarRepository {
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });
+    });
   }
 
   Future<void> updateReceiptResult({
@@ -270,6 +293,7 @@ class CalendarRepository {
     double? quantity,
     double? amount,
   }) async {
+    return _guard('Сохранение результата приёмки', () async {
     if (!{'not_accepted', 'uncertain', 'accepted'}.contains(status))
       throw ArgumentError.value(status);
     final db = await database.database;
@@ -287,28 +311,33 @@ class CalendarRepository {
       where: 'id=?',
       whereArgs: [lineId],
     );
+    });
   }
 
   Future<int> receiveLines(List<int> lineIds, {DateTime? receivedAt}) async {
+    return _guard('Отметка строк как принятых', () async {
     if (lineIds.isEmpty) return 0;
     final db = await database.database;
     final uniqueIds = lineIds.toSet().toList();
     final placeholders = List.filled(uniqueIds.length, '?').join(',');
-    return db.update(
+    return await db.update(
       'business_operation_lines',
       {'received_at': (receivedAt ?? DateTime.now()).millisecondsSinceEpoch},
       where: 'id IN ($placeholders) AND received_at IS NULL',
       whereArgs: uniqueIds,
     );
+    });
   }
 
   Future<void> deleteLine(int lineId) async {
+    return _guard('Удаление строки календарной операции', () async {
     final db = await database.database;
     await db.delete(
       'business_operation_lines',
       where: 'id=?',
       whereArgs: [lineId],
     );
+    });
   }
 
   String _dateKey(DateTime date) =>
