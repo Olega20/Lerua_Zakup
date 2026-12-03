@@ -1076,7 +1076,9 @@ class TransferRecordDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text('Перемещение ${_transferDate(operation['updated_at'])} • ${_transferDestinationName(operation)}'),
+    title: Text(
+      'Перемещение ${_transferDate(operation['updated_at'])} • ${_transferDestinationName(operation)}',
+    ),
     content: SizedBox(
       width: 480,
       height: 420,
