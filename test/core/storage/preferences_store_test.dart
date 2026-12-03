@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class FakePreferencesStore implements PreferencesStore {
   ThemeMode? storedTheme;
   int? storedSeedColor;
+  String? storedEmployeeNumber;
   bool shouldThrow = false;
   bool cleared = false;
 
@@ -28,10 +29,17 @@ class FakePreferencesStore implements PreferencesStore {
   Future<void> writeSeedColor(int argb) async => storedSeedColor = argb;
 
   @override
+  Future<String?> readEmployeeNumber() async => storedEmployeeNumber;
+
+  @override
+  Future<void> writeEmployeeNumber(String value) async => storedEmployeeNumber = value;
+
+  @override
   Future<void> clearUserPreferences() async {
     if (shouldThrow) throw StateError('clear failed');
     storedTheme = null;
     storedSeedColor = null;
+    storedEmployeeNumber = null;
     cleared = true;
   }
 }
