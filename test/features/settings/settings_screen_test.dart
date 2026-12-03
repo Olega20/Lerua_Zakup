@@ -9,6 +9,7 @@ import 'package:lerua_zakup/features/settings/presentation/settings_screen.dart'
 class TestPreferencesStore implements PreferencesStore {
   ThemeMode? theme;
   int? seedColor;
+  String? employeeNumber;
   bool failWrite = false;
 
   @override
@@ -27,9 +28,16 @@ class TestPreferencesStore implements PreferencesStore {
   Future<void> writeSeedColor(int argb) async => seedColor = argb;
 
   @override
+  Future<String?> readEmployeeNumber() async => employeeNumber;
+
+  @override
+  Future<void> writeEmployeeNumber(String value) async => employeeNumber = value;
+
+  @override
   Future<void> clearUserPreferences() async {
     theme = null;
     seedColor = null;
+    employeeNumber = null;
   }
 }
 
