@@ -670,7 +670,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
           ListTile(
-            contentPadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14),
             title: Text(
               supplier?['name'] as String? ?? 'Не назначен',
               style: !loading && supplier == null
@@ -780,7 +780,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             const Text('Места хранения не назначены'),
           ...assignments.map(
             (a) => ListTile(
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14),
               title: Text(a['warehouse_name'] as String),
               subtitle: Text(a['location_name'] as String),
               trailing: IconButton(
@@ -1077,8 +1077,8 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                   (row) => ListTile(
                     dense: true,
                     visualDensity: VisualDensity.compact,
-                    minVerticalPadding: 0,
-                    contentPadding: EdgeInsets.zero,
+                    minVerticalPadding: 6,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
                     title: Text(row['warehouse_name'] as String),
                     subtitle: Text(row['location_name'] as String),
                     trailing: IconButton(
@@ -1131,8 +1131,8 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
               ListTile(
                 dense: true,
                 visualDensity: VisualDensity.compact,
-                minVerticalPadding: 0,
-                contentPadding: EdgeInsets.zero,
+                minVerticalPadding: 6,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
                 title: Text(
                   supplier?['name'] as String? ?? 'Не назначен',
                   style: supplierLoaded && supplier == null
