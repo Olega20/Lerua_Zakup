@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
+import '../../warehouse_journal/data/warehouse_journal_repository.dart';
 
 /// Local lifecycle and immutable snapshots for transfer drafts and records.
 class TransferRepository {
-  TransferRepository({required this.database});
+  TransferRepository({required this.database, this.warehouseJournal});
 
   final AppDatabase database;
+  final WarehouseJournalRepository? warehouseJournal;
   Future<Database> get _db => database.database;
 
   Future<List<Map<String, Object?>>> drafts() async {
@@ -294,6 +296,15 @@ class TransferRepository {
   }
 
   Future<void> completeDraft(int operationId) async {
+    final journal = warehouseJournal;
+    if (journal != null) {
+      await journal.completeOperation(
+        operationId: operationId,
+        operationType: 'transfer',
+        summary: 'Перемещение',
+      );
+      return;
+    }
     final db = await _db;
     final changed = await db.update(
       'business_operations',
@@ -305,7 +316,7 @@ class TransferRepository {
       whereArgs: [operationId],
     );
     if (changed != 1) {
-      throw StateError('Черновик перемещения не найден или уже завершён.');
+      throw StateError('Черновик перемещение не найден или уже завершён.');
     }
   }
 
