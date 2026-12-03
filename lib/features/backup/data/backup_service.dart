@@ -57,12 +57,13 @@ class BackupService {
         : selected;
   }
 
-  Future<void> shareBackup(String fileName) async {
+  Future<void> shareBackup(String fileName, {String? uri}) async {
     if (!fileName.startsWith('lerua_zakup_') || !fileName.endsWith('.db')) {
       throw ArgumentError.value(fileName, 'fileName');
     }
     await _channel.invokeMethod<bool>('shareBackupFile', {
       'fileName': fileName,
+      if (uri != null) 'uri': uri,
     });
   }
 
