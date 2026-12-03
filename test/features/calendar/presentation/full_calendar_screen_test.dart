@@ -229,6 +229,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Основной склад'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.ancestor(
+          of: find.text('Основной склад'),
+          matching: find.byType(ExpansionTile),
+        ),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Товар без поставщика'), findsOneWidget);
       expect(find.textContaining('Поставщик не назначен'), findsOneWidget);
       expect(find.byTooltip('Изменить дату поставки'), findsNothing);
