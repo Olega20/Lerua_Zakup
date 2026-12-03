@@ -1310,7 +1310,7 @@ class ReferenceDataRepository {
       LEFT JOIN storage_locations sl
         ON sl.id=psa.storage_location_id AND sl.is_active=1
       WHERE p.is_present=1 AND p.is_archived=0 AND p.kind='product'
-        AND (?=1 OR p.relevance_status='current')
+        AND (?=1 OR p.relevance_status='relevant')
         AND pws.stock<0 AND (?='' OR p.name LIKE ?)
       ORDER BY pws.warehouse_name COLLATE NOCASE,p.name COLLATE NOCASE
     ''',
