@@ -88,10 +88,40 @@ class CalendarRepository {
         AND o.calendar_date=?
         AND l.quantity > 0
 
+      UNION ALL
+
+      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
+             NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
+             NULL AS request_status,
+             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.product_id,l.product_moysklad_id_snapshot,
+             l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
+             p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
+             w.moysklad_id AS warehouse_moysklad_id_snapshot,
+             COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
+             COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
+             NULL AS supplier_id,l.supplier_name_snapshot,
+             l.warehouse_id,l.warehouse_name_snapshot,
+             NULL AS supplier_phone,NULL AS preferred_contact_method,
+             NULL AS supplier_moysklad_id,
+             NULL AS include_request_organization,NULL AS include_request_warehouse,
+             o.organization_moysklad_id_snapshot,NULL AS payment_method_name,
+             NULL AS organization_moysklad_id,
+             o.organization_name_snapshot AS organization_name,
+             o.payload_json AS operation_payload_json
+      FROM business_operations o
+      JOIN business_operation_lines l ON l.operation_id=o.id
+      LEFT JOIN products p ON p.id=l.product_id
+      LEFT JOIN warehouses w ON w.id=l.warehouse_id
+      WHERE o.business_status='completed'
+        AND o.operation_type IN ('purchase','order')
+        AND l.supplier_id IS NULL
+        AND o.calendar_date=?
+        AND l.quantity > 0
+
       ORDER BY operation_type,supplier_name_snapshot,
                warehouse_name_snapshot,product_name_snapshot
       ''',
-      [dateKey, dateKey],
+      [dateKey, dateKey, dateKey],
     );
   }
 
