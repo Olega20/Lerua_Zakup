@@ -1096,6 +1096,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           ? 'Отправка и проверка…'
                           : 'Подтвердить приёмку записи',
                     ),
+                      ),
                     ),
                   ],
                 ),
