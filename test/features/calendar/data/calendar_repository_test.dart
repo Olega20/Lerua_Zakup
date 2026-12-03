@@ -180,7 +180,8 @@ void main() {
         'operation_type': 'transfer',
         'business_status': 'completed',
         'organization_name_snapshot': 'Организация 1',
-        'payload_json': '{"name":"","destination_warehouse_name":"Склад назначения"}',
+        'payload_json':
+            '{"name":"","destination_warehouse_name":"Склад назначения"}',
         'calendar_date': '2026-12-02',
         'created_at': 7,
         'updated_at': 8,

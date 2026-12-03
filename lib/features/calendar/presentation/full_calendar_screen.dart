@@ -512,7 +512,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           builder: (context) {
                             final transferLines = entry.value;
                             final first = transferLines.first;
-                            final destination = _calendarTransferDestination(first);
+                            final destination = _calendarTransferDestination(
+                              first,
+                            );
                             final organization =
                                 first['organization_name'] as String? ?? '';
                             final sourceGroups =
