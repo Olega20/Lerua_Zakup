@@ -96,13 +96,13 @@ class TransferRepository {
 
       final products = await txn.rawQuery('''
         SELECT p.id,p.moysklad_id,p.name,p.uom_name,
-               pref.warehouse_id AS preferred_source_warehouse_id,
+               CASE WHEN w.id IS NULL THEN NULL ELSE pref.warehouse_id END AS preferred_source_warehouse_id,
                w.name AS preferred_source_warehouse_name
         FROM products p
         LEFT JOIN product_transfer_source_preferences pref
           ON pref.product_id=p.id
         LEFT JOIN warehouses w
-          ON w.id=pref.warehouse_id AND w.is_present=1 AND w.is_archived=0
+          ON w.id=pref.warehouse_id AND w.is_present=1 AND w.is_archived=0 AND w.id != $destinationWarehouseId
         WHERE p.is_transfer=1
           AND p.relevance_status='relevant'
           AND p.is_archived=0 AND p.is_present=1
