@@ -202,7 +202,19 @@ class _FakeApi extends ApiTaskDispatcher {
   }) async {
     lastReadQueue = logicalQueue;
     lastReadQuery = query;
-    if (path == '/entity/store') warehouseRequests++;
+    if (path == '/entity/store') {
+      warehouseRequests++;
+      return {
+        'rows': [
+          {
+            'id': 'direct-store-1',
+            'name': 'Склад через API-очередь',
+            'archived': false,
+          },
+        ],
+        'meta': {'size': 1},
+      };
+    }
     if (path == '/entity/inventory') inventoryRequests++;
     if (path.endsWith('/positions')) inventoryPositionRequests++;
     if (path == '/entity/inventory') {
