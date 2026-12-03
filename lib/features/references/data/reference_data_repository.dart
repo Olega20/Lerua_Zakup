@@ -12,6 +12,15 @@ import '../../warehouse_log/data/warehouse_log_repository.dart';
 import '../../warehouse_log/domain/warehouse_log_entry.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
 
+class PartialReferenceSyncException implements Exception {
+  const PartialReferenceSyncException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class ReferenceDataRepository {
   ReferenceDataRepository({
     required this.database,
@@ -183,6 +192,7 @@ class ReferenceDataRepository {
       'started_at': started,
       'status': 'running',
     });
+    Object? stockByStoreError;
     try {
       final rows = <Map<String, dynamic>>[];
       for (final endpoint in ['/entity/product', '/entity/service']) {
@@ -215,7 +225,6 @@ class ReferenceDataRepository {
         if (id != null && quantity != null) stockById[id] = quantity;
       }
       List<Map<String, dynamic>>? stockByStoreRows;
-      Object? stockByStoreError;
       try {
         stockByStoreRows = await _all(
           '/report/stock/bystore',
@@ -399,8 +408,12 @@ class ReferenceDataRepository {
           'WAREHOUSE_STOCK_REFRESH_FAILED',
           stockByStoreError,
         );
+        throw const PartialReferenceSyncException(
+          'Каталог обновлён, но остатки по складам не обновились. Временно показаны предыдущие остатки; проверьте Журнал ошибок.',
+        );
       }
     } catch (error) {
+      if (error is PartialReferenceSyncException) rethrow;
       await _recordError('Синхронизация товаров', 'PRODUCT_SYNC_FAILED', error);
       await db.update(
         'sync_runs',
