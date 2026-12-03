@@ -499,7 +499,7 @@ void main() {
       'moysklad_id': 'current-negative',
       'name': 'Актуальный отрицательный товар',
       'kind': 'product',
-      'relevance_status': 'current',
+      'relevance_status': 'relevant',
       'uom_name': 'шт',
     });
     final otherId = await sql.insert('products', {
