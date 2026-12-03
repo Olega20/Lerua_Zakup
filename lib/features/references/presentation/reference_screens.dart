@@ -1323,6 +1323,29 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
     }
   }
 
+  Future<void> _saveContact({
+    String? phone,
+    String? method,
+  }) async {
+    await widget.repository.updateSupplierContact(
+      supplierId: widget.supplier['id'] as int,
+      phone: phone ?? phoneController.text,
+      method: method ?? preferredContactMethod,
+    );
+  }
+
+  Future<void> _saveRequestOptions({
+    bool? includeOrganization,
+    bool? includeWarehouse,
+  }) async {
+    await widget.repository.updateSupplierRequestOptions(
+      supplierId: widget.supplier['id'] as int,
+      includeOrganization:
+          includeOrganization ?? includeRequestOrganization,
+      includeWarehouse: includeWarehouse ?? includeRequestWarehouse,
+    );
+  }
+
   Future<void> pickPhoneFromContacts() async {
     try {
       final permission = await FlutterContacts.permissions.request(
@@ -1391,6 +1414,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
 
       if (mounted && selectedNumber != null) {
         phoneController.text = selectedNumber;
+        await _saveContact(phone: selectedNumber);
       }
     } catch (error, stackTrace) {
       debugPrint('Supplier contact picker failed: $error\\n$stackTrace');
@@ -1426,6 +1450,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
           TextField(
             controller: phoneController,
             keyboardType: TextInputType.phone,
+            onChanged: (value) => _saveContact(phone: value),
             decoration: InputDecoration(
               labelText: 'Номер телефона',
               suffixIcon: IconButton(
@@ -1449,56 +1474,33 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                 child: Text('Системное меню «Поделиться»'),
               ),
             ],
-            onChanged: (value) {
-              if (value != null) setState(() => preferredContactMethod = value);
+            onChanged: (value) async {
+              if (value == null) return;
+              setState(() => preferredContactMethod = value);
+              await _saveContact(method: value);
             },
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: () async {
-              await widget.repository.updateSupplierContact(
-                supplierId: widget.supplier['id'] as int,
-                phone: phoneController.text,
-                method: preferredContactMethod,
-              );
-              if (mounted)
-                ScaffoldMessenger.of(c).showSnackBar(
-                  const SnackBar(content: Text('Контактные данные сохранены')),
-                );
-            },
-            icon: const Icon(Icons.save),
-            label: const Text('Сохранить контактные данные'),
           ),
           const SizedBox(height: 18),
           Text('Указывать в заявке', style: Theme.of(c).textTheme.titleMedium),
           CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             title: const Text('Организация'),
             value: includeRequestOrganization,
-            onChanged: (value) =>
-                setState(() => includeRequestOrganization = value ?? false),
+            onChanged: (value) async {
+              final enabled = value ?? false;
+              setState(() => includeRequestOrganization = enabled);
+              await _saveRequestOptions(includeOrganization: enabled);
+            },
           ),
           CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             title: const Text('Склад'),
             value: includeRequestWarehouse,
-            onChanged: (value) =>
-                setState(() => includeRequestWarehouse = value ?? false),
-          ),
-          OutlinedButton.icon(
-            onPressed: () async {
-              await widget.repository.updateSupplierRequestOptions(
-                supplierId: widget.supplier['id'] as int,
-                includeOrganization: includeRequestOrganization,
-                includeWarehouse: includeRequestWarehouse,
-              );
-              if (mounted)
-                ScaffoldMessenger.of(c).showSnackBar(
-                  const SnackBar(content: Text('Настройки заявки сохранены')),
-                );
+            onChanged: (value) async {
+              final enabled = value ?? false;
+              setState(() => includeRequestWarehouse = enabled);
+              await _saveRequestOptions(includeWarehouse: enabled);
             },
-            icon: const Icon(Icons.save_outlined),
-            label: const Text('Сохранить настройки заявки'),
           ),
           const SizedBox(height: 18),
           DropdownButtonFormField<String>(
