@@ -493,58 +493,55 @@ void main() {
     },
   );
 
-  test(
-    'negative stock defaults to current products and can include all non-archived products',
-    () async {
-      final sql = await db.database;
-      final currentId = await sql.insert('products', {
-        'moysklad_id': 'current-negative',
-        'name': 'Актуальный отрицательный товар',
-        'kind': 'product',
-        'relevance_status': 'current',
-        'uom_name': 'шт',
+  test('negative stock defaults to current products and can include all non-archived products', () async {
+    final sql = await db.database;
+    final currentId = await sql.insert('products', {
+      'moysklad_id': 'current-negative',
+      'name': 'Актуальный отрицательный товар',
+      'kind': 'product',
+      'relevance_status': 'current',
+      'uom_name': 'шт',
+    });
+    final otherId = await sql.insert('products', {
+      'moysklad_id': 'other-negative',
+      'name': 'Неактуальный отрицательный товар',
+      'kind': 'product',
+      'relevance_status': 'irrelevant',
+      'uom_name': 'шт',
+    });
+    final archivedId = await sql.insert('products', {
+      'moysklad_id': 'archived-negative',
+      'name': 'Архивный товар',
+      'kind': 'product',
+      'is_archived': 1,
+    });
+    for (final entry in [
+      (currentId, -3.0),
+      (otherId, -5.0),
+      (archivedId, -8.0),
+    ]) {
+      await sql.insert('product_warehouse_stock', {
+        'product_id': entry.$1,
+        'warehouse_moysklad_id': 'w-1',
+        'warehouse_name': 'Склад 1',
+        'stock': entry.$2,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
       });
-      final otherId = await sql.insert('products', {
-        'moysklad_id': 'other-negative',
-        'name': 'Неактуальный отрицательный товар',
-        'kind': 'product',
-        'relevance_status': 'irrelevant',
-        'uom_name': 'шт',
-      });
-      final archivedId = await sql.insert('products', {
-        'moysklad_id': 'archived-negative',
-        'name': 'Архивный товар',
-        'kind': 'product',
-        'is_archived': 1,
-      });
-      for (final entry in [
-        (currentId, -3.0),
-        (otherId, -5.0),
-        (archivedId, -8.0),
-      ]) {
-        await sql.insert('product_warehouse_stock', {
-          'product_id': entry.$1,
-          'warehouse_moysklad_id': 'w-1',
-          'warehouse_name': 'Склад 1',
-          'stock': entry.$2,
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
-        });
-      }
+    }
 
-      final currentRows = await repository.negativeStockItems();
-      expect(currentRows, hasLength(1));
-      expect(currentRows.single['product_id'], currentId);
-      expect(currentRows.single['stock'], -3);
+    final currentRows = await repository.negativeStockItems();
+    expect(currentRows, hasLength(1));
+    expect(currentRows.single['product_id'], currentId);
+    expect(currentRows.single['stock'], -3);
 
-      final allRows = await repository.negativeStockItems(includeOther: true);
-      expect(allRows, hasLength(2));
-      expect(
-        allRows.map((row) => row['product_id']).toSet(),
-        {currentId, otherId},
-      );
-      expect(allRows.any((row) => row['product_id'] == archivedId), isFalse);
-    },
-  );
+    final allRows = await repository.negativeStockItems(includeOther: true);
+    expect(allRows, hasLength(2));
+    expect(allRows.map((row) => row['product_id']).toSet(), {
+      currentId,
+      otherId,
+    });
+    expect(allRows.any((row) => row['product_id'] == archivedId), isFalse);
+  });
 
   test('misplaced stock excludes every assigned warehouse when a product has multiple assignments', () async {
     final sql = await db.database;
