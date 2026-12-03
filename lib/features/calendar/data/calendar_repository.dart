@@ -40,11 +40,11 @@ class CalendarRepository {
 
   Future<List<Map<String, Object?>>> operationsForDate(DateTime date) {
     return _guard('Загрузка календаря', () async {
-    final db = await database.database;
-    await _ensureSupplierCards(db);
-    final dateKey = _dateKey(date);
-    return await db.rawQuery(
-      '''
+      final db = await database.database;
+      await _ensureSupplierCards(db);
+      final dateKey = _dateKey(date);
+      return await db.rawQuery(
+        '''
       SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
@@ -135,16 +135,16 @@ class CalendarRepository {
       ORDER BY operation_type,supplier_name_snapshot,
                warehouse_name_snapshot,product_name_snapshot
       ''',
-      [dateKey, dateKey, dateKey],
-    );
+        [dateKey, dateKey, dateKey],
+      );
     });
   }
 
   Future<List<Map<String, Object?>>> linesForSupplierCard(int cardId) {
     return _guard('Загрузка строк календарной операции', () async {
-    final db = await database.database;
-    return await db.rawQuery(
-      '''
+      final db = await database.database;
+      return await db.rawQuery(
+        '''
       SELECT l.*,o.operation_type,selected.calendar_date,selected.request_status,
              p.purchase_price AS purchase_price_snapshot,
              COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
@@ -169,120 +169,120 @@ class CalendarRepository {
       WHERE selected.id=?
       ORDER BY l.warehouse_name_snapshot COLLATE NOCASE,l.product_name_snapshot COLLATE NOCASE
     ''',
-      [cardId],
-    );
+        [cardId],
+      );
     });
   }
 
   Future<void> updateSupplierCardDate(int cardId, DateTime date) {
     return _guard('Изменение даты календарной операции', () async {
-    final db = await database.database;
-    final selected = await db.query(
-      'business_operation_supplier_cards',
-      columns: ['supplier_id', 'calendar_date'],
-      where: 'id=?',
-      whereArgs: [cardId],
-      limit: 1,
-    );
-    if (selected.isEmpty) return;
-    await db.update(
-      'business_operation_supplier_cards',
-      {'calendar_date': _dateKey(date)},
-      where: 'supplier_id=? AND calendar_date=?',
-      whereArgs: [
-        selected.first['supplier_id'],
-        selected.first['calendar_date'],
-      ],
-    );
+      final db = await database.database;
+      final selected = await db.query(
+        'business_operation_supplier_cards',
+        columns: ['supplier_id', 'calendar_date'],
+        where: 'id=?',
+        whereArgs: [cardId],
+        limit: 1,
+      );
+      if (selected.isEmpty) return;
+      await db.update(
+        'business_operation_supplier_cards',
+        {'calendar_date': _dateKey(date)},
+        where: 'supplier_id=? AND calendar_date=?',
+        whereArgs: [
+          selected.first['supplier_id'],
+          selected.first['calendar_date'],
+        ],
+      );
     });
   }
 
   Future<void> updateSupplierCardStatus(int cardId, String status) {
     return _guard('Изменение статуса заявки', () async {
-    if (!{'not_sent', 'not_confirmed', 'confirmed'}.contains(status)) {
-      throw ArgumentError.value(status);
-    }
-    final db = await database.database;
-    final selected = await db.query(
-      'business_operation_supplier_cards',
-      columns: ['supplier_id', 'calendar_date'],
-      where: 'id=?',
-      whereArgs: [cardId],
-      limit: 1,
-    );
-    if (selected.isEmpty) return;
-    await db.update(
-      'business_operation_supplier_cards',
-      {'request_status': status},
-      where: 'supplier_id=? AND calendar_date=?',
-      whereArgs: [
-        selected.first['supplier_id'],
-        selected.first['calendar_date'],
-      ],
-    );
+      if (!{'not_sent', 'not_confirmed', 'confirmed'}.contains(status)) {
+        throw ArgumentError.value(status);
+      }
+      final db = await database.database;
+      final selected = await db.query(
+        'business_operation_supplier_cards',
+        columns: ['supplier_id', 'calendar_date'],
+        where: 'id=?',
+        whereArgs: [cardId],
+        limit: 1,
+      );
+      if (selected.isEmpty) return;
+      await db.update(
+        'business_operation_supplier_cards',
+        {'request_status': status},
+        where: 'supplier_id=? AND calendar_date=?',
+        whereArgs: [
+          selected.first['supplier_id'],
+          selected.first['calendar_date'],
+        ],
+      );
     });
   }
 
   Future<void> reassignLineSupplier(int lineId, int supplierId) {
     return _guard('Назначение поставщика товару', () async {
-    final db = await database.database;
-    final suppliers = await db.query(
-      'suppliers',
-      columns: ['id', 'name'],
-      where: 'id=?',
-      whereArgs: [supplierId],
-      limit: 1,
-    );
-    if (suppliers.isEmpty) throw StateError('Поставщик не найден');
-    final lines = await db.query(
-      'business_operation_lines',
-      where: 'id=?',
-      whereArgs: [lineId],
-      limit: 1,
-    );
-    if (lines.isEmpty) throw StateError('Товар не найден');
-    final line = lines.first;
-    final cards = await db.query(
-      'business_operation_supplier_cards',
-      where: 'operation_id=? AND supplier_id=?',
-      whereArgs: [line['operation_id'], supplierId],
-      limit: 1,
-    );
-    final oldCard = await db.query(
-      'business_operation_supplier_cards',
-      where: 'operation_id=? AND supplier_id=?',
-      whereArgs: [line['operation_id'], line['supplier_id']],
-      limit: 1,
-    );
-    final matchingSupplierCards = oldCard.isEmpty
-        ? <Map<String, Object?>>[]
-        : await db.query(
-            'business_operation_supplier_cards',
-            where: 'supplier_id=? AND calendar_date=?',
-            whereArgs: [supplierId, oldCard.first['calendar_date']],
-            limit: 1,
-          );
-    await db.transaction((txn) async {
-      await txn.update(
+      final db = await database.database;
+      final suppliers = await db.query(
+        'suppliers',
+        columns: ['id', 'name'],
+        where: 'id=?',
+        whereArgs: [supplierId],
+        limit: 1,
+      );
+      if (suppliers.isEmpty) throw StateError('Поставщик не найден');
+      final lines = await db.query(
         'business_operation_lines',
-        {
-          'supplier_id': supplierId,
-          'supplier_name_snapshot': suppliers.first['name'],
-        },
         where: 'id=?',
         whereArgs: [lineId],
+        limit: 1,
       );
-      if (cards.isEmpty && oldCard.isNotEmpty) {
-        await txn.insert('business_operation_supplier_cards', {
-          'operation_id': line['operation_id'],
-          'supplier_id': supplierId,
-          'calendar_date': oldCard.first['calendar_date'],
-          'request_status': matchingSupplierCards.isEmpty
-              ? 'not_sent'
-              : matchingSupplierCards.first['request_status'],
-        }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      }
-    });
+      if (lines.isEmpty) throw StateError('Товар не найден');
+      final line = lines.first;
+      final cards = await db.query(
+        'business_operation_supplier_cards',
+        where: 'operation_id=? AND supplier_id=?',
+        whereArgs: [line['operation_id'], supplierId],
+        limit: 1,
+      );
+      final oldCard = await db.query(
+        'business_operation_supplier_cards',
+        where: 'operation_id=? AND supplier_id=?',
+        whereArgs: [line['operation_id'], line['supplier_id']],
+        limit: 1,
+      );
+      final matchingSupplierCards = oldCard.isEmpty
+          ? <Map<String, Object?>>[]
+          : await db.query(
+              'business_operation_supplier_cards',
+              where: 'supplier_id=? AND calendar_date=?',
+              whereArgs: [supplierId, oldCard.first['calendar_date']],
+              limit: 1,
+            );
+      await db.transaction((txn) async {
+        await txn.update(
+          'business_operation_lines',
+          {
+            'supplier_id': supplierId,
+            'supplier_name_snapshot': suppliers.first['name'],
+          },
+          where: 'id=?',
+          whereArgs: [lineId],
+        );
+        if (cards.isEmpty && oldCard.isNotEmpty) {
+          await txn.insert('business_operation_supplier_cards', {
+            'operation_id': line['operation_id'],
+            'supplier_id': supplierId,
+            'calendar_date': oldCard.first['calendar_date'],
+            'request_status': matchingSupplierCards.isEmpty
+                ? 'not_sent'
+                : matchingSupplierCards.first['request_status'],
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+      });
     });
   }
 
@@ -294,49 +294,49 @@ class CalendarRepository {
     double? amount,
   }) {
     return _guard('Сохранение результата приёмки', () async {
-    if (!{'not_accepted', 'uncertain', 'accepted'}.contains(status))
-      throw ArgumentError.value(status);
-    final db = await database.database;
-    await db.update(
-      'business_operation_lines',
-      {
-        'receipt_status': status,
-        'receipt_moysklad_id': moyskladId,
-        'receipt_quantity': quantity,
-        'receipt_amount': amount,
-        'received_at': status == 'accepted'
-            ? DateTime.now().millisecondsSinceEpoch
-            : null,
-      },
-      where: 'id=?',
-      whereArgs: [lineId],
-    );
+      if (!{'not_accepted', 'uncertain', 'accepted'}.contains(status))
+        throw ArgumentError.value(status);
+      final db = await database.database;
+      await db.update(
+        'business_operation_lines',
+        {
+          'receipt_status': status,
+          'receipt_moysklad_id': moyskladId,
+          'receipt_quantity': quantity,
+          'receipt_amount': amount,
+          'received_at': status == 'accepted'
+              ? DateTime.now().millisecondsSinceEpoch
+              : null,
+        },
+        where: 'id=?',
+        whereArgs: [lineId],
+      );
     });
   }
 
   Future<int> receiveLines(List<int> lineIds, {DateTime? receivedAt}) {
     return _guard('Отметка строк как принятых', () async {
-    if (lineIds.isEmpty) return 0;
-    final db = await database.database;
-    final uniqueIds = lineIds.toSet().toList();
-    final placeholders = List.filled(uniqueIds.length, '?').join(',');
-    return await db.update(
-      'business_operation_lines',
-      {'received_at': (receivedAt ?? DateTime.now()).millisecondsSinceEpoch},
-      where: 'id IN ($placeholders) AND received_at IS NULL',
-      whereArgs: uniqueIds,
-    );
+      if (lineIds.isEmpty) return 0;
+      final db = await database.database;
+      final uniqueIds = lineIds.toSet().toList();
+      final placeholders = List.filled(uniqueIds.length, '?').join(',');
+      return await db.update(
+        'business_operation_lines',
+        {'received_at': (receivedAt ?? DateTime.now()).millisecondsSinceEpoch},
+        where: 'id IN ($placeholders) AND received_at IS NULL',
+        whereArgs: uniqueIds,
+      );
     });
   }
 
   Future<void> deleteLine(int lineId) {
     return _guard('Удаление строки календарной операции', () async {
-    final db = await database.database;
-    await db.delete(
-      'business_operation_lines',
-      where: 'id=?',
-      whereArgs: [lineId],
-    );
+      final db = await database.database;
+      await db.delete(
+        'business_operation_lines',
+        where: 'id=?',
+        whereArgs: [lineId],
+      );
     });
   }
 
