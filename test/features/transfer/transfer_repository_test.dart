@@ -156,34 +156,34 @@ void main() {
       final (database, repository) = await createTransferRepository();
       try {
         final first = await repository.createDraft(
-          selectedLocationsByWarehouse: {
-            1: {1},
-          },
+          destinationWarehouseId: 1,
+          organizationMoyskladId: 'organization-1',
+          organizationName: 'Организация 1',
         );
         await repository.createDraft(
-          selectedLocationsByWarehouse: {
-            1: {1},
-          },
+          destinationWarehouseId: 1,
+          organizationMoyskladId: 'organization-1',
+          organizationName: 'Организация 1',
         );
         await repository.createDraft(
-          selectedLocationsByWarehouse: {
-            1: {1},
-          },
+          destinationWarehouseId: 1,
+          organizationMoyskladId: 'organization-1',
+          organizationName: 'Организация 1',
         );
         expect(await repository.drafts(), hasLength(3));
         await expectLater(
           repository.createDraft(
-            selectedLocationsByWarehouse: {
-              1: {1},
-            },
-          ),
+          destinationWarehouseId: 1,
+          organizationMoyskladId: 'organization-1',
+          organizationName: 'Организация 1',
+        ),
           throwsA(isA<StateError>()),
         );
         await repository.deleteTransfer(first);
         await repository.createDraft(
-          selectedLocationsByWarehouse: {
-            1: {1},
-          },
+          destinationWarehouseId: 1,
+          organizationMoyskladId: 'organization-1',
+          organizationName: 'Организация 1',
         );
         expect(await repository.drafts(), hasLength(3));
       } finally {
