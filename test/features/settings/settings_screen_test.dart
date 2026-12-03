@@ -237,7 +237,13 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Сбросить настройки'));
+    final resetButton = find.text('Сбросить настройки');
+    await tester.scrollUntilVisible(
+      resetButton,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(resetButton);
     await tester.pumpAndSettle();
     expect(find.text('Сбросить настройки?'), findsOneWidget);
     await tester.tap(find.text('Сбросить'));
@@ -256,7 +262,13 @@ void main() {
     await tester.pumpAndSettle();
     final field = find.byKey(const ValueKey('employee-number-field'));
     await tester.enterText(field, '  004271  ');
-    await tester.tap(find.text('Сохранить номер'));
+    final saveButton = find.text('Сохранить номер');
+    await tester.scrollUntilVisible(
+      saveButton,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(saveButton);
     await tester.pumpAndSettle();
 
     expect(preferences.employeeNumber, '004271');
@@ -266,7 +278,13 @@ void main() {
   testWidgets('shows version in Settings', (tester) async {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
-    expect(find.text('Версия 1.0.0+1'), findsOneWidget);
+    final version = find.text('Версия 1.0.0+1');
+    await tester.scrollUntilVisible(
+      version,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(version, findsOneWidget);
   });
 
   testWidgets('confirmed token deletion clears the masked field', (
