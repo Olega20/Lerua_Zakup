@@ -207,7 +207,7 @@ class PurchaseRepository {
       whereArgs: [operationId],
     );
     if (changed != 1) {
-      throw StateError('Черновик закупка не найден или уже завершён.');
+      throw StateError('Черновик закупки не найден или уже завершён.');
     }
   }
 
