@@ -144,9 +144,18 @@ class MainActivity : FlutterActivity() {
                     "shareBackupFile" -> {
                         try {
                             val name = call.argument<String>("fileName")!!
-                            val file = File(File(filesDir, "backups"), name)
-                            if (!file.isFile) throw IllegalStateException("Резервная копия не найдена")
-                            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                            val selectedUri = call.argument<String>("uri")?.let { Uri.parse(it) }
+                            val uri = if (selectedUri?.scheme == "app-backup") {
+                                val file = File(File(filesDir, "backups"), name)
+                                if (!file.isFile) throw IllegalStateException("Резервная копия не найдена")
+                                FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                            } else if (selectedUri != null) {
+                                selectedUri
+                            } else {
+                                val file = File(File(filesDir, "backups"), name)
+                                if (!file.isFile) throw IllegalStateException("Резервная копия не найдена")
+                                FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                            }
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "application/octet-stream"
                                 putExtra(Intent.EXTRA_STREAM, uri)
