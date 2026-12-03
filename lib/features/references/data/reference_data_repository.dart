@@ -155,13 +155,7 @@ class ReferenceDataRepository {
     final type = path.endsWith('/positions')
         ? 'inventory_positions'
         : 'inventory_documents';
-    return _all(
-      path,
-      type,
-      queue,
-      filter: filter,
-      extraQuery: extraQuery,
-    );
+    return _all(path, type, queue, filter: filter, extraQuery: extraQuery);
   }
 
   Future<DateTime?> lastProductSync() async {
@@ -401,9 +395,7 @@ class ReferenceDataRepository {
             'safe_error_code': stockByStoreError == null
                 ? null
                 : 'WAREHOUSE_STOCK_REFRESH_FAILED',
-            'safe_error_message': stockByStoreError == null
-                ? null
-                : 'Каталог обновлён, но остатки по складам не обновились. Показаны предыдущие данные.',
+            'safe_error_message': stockByStoreError == null ? null : 'Каталог обновлён, но остатки по складам не обновились. Показаны предыдущие данные.',
           },
           where: 'id=?',
           whereArgs: [run],

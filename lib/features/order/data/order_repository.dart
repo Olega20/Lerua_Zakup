@@ -189,7 +189,8 @@ class OrderRepository {
         'business_status': 'completed',
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
-      where: "id = ? AND operation_type = 'order' AND business_status = 'draft'",
+      where:
+          "id = ? AND operation_type = 'order' AND business_status = 'draft'",
       whereArgs: [operationId],
     );
     if (changed != 1) {

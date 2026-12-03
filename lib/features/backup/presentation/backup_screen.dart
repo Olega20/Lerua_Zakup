@@ -195,7 +195,10 @@ class _BackupScreenState extends State<BackupScreen> {
                 onPressed: busy
                     ? null
                     : () => run(
-                        () => widget.service.shareBackup(name, uri: backup['uri'] as String?),
+                        () => widget.service.shareBackup(
+                          name,
+                          uri: backup['uri'] as String?,
+                        ),
                         'Открыто меню отправки резервной копии',
                       ),
                 icon: const Icon(Icons.share_outlined),

@@ -381,10 +381,13 @@ class WarehouseJournalRepository {
           'operation_uid': operation['operation_uid'],
           'operation_type': operationType,
           'supplier_id': operation['supplier_id'],
-          'organization_moysklad_id': operation['organization_moysklad_id_snapshot'],
+          'organization_moysklad_id':
+              operation['organization_moysklad_id_snapshot'],
           'organization_name': operation['organization_name_snapshot'],
           'line_count': lines.length,
-          'positive_line_count': lines.where((line) => (line['quantity'] as num? ?? 0) > 0).length,
+          'positive_line_count': lines
+              .where((line) => (line['quantity'] as num? ?? 0) > 0)
+              .length,
         };
         final journalId = await txn.insert('warehouse_journal_entries', {
           'entry_uid': 'operation:${operation['operation_uid']}',

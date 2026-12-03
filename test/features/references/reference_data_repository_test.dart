@@ -206,7 +206,10 @@ class _FakeApi extends ApiTaskDispatcher {
     if (path == '/entity/inventory') inventoryRequests++;
     if (path.endsWith('/positions')) inventoryPositionRequests++;
     if (path == '/entity/inventory') {
-      return {'rows': inventoryRows, 'meta': {'size': inventoryRows.length}};
+      return {
+        'rows': inventoryRows,
+        'meta': {'size': inventoryRows.length},
+      };
     }
     if (path.endsWith('/positions')) {
       return {
@@ -494,25 +497,22 @@ void main() {
     expect(events.single['event_type'], 'position_updated');
   });
 
-  test(
-    'warehouse sync uses the shared API task dispatcher',
-    () async {
-      await repository.syncWarehouses();
+  test('warehouse sync uses the shared API task dispatcher', () async {
+    await repository.syncWarehouses();
 
-      expect(directTransport.calls, 0);
-      expect(api.warehouseRequests, 1);
-      expect(api.lastReadQueue, 'warehouses');
-      expect(api.lastReadQuery, {
-        'limit': '100',
-        'offset': '0',
-        'filter': 'archived=false',
-      });
-      final warehouses = await repository.warehouses();
-      expect(warehouses, hasLength(1));
-      expect(warehouses.single['moysklad_id'], 'direct-store-1');
-      expect(warehouses.single['name'], 'Склад напрямую');
-    },
-  );
+    expect(directTransport.calls, 0);
+    expect(api.warehouseRequests, 1);
+    expect(api.lastReadQueue, 'warehouses');
+    expect(api.lastReadQuery, {
+      'limit': '100',
+      'offset': '0',
+      'filter': 'archived=false',
+    });
+    final warehouses = await repository.warehouses();
+    expect(warehouses, hasLength(1));
+    expect(warehouses.single['moysklad_id'], 'direct-store-1');
+    expect(warehouses.single['name'], 'Склад напрямую');
+  });
 
   test('negative stock defaults to current products and can include all non-archived products', () async {
     final sql = await db.database;

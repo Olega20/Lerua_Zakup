@@ -262,7 +262,11 @@ void main() {
 
       expect(second.journalEntryId, first.journalEntryId);
       expect(
-        (await db.query('business_operations', where: 'id=?', whereArgs: [operationId])).single['business_status'],
+        (await db.query(
+          'business_operations',
+          where: 'id=?',
+          whereArgs: [operationId],
+        )).single['business_status'],
         'completed',
       );
       expect(await repo.latestEntries(), hasLength(1));
@@ -271,5 +275,4 @@ void main() {
       await database.close();
     }
   });
-
 }
