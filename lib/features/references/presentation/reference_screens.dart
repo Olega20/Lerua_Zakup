@@ -1149,9 +1149,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
         ),
         Text(
           organization.isEmpty ? 'Организация не указана' : organization,
-          style: organization.isEmpty
-              ? TextStyle(color: missingColor)
-              : null,
+          style: organization.isEmpty ? TextStyle(color: missingColor) : null,
         ),
       ],
     );
