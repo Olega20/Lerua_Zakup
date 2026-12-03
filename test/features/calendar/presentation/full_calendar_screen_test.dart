@@ -229,5 +229,4 @@ void main() {
       expect(find.text('Принять запись'), findsNothing);
     },
   );
-
 }

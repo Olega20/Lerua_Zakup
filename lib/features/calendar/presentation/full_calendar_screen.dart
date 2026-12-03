@@ -621,7 +621,12 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 children: [
                                   if (!hasSupplierCard)
                                     const Padding(
-                                      padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                                      padding: EdgeInsets.fromLTRB(
+                                        16,
+                                        0,
+                                        16,
+                                        8,
+                                      ),
                                       child: Align(
                                         alignment: Alignment.centerLeft,
                                         child: Text(
@@ -648,75 +653,83 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         if (hasSupplierCard)
                                           IconButton(
                                             tooltip: 'Изменить дату поставки',
-                                          onPressed: () => _changeSupplierCardDate(
-                                            card['supplier_card_id'] as int,
-                                            DateTime.tryParse(
-                                                  card['supplier_calendar_date']
-                                                          as String? ??
-                                                      '',
-                                                ) ??
-                                                _selectedDate,
+                                            onPressed: () =>
+                                                _changeSupplierCardDate(
+                                                  card['supplier_card_id']
+                                                      as int,
+                                                  DateTime.tryParse(
+                                                        card['supplier_calendar_date']
+                                                                as String? ??
+                                                            '',
+                                                      ) ??
+                                                      _selectedDate,
+                                                ),
+                                            icon: const Icon(
+                                              Icons.edit_calendar,
+                                            ),
                                           ),
-                                          icon: const Icon(Icons.edit_calendar),
-                                        ),
                                         if (hasSupplierCard)
                                           DropdownButton<String>(
                                             value:
-                                              card['request_status']
-                                                  as String? ??
-                                              'not_sent',
-                                          underline: const SizedBox.shrink(),
-                                          items: const [
-                                            DropdownMenuItem(
-                                              value: 'not_sent',
-                                              child: Text(
-                                                'Заявка не отправлена',
+                                                card['request_status']
+                                                    as String? ??
+                                                'not_sent',
+                                            underline: const SizedBox.shrink(),
+                                            items: const [
+                                              DropdownMenuItem(
+                                                value: 'not_sent',
+                                                child: Text(
+                                                  'Заявка не отправлена',
+                                                ),
                                               ),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: 'not_confirmed',
-                                              child: Text(
-                                                'Заявка не подтверждена',
+                                              DropdownMenuItem(
+                                                value: 'not_confirmed',
+                                                child: Text(
+                                                  'Заявка не подтверждена',
+                                                ),
                                               ),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: 'confirmed',
-                                              child: Text(
-                                                'Заявка подтверждена',
+                                              DropdownMenuItem(
+                                                value: 'confirmed',
+                                                child: Text(
+                                                  'Заявка подтверждена',
+                                                ),
                                               ),
-                                            ),
-                                          ],
-                                          onChanged: (value) {
-                                            if (value != null)
-                                              _changeSupplierCardStatus(
-                                                card['supplier_card_id'] as int,
-                                                value,
-                                              );
-                                          },
-                                        ),
+                                            ],
+                                            onChanged: (value) {
+                                              if (value != null)
+                                                _changeSupplierCardStatus(
+                                                  card['supplier_card_id']
+                                                      as int,
+                                                  value,
+                                                );
+                                            },
+                                          ),
                                         if (hasSupplierCard)
                                           IconButton(
                                             tooltip: 'Поделиться заявкой',
-                                          onPressed: () =>
-                                              _shareSupplierCard(card),
-                                          icon: const Icon(Icons.share),
-                                        ),
+                                            onPressed: () =>
+                                                _shareSupplierCard(card),
+                                            icon: const Icon(Icons.share),
+                                          ),
                                       ],
                                     ),
                                   ),
                                   if (hasSupplierCard &&
                                       supplierLines.any(
-                                    (line) =>
-                                        (line['operation_type'] == 'purchase' ||
-                                            line['operation_type'] ==
-                                                'order') &&
-                                        line['receipt_status'] != 'accepted' &&
-                                        line['receipt_status'] != 'uncertain' &&
-                                        line['receipt_task_uid']
-                                                ?.toString()
-                                                .isNotEmpty !=
-                                            true,
-                                  ))
+                                        (line) =>
+                                            (line['operation_type'] ==
+                                                    'purchase' ||
+                                                line['operation_type'] ==
+                                                    'order') &&
+                                            line['receipt_status'] !=
+                                                'accepted' &&
+                                            line['receipt_status'] !=
+                                                'uncertain' &&
+                                            line['receipt_task_uid']
+                                                    ?.toString()
+                                                    .isNotEmpty !=
+                                                true,
+                                      ))
                                     Padding(
                                       padding: const EdgeInsets.fromLTRB(
                                         16,
