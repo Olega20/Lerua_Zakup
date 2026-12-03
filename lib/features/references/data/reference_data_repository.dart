@@ -2146,13 +2146,13 @@ class ReferenceDataRepository {
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
     final statuses = results.values.toSet();
-    final overall = statuses.length == 1
-        ? statuses.single
-        : statuses.contains('uncertain')
+    final overall = statuses.contains('uncertain')
         ? 'uncertain'
-        : statuses.contains('not_accepted')
-        ? 'partial'
-        : 'pending';
+        : results.length < tasks.length
+        ? 'pending'
+        : statuses.length == 1
+        ? statuses.single
+        : 'partial';
     return {
       'status': overall,
       'accepted_documents': results.values.where((s) => s == 'accepted').length,
