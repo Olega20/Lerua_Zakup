@@ -51,6 +51,7 @@ void main() {
                 'calendar_uom_name_snapshot': 'шт',
                 'conversion_factor_snapshot': 2,
                 'purchase_price_snapshot': 10,
+                'receipt_amount': 0,
                 'operation_type': 'purchase',
                 'warehouse_name_snapshot': 'Основной склад',
                 'warehouse_moysklad_id_snapshot': 'store-1',
