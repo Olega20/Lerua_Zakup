@@ -5,6 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import '../data/reference_data_repository.dart';
 import '../../../core/widgets/custom_units.dart';
 
+FilterChip _productMarkerChip(String label) => FilterChip(
+  visualDensity: VisualDensity.compact,
+  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  label: Text(label),
+  selected: true,
+  onSelected: null,
+);
+
 /// Compact warehouse breakdown shared by product lists and review screens.
 /// The stock value belongs to the warehouse, not to the local storage location.
 class ProductWarehouseOverview extends StatelessWidget {
