@@ -140,10 +140,22 @@ class _BackupScreenState extends State<BackupScreen> {
       children: [
         ListTile(
           leading: const Icon(Icons.folder_outlined),
-          title: const Text('Папка приложения'),
+          title: const Text('Папка резервного копирования'),
           subtitle: Text(
-            'Копии хранятся во внутреннем хранилище приложения. Всего: $count',
+            folder == 'app://backups'
+                ? 'Внутреннее хранилище приложения. Всего: $count'
+                : 'Выбрана внешняя папка. Всего: $count',
           ),
+        ),
+        OutlinedButton.icon(
+          onPressed: busy
+              ? null
+              : () => run(
+                  widget.service.chooseFolder,
+                  'Папка резервного копирования выбрана',
+                ),
+          icon: const Icon(Icons.folder_open),
+          label: const Text('Выбрать папку'),
         ),
         ListTile(
           leading: const Icon(Icons.history),
