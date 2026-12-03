@@ -23,66 +23,6 @@ class _TokenStore implements SecureTokenStore {
   Future<void> deleteToken() async {}
 }
 
-class _FakeDirectTransport
-    implements MoySkladHttpTransport, MoySkladHttpWriteTransport {
-  int calls = 0;
-  Uri? lastUri;
-  List<Map<String, dynamic>> inventoryRows = [];
-  List<Map<String, dynamic>> inventoryPositionRows = [];
-
-  @override
-  Future<MoySkladHttpResponse> get(
-    Uri uri, {
-    required Map<String, String> headers,
-    required Duration connectionTimeout,
-    required Duration responseTimeout,
-  }) async {
-    calls++;
-    lastUri = uri;
-    if (uri.path.endsWith('/entity/inventory')) {
-      return MoySkladHttpResponse(
-        statusCode: 200,
-        body: jsonEncode({
-          'rows': inventoryRows,
-          'meta': {'size': inventoryRows.length},
-        }),
-      );
-    }
-    if (uri.path.endsWith('/positions')) {
-      return MoySkladHttpResponse(
-        statusCode: 200,
-        body: jsonEncode({
-          'rows': inventoryPositionRows,
-          'meta': {'size': inventoryPositionRows.length},
-        }),
-      );
-    }
-    return const MoySkladHttpResponse(
-      statusCode: 200,
-      body: '{"rows":[{"id":"direct-store-1","name":"Склад напрямую","archived":false}],"meta":{"size":1}}',
-    );
-  }
-
-  Object? postedBody;
-  Uri? postedUri;
-
-  @override
-  Future<MoySkladHttpResponse> post(
-    Uri uri, {
-    required Map<String, String> headers,
-    required Object body,
-    required Duration connectionTimeout,
-    required Duration responseTimeout,
-  }) async {
-    postedUri = uri;
-    postedBody = body;
-    return const MoySkladHttpResponse(
-      statusCode: 201,
-      body: '{"id":"created-inventory-1","meta":{"href":"https://api.moysklad.ru/api/remap/1.2/entity/inventory/created-inventory-1"}}',
-    );
-  }
-}
-
 class _ReceiptTransport
     implements MoySkladHttpTransport, MoySkladHttpWriteTransport {
   final List<Map<String, Object?>> bodies = [];
@@ -307,7 +247,6 @@ void main() {
   sqfliteFfiInit();
   late AppDatabase db;
   late _FakeApi api;
-  late _FakeDirectTransport directTransport;
   late WarehouseJournalRepository journal;
   late ReferenceDataRepository repository;
   setUp(() async {
@@ -316,13 +255,10 @@ void main() {
       databasePath: inMemoryDatabasePath,
     );
     api = _FakeApi(db);
-    directTransport = _FakeDirectTransport();
     journal = WarehouseJournalRepository(database: db);
     repository = ReferenceDataRepository(
       database: db,
       api: api,
-      directApiClient: MoySkladApiClient(transport: directTransport),
-      tokenStore: _TokenStore(),
       warehouseJournal: journal,
     );
     final sql = await db.database;
@@ -393,8 +329,6 @@ void main() {
       final receiptRepository = ReferenceDataRepository(
         database: db,
         api: dispatcher,
-        directApiClient: MoySkladApiClient(transport: directTransport),
-        tokenStore: _TokenStore(),
       );
       try {
         await dispatcher.start();
@@ -486,7 +420,6 @@ void main() {
     );
     expect(positions.single['id'], 'position-1');
     expect(api.inventoryPositionRequests, 1);
-    expect(directTransport.calls, 0);
 
     await repository.updateMoySkladInventoryPosition(
       inventoryId: 'remote-inventory-1',
@@ -507,8 +440,6 @@ void main() {
 
   test('warehouse sync uses the shared API task dispatcher', () async {
     await repository.syncWarehouses();
-
-    expect(directTransport.calls, 0);
     expect(api.warehouseRequests, 1);
     expect(api.lastReadQueue, 'warehouses');
     expect(api.lastReadQuery, {
