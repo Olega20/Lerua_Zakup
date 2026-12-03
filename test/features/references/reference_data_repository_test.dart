@@ -1289,7 +1289,10 @@ void main() {
     ]);
 
     api.failStockByStore = true;
-    await repository.syncProducts();
+    await expectLater(
+      repository.syncProducts(),
+      throwsA(isA<PartialReferenceSyncException>()),
+    );
     stocks = await repository.productWarehouseStocks(product['id'] as int);
     expect(stocks, hasLength(2));
     final latestRun = await (await db.database).query(
