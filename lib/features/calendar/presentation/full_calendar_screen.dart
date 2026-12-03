@@ -576,6 +576,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           builder: (context) {
                             final supplierLines = entry.value;
                             final card = supplierLines.first;
+                            final hasSupplierCard =
+                                card['supplier_card_id'] is int;
                             final supplierName =
                                 card['supplier_name_snapshot'] as String? ??
                                 'Без поставщика';
@@ -616,6 +618,16 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   '$productsCount товаров на ${warehouses.length} ${_warehouseWord(warehouses.length)} • ${_requestStatusLabel(card['request_status'])} • ${_dateLabel(DateTime.tryParse(card['supplier_calendar_date'] as String? ?? '') ?? _selectedDate)}\n${estimatedCost == null ? 'Ориентировочная стоимость: нет данных о закупочной цене' : 'Ориентировочная стоимость: ~${_formatMoney(estimatedCost)} ₽'}',
                                 ),
                                 children: [
+                                  if (!hasSupplierCard)
+                                    const Padding(
+                                      padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          'Поставщик не назначен. Назначьте его товару, чтобы отправить заявку и принять поставку.',
+                                        ),
+                                      ),
+                                    ),
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
                                       16,
@@ -632,8 +644,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         Text(
                                           'Поставка: ${_dateLabel(DateTime.tryParse(card['supplier_calendar_date'] as String? ?? '') ?? _selectedDate)}',
                                         ),
-                                        IconButton(
-                                          tooltip: 'Изменить дату поставки',
+                                        if (hasSupplierCard)
+                                          IconButton(
+                                            tooltip: 'Изменить дату поставки',
                                           onPressed: () => _changeSupplierCardDate(
                                             card['supplier_card_id'] as int,
                                             DateTime.tryParse(
@@ -645,8 +658,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                           ),
                                           icon: const Icon(Icons.edit_calendar),
                                         ),
-                                        DropdownButton<String>(
-                                          value:
+                                        if (hasSupplierCard)
+                                          DropdownButton<String>(
+                                            value:
                                               card['request_status']
                                                   as String? ??
                                               'not_sent',
@@ -679,8 +693,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               );
                                           },
                                         ),
-                                        IconButton(
-                                          tooltip: 'Поделиться заявкой',
+                                        if (hasSupplierCard)
+                                          IconButton(
+                                            tooltip: 'Поделиться заявкой',
                                           onPressed: () =>
                                               _shareSupplierCard(card),
                                           icon: const Icon(Icons.share),
@@ -688,7 +703,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       ],
                                     ),
                                   ),
-                                  if (supplierLines.any(
+                                  if (hasSupplierCard &&
+                                      supplierLines.any(
                                     (line) =>
                                         (line['operation_type'] == 'purchase' ||
                                             line['operation_type'] ==
