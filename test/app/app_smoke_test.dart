@@ -12,6 +12,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 class _SmokePreferencesStore implements PreferencesStore {
   ThemeMode? theme;
   int? seedColor;
+  String? employeeNumber;
 
   @override
   Future<ThemeMode?> readTheme() async => theme;
@@ -26,9 +27,16 @@ class _SmokePreferencesStore implements PreferencesStore {
   Future<void> writeSeedColor(int argb) async => seedColor = argb;
 
   @override
+  Future<String?> readEmployeeNumber() async => employeeNumber;
+
+  @override
+  Future<void> writeEmployeeNumber(String value) async => employeeNumber = value;
+
+  @override
   Future<void> clearUserPreferences() async {
     theme = null;
     seedColor = null;
+    employeeNumber = null;
   }
 }
 
