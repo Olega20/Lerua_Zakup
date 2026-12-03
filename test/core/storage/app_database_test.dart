@@ -56,6 +56,45 @@ void main() {
       expect(product.single['moysklad_id'], 'existing-product');
       expect(stockTable, hasLength(1));
       expect(supplierTable, hasLength(1));
+
+      final migrationVersions = await db.query(
+        'schema_migrations',
+        columns: ['version'],
+        orderBy: 'version',
+      );
+      expect(
+        migrationVersions.map((row) => row['version']),
+        containsAll(List<int>.generate(12, (index) => index + 5)),
+      );
+      final productsColumns = await db.rawQuery('PRAGMA table_info(products)');
+      expect(
+        productsColumns.map((row) => row['name']),
+        containsAll(['is_purchase', 'is_order', 'is_transfer', 'purchase_price']),
+      );
+      final supplierColumns = await db.rawQuery('PRAGMA table_info(suppliers)');
+      expect(
+        supplierColumns.map((row) => row['name']),
+        containsAll([
+          'preferred_contact_method',
+          'phone_is_custom',
+          'include_request_organization',
+          'include_request_warehouse',
+        ]),
+      );
+      final operationLineColumns = await db.rawQuery(
+        'PRAGMA table_info(business_operation_lines)',
+      );
+      expect(
+        operationLineColumns.map((row) => row['name']),
+        containsAll([
+          'received_at',
+          'receipt_status',
+          'receipt_moysklad_id',
+          'display_quantity',
+          'display_uom_name_snapshot',
+          'conversion_factor_snapshot',
+        ]),
+      );
       await appDatabase.close();
       await directory.delete(recursive: true);
     },
