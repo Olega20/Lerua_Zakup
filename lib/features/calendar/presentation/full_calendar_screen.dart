@@ -503,6 +503,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                             final supplierName =
                                 card['supplier_name_snapshot'] as String? ??
                                 'Без поставщика';
+                            final estimatedCost = _supplierEstimatedCost(supplierLines);
                             final productsCount = supplierLines
                                 .map(
                                   (line) =>
@@ -534,7 +535,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 ),
                                 title: Text(supplierName),
                                 subtitle: Text(
-                                  '$productsCount товаров на ${warehouses.length} ${_warehouseWord(warehouses.length)} • ${_requestStatusLabel(card['request_status'])} • ${_dateLabel(DateTime.tryParse(card['supplier_calendar_date'] as String? ?? '') ?? _selectedDate)}',
+                                  '$productsCount товаров на ${warehouses.length} ${_warehouseWord(warehouses.length)} • ${_requestStatusLabel(card['request_status'])} • ${_dateLabel(DateTime.tryParse(card['supplier_calendar_date'] as String? ?? '') ?? _selectedDate)}\n${estimatedCost == null ? 'Ориентировочная стоимость: нет данных о закупочной цене' : 'Ориентировочная стоимость: ~${_formatMoney(estimatedCost)} ₽'}',
                                 ),
                                 children: [
                                   Padding(
@@ -804,6 +805,8 @@ class ReceiveGoodsScreen extends StatefulWidget {
 class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   late final List<TextEditingController> quantityControllers;
   late final List<TextEditingController> amountControllers;
+  late final List<bool> amountManuallyEdited;
+  late final List<GlobalKey> lineKeys;
   int activeIndex = 0;
   bool amountActive = false;
   bool saving = false;
@@ -824,13 +827,57 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
           : saved / factor;
       return TextEditingController(text: _formatRequestQuantity(display));
     }).toList();
-    amountControllers = widget.lines
-        .map(
-          (line) => TextEditingController(
-            text: _formatRequestQuantity(line['receipt_amount'] ?? 0),
-          ),
-        )
-        .toList();
+    amountControllers = widget.lines.map((line) {
+      final savedAmount = (line['receipt_amount'] as num?)?.toDouble();
+      final displayQuantity = line['receipt_quantity'] == null
+          ? ((line['calendar_quantity'] ?? line['quantity']) as num?)?.toDouble() ?? 0
+          : ((line['receipt_quantity'] as num).toDouble() /
+                ((line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1));
+      final factor = (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
+      final initialAmount = savedAmount ?? displayQuantity * factor * price;
+      return TextEditingController(text: _formatMoney(initialAmount));
+    }).toList();
+    amountManuallyEdited = List<bool>.filled(widget.lines.length, false);
+    lineKeys = List<GlobalKey>.generate(widget.lines.length, (_) => GlobalKey());
+  }
+
+  void _selectField(int index, bool selectAmount) {
+    setState(() {
+      activeIndex = index;
+      amountActive = selectAmount;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = lineKeys[index].currentContext;
+      if (target != null) Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 180),
+        alignment: 0.35,
+      );
+    });
+  }
+
+  void _moveField(int direction) {
+    final current = activeIndex * 2 + (amountActive ? 1 : 0);
+    final next = (current + direction).clamp(0, widget.lines.length * 2 - 1);
+    _selectField(next ~/ 2, next.isOdd);
+  }
+
+  void _onKeyboardChanged() {
+    if (amountActive) {
+      amountManuallyEdited[activeIndex] = true;
+    } else if (!amountManuallyEdited[activeIndex]) {
+      final quantity = double.tryParse(
+        quantityControllers[activeIndex].text.trim().replaceAll(',', '.'),
+      );
+      final line = widget.lines[activeIndex];
+      final factor = (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
+      if (quantity != null && quantity.isFinite) {
+        amountControllers[activeIndex].text = _formatMoney(quantity * factor * price);
+      }
+    }
+    setState(() {});
   }
 
   Future<void> _confirm() async {
@@ -849,7 +896,10 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
           amount == null ||
           !amount.isFinite ||
           amount < 0) {
-        setState(() => activeIndex = index);
+        setState(() {
+          activeIndex = index;
+          amountActive = amount == null || !amount.isFinite || amount < 0;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -956,6 +1006,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           .toString();
                   final active = activeIndex == index;
                   return Card(
+                    key: lineKeys[index],
                     margin: const EdgeInsets.symmetric(vertical: 5),
                     child: Padding(
                       padding: const EdgeInsets.all(10),
@@ -980,10 +1031,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                   value: quantityControllers[index].text,
                                   suffix: unit,
                                   selected: active && !amountActive,
-                                  onTap: () => setState(() {
-                                    activeIndex = index;
-                                    amountActive = false;
-                                  }),
+                                  onTap: () => _selectField(index, false),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -993,10 +1041,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                   value: amountControllers[index].text,
                                   suffix: '₽',
                                   selected: active && amountActive,
-                                  onTap: () => setState(() {
-                                    activeIndex = index;
-                                    amountActive = true;
-                                  }),
+                                  onTap: () => _selectField(index, true),
                                 ),
                               ),
                             ],
@@ -1011,22 +1056,48 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
             QuantityKeyboard(
               controller: activeController,
               enabled: !saving,
-              onChanged: () => setState(() {}),
+              onChanged: _onKeyboardChanged,
             ),
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        TextButton.icon(
+                          onPressed: saving || (activeIndex == 0 && !amountActive)
+                              ? null
+                              : () => _moveField(-1),
+                          icon: const Icon(Icons.chevron_left, size: 18),
+                          label: const Text('Назад'),
+                        ),
+                        const SizedBox(width: 20),
+                        TextButton.icon(
+                          onPressed: saving ||
+                                  (activeIndex == widget.lines.length - 1 && amountActive)
+                              ? null
+                              : () => _moveField(1),
+                          icon: const Icon(Icons.chevron_right, size: 18),
+                          label: const Text('Далее'),
+                          iconAlignment: IconAlignment.end,
+                        ),
+                      ],
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
                     onPressed: saving ? null : _confirm,
                     child: Text(
                       saving
                           ? 'Отправка и проверка…'
                           : 'Подтвердить приёмку записи',
                     ),
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1159,6 +1230,24 @@ class _CalendarDay extends StatelessWidget {
       ),
     );
   }
+}
+
+String _formatMoney(double value) {
+  if (!value.isFinite) return '0,00';
+  return value.toStringAsFixed(2).replaceAll('.', ',');
+}
+
+double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
+  var total = 0.0;
+  for (final line in lines) {
+    final price = (line['purchase_price_snapshot'] as num?)?.toDouble();
+    if (price == null || !price.isFinite) return null;
+    final displayQuantity = (line['calendar_quantity'] ?? line['quantity']) as num?;
+    final factor = (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+    final quantity = (displayQuantity?.toDouble() ?? 0) * factor;
+    total += quantity * price;
+  }
+  return total;
 }
 
 String _formatRequestQuantity(Object? raw) {
