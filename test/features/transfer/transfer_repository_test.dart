@@ -15,7 +15,15 @@ void main() {
     final db = await database.database;
     final warehouseId = await db.insert('warehouses', {
       'moysklad_id': 'warehouse-1',
-      'name': 'Склад 1',
+      'name': 'Склад назначения',
+    });
+    await db.insert('warehouses', {
+      'moysklad_id': 'warehouse-2',
+      'name': 'Склад источник',
+    });
+    await db.insert('organizations', {
+      'moysklad_id': 'organization-1',
+      'name': 'Организация 1',
     });
     final locationId = await db.insert('storage_locations', {
       'warehouse_id': warehouseId,
@@ -78,9 +86,9 @@ void main() {
     final (database, repository) = await createTransferRepository();
     try {
       final id = await repository.createDraft(
-        selectedLocationsByWarehouse: {
-          1: {1},
-        },
+        destinationWarehouseId: 1,
+        organizationMoyskladId: 'organization-1',
+        organizationName: 'Организация 1',
       );
       final operation = (await (await database.database).query(
         'business_operations',
@@ -115,9 +123,9 @@ void main() {
     final (database, repository) = await createTransferRepository();
     try {
       final id = await repository.createDraft(
-        selectedLocationsByWarehouse: {
-          1: {1},
-        },
+        destinationWarehouseId: 1,
+        organizationMoyskladId: 'organization-1',
+        organizationName: 'Организация 1',
       );
       final row = (await repository.lines(id)).first;
       await repository.updateQuantity(
@@ -185,13 +193,43 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
+  test('selected source warehouse is remembered for each product', () async {
+    final (database, repository) = await createTransferRepository();
+    try {
+      final firstOperation = await repository.createDraft(
+        destinationWarehouseId: 1,
+        organizationMoyskladId: 'organization-1',
+        organizationName: 'Организация 1',
+      );
+      final firstLine = (await repository.lines(firstOperation)).first;
+      await repository.updateSourceWarehouse(
+        operationId: firstOperation,
+        lineId: firstLine['id'] as int,
+        productId: firstLine['product_id'] as int,
+        warehouseId: 2,
+      );
+      final secondOperation = await repository.createDraft(
+        destinationWarehouseId: 1,
+        organizationMoyskladId: 'organization-1',
+        organizationName: 'Организация 1',
+      );
+      final secondLine = (await repository.lines(secondOperation)).firstWhere(
+        (line) => line['product_id'] == firstLine['product_id'],
+      );
+      expect(secondLine['warehouse_id'], 2);
+      expect(secondLine['warehouse_name_snapshot'], 'Склад источник');
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
   test('completed transfer can be deleted together with its lines', () async {
     final (database, repository) = await createTransferRepository();
     try {
       final id = await repository.createDraft(
-        selectedLocationsByWarehouse: {
-          1: {1},
-        },
+        destinationWarehouseId: 1,
+        organizationMoyskladId: 'organization-1',
+        organizationName: 'Организация 1',
       );
       await repository.completeDraft(id);
       await repository.deleteTransfer(id);
