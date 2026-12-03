@@ -364,7 +364,9 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                 runSpacing: 4,
                 children: [
                   _catalogStatusChip(
-                    _catalogStatusLabel(r['relevance_status']?.toString() ?? 'unassigned'),
+                    _catalogStatusLabel(
+                      r['relevance_status']?.toString() ?? 'unassigned',
+                    ),
                   ),
                   if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
                   if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
@@ -641,7 +643,9 @@ class _ProductReviewScreenState extends State<ProductReviewScreen> {
             runSpacing: 4,
             children: [
               _catalogStatusChip(
-                _catalogStatusLabel(r['relevance_status']?.toString() ?? 'unassigned'),
+                _catalogStatusLabel(
+                  r['relevance_status']?.toString() ?? 'unassigned',
+                ),
               ),
               if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
               if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
