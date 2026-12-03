@@ -1353,6 +1353,48 @@ void main() {
       expect(products.single['is_present'], 1);
     },
   );
+  test('products can be filtered by each operation marker', () async {
+    await repository.syncProducts();
+    final product = (await repository.products()).single;
+    final id = product['id'] as int;
+
+    await repository.setProductOperationFlags(
+      id,
+      purchase: true,
+      order: false,
+      transfer: false,
+    );
+    expect(
+      (await repository.products(operationFilter: 'purchase')).map((p) => p['id']),
+      [id],
+    );
+    expect(await repository.products(operationFilter: 'order'), isEmpty);
+
+    await repository.setProductOperationFlags(
+      id,
+      purchase: false,
+      order: true,
+      transfer: false,
+    );
+    expect(
+      (await repository.products(operationFilter: 'order')).map((p) => p['id']),
+      [id],
+    );
+    expect(await repository.products(operationFilter: 'purchase'), isEmpty);
+
+    await repository.setProductOperationFlags(
+      id,
+      purchase: false,
+      order: false,
+      transfer: true,
+    );
+    expect(
+      (await repository.products(operationFilter: 'transfer')).map((p) => p['id']),
+      [id],
+    );
+    expect(await repository.products(operationFilter: 'purchase'), isEmpty);
+  });
+
   test('product operation markers are independent local flags', () async {
     await repository.syncProducts();
     final product = (await repository.products()).single;
