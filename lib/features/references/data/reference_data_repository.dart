@@ -314,6 +314,7 @@ class ReferenceDataRepository {
           'name': name,
           'kind': service ? 'service' : 'product',
           'stock': stockById[id] ?? (r['stock'] as num?)?.toDouble() ?? 0,
+          'purchase_price': _purchasePriceFromMoySklad(r['buyPrice']),
           'uom_name': uom is Map
               ? (uom['name']?.toString().trim().isNotEmpty == true
                     ? uom['name'].toString().trim()
@@ -447,6 +448,13 @@ class ReferenceDataRepository {
       );
       rethrow;
     }
+  }
+
+  double? _purchasePriceFromMoySklad(Object? raw) {
+    if (raw is! Map) return null;
+    final value = raw['value'];
+    if (value is! num || !value.isFinite || value < 0) return null;
+    return value / 100;
   }
 
   String _uomNameFromHref(Map uom, Map<String, String> names) {
