@@ -173,10 +173,10 @@ void main() {
         expect(await repository.drafts(), hasLength(3));
         await expectLater(
           repository.createDraft(
-          destinationWarehouseId: 1,
-          organizationMoyskladId: 'organization-1',
-          organizationName: 'Организация 1',
-        ),
+            destinationWarehouseId: 1,
+            organizationMoyskladId: 'organization-1',
+            organizationName: 'Организация 1',
+          ),
           throwsA(isA<StateError>()),
         );
         await repository.deleteTransfer(first);
@@ -213,9 +213,8 @@ void main() {
         organizationMoyskladId: 'organization-1',
         organizationName: 'Организация 1',
       );
-      final secondLine = (await repository.lines(secondOperation)).firstWhere(
-        (line) => line['product_id'] == firstLine['product_id'],
-      );
+      final secondLine = (await repository.lines(secondOperation))
+          .firstWhere((line) => line['product_id'] == firstLine['product_id']);
       expect(secondLine['warehouse_id'], 2);
       expect(secondLine['warehouse_name_snapshot'], 'Склад источник');
     } finally {

@@ -472,12 +472,15 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
         children: [
           for (final warehouse in choices)
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext, warehouse['id'] as int),
+              onPressed: () =>
+                  Navigator.pop(dialogContext, warehouse['id'] as int),
               child: Row(
                 children: [
-                  Icon(line['warehouse_id'] == warehouse['id']
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked),
+                  Icon(
+                    line['warehouse_id'] == warehouse['id']
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(child: Text(warehouse['name'] as String)),
                 ],
@@ -761,7 +764,9 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       if (positiveLines.isEmpty) {
         throw StateError('Укажите количество хотя бы для одного товара.');
       }
-      final missingSource = positiveLines.where((item) => item['warehouse_id'] == null);
+      final missingSource = positiveLines.where(
+        (item) => item['warehouse_id'] == null,
+      );
       if (missingSource.isNotEmpty) {
         throw StateError(
           'Выберите склад-источник для товара «${missingSource.first['product_name_snapshot']}».',
@@ -793,14 +798,18 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, itemIndex) {
                       final item = positiveLines[itemIndex];
-                      final quantity = (item['display_quantity'] as num?)?.toDouble()
-                          ?? (item['quantity'] as num).toDouble();
-                      final unit = item['display_uom_name_snapshot']
-                          ?? item['uom_name_snapshot'];
+                      final quantity =
+                          (item['display_quantity'] as num?)?.toDouble() ??
+                          (item['quantity'] as num).toDouble();
+                      final unit =
+                          item['display_uom_name_snapshot'] ??
+                          item['uom_name_snapshot'];
                       return ListTile(
                         dense: true,
                         title: Text(item['product_name_snapshot'] as String),
-                        subtitle: Text('Источник: ${item['warehouse_name_snapshot']}'),
+                        subtitle: Text(
+                          'Источник: ${item['warehouse_name_snapshot']}',
+                        ),
                         trailing: Text('${_formatQuantity(quantity)} $unit'),
                       );
                     },
@@ -926,15 +935,20 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                             children: [
                               IconButton(
                                 tooltip: 'Выбрать склад-источник',
-                                onPressed: () => _chooseSourceWarehouse(itemIndex),
+                                onPressed: () =>
+                                    _chooseSourceWarehouse(itemIndex),
                                 icon: const Icon(Icons.warehouse_outlined),
                               ),
                               if (itemIndex == index)
                                 const Icon(Icons.edit)
-                              else if (quantity == null || (quantity as num) <= 0)
+                              else if (quantity == null ||
+                                  (quantity as num) <= 0)
                                 const Icon(Icons.radio_button_unchecked)
                               else
-                                const Icon(Icons.check_circle_outline, color: Colors.green),
+                                const Icon(
+                                  Icons.check_circle_outline,
+                                  color: Colors.green,
+                                ),
                             ],
                           ),
                           onTap: () => _selectListItem(itemIndex),
