@@ -335,19 +335,21 @@ void main() {
       )).single;
       final lineIds = <int>[];
       for (var index = 0; index < 2; index++) {
-        lineIds.add(await sql.insert('business_operation_lines', {
-          'operation_id': operationId,
-          'product_id': productId,
-          'product_moysklad_id_snapshot': 'product-receipt',
-          'product_name_snapshot': 'Товар приёмки $index',
-          'quantity': 2.0,
-          'uom_name_snapshot': 'шт',
-          'warehouse_id': warehouse['id'],
-          'warehouse_name_snapshot': 'Склад 1',
-          'supplier_id': supplierId,
-          'supplier_name_snapshot': 'Поставщик приёмки',
-          'conversion_factor_snapshot': 1.0,
-        }));
+        lineIds.add(
+          await sql.insert('business_operation_lines', {
+            'operation_id': operationId,
+            'product_id': productId,
+            'product_moysklad_id_snapshot': 'product-receipt',
+            'product_name_snapshot': 'Товар приёмки $index',
+            'quantity': 2.0,
+            'uom_name_snapshot': 'шт',
+            'warehouse_id': warehouse['id'],
+            'warehouse_name_snapshot': 'Склад 1',
+            'supplier_id': supplierId,
+            'supplier_name_snapshot': 'Поставщик приёмки',
+            'conversion_factor_snapshot': 1.0,
+          }),
+        );
       }
 
       final transport = _ReceiptTransport();
@@ -392,8 +394,7 @@ void main() {
         expect(body['name'], '');
         expect(body['store'], {
           'meta': {
-            'href':
-                'https://api.moysklad.ru/api/remap/1.2/entity/store/w-1',
+            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/store/w-1',
             'type': 'store',
             'mediaType': 'application/json',
           },
@@ -401,9 +402,7 @@ void main() {
         expect(
           body['moment'],
           matches(
-            RegExp(
-              r'^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$',
-            ),
+            RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'),
           ),
         );
         expect(body['positions'], hasLength(2));
