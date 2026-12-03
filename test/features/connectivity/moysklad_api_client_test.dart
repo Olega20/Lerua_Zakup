@@ -170,8 +170,8 @@ void main() {
       expect(header('Accept'), 'application/json;charset=utf-8');
       expect(header('Accept-Encoding'), 'gzip');
       expect(header('User-Agent'), 'LZakup Android app');
-      expect(transport.connectionTimeout, const Duration(seconds: 20));
-      expect(transport.responseTimeout, const Duration(seconds: 30));
+      expect(transport.connectionTimeout, const Duration(seconds: 10));
+      expect(transport.responseTimeout, const Duration(seconds: 10));
     });
 
     test('requires an inventory rows collection for HTTP 200', () async {
