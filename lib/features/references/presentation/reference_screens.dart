@@ -1323,10 +1323,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
     }
   }
 
-  Future<void> _saveContact({
-    String? phone,
-    String? method,
-  }) async {
+  Future<void> _saveContact({String? phone, String? method}) async {
     await widget.repository.updateSupplierContact(
       supplierId: widget.supplier['id'] as int,
       phone: phone ?? phoneController.text,
@@ -1340,8 +1337,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
   }) async {
     await widget.repository.updateSupplierRequestOptions(
       supplierId: widget.supplier['id'] as int,
-      includeOrganization:
-          includeOrganization ?? includeRequestOrganization,
+      includeOrganization: includeOrganization ?? includeRequestOrganization,
       includeWarehouse: includeWarehouse ?? includeRequestWarehouse,
     );
   }
