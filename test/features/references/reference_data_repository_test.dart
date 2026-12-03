@@ -1353,6 +1353,17 @@ void main() {
     await repository.syncProducts();
     stocks = await repository.productWarehouseStocks(product['id'] as int);
     expect(stocks, hasLength(2));
+    final latestRun = await (await db.database).query(
+      'sync_runs',
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    expect(latestRun.single['status'], 'partial');
+    expect(latestRun.single['is_complete'], 0);
+    expect(
+      latestRun.single['safe_error_code'],
+      'WAREHOUSE_STOCK_REFRESH_FAILED',
+    );
   });
 
   test(
