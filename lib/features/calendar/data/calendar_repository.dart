@@ -88,10 +88,8 @@ class CalendarRepository {
         AND o.calendar_date=?
         AND l.quantity > 0
 
-      ORDER BY operation_type,
-               COALESCE(supplier_name_snapshot,'') COLLATE NOCASE,
-               COALESCE(warehouse_name_snapshot,'') COLLATE NOCASE,
-               product_name_snapshot COLLATE NOCASE
+      ORDER BY operation_type,supplier_name_snapshot,
+               warehouse_name_snapshot,product_name_snapshot
       ''',
       [dateKey, dateKey],
     );
