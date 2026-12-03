@@ -34,14 +34,17 @@ class CalendarRepository {
       SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
-             l.id AS line_id,l.product_id,l.product_moysklad_id_snapshot,
-             l.product_name_snapshot,
+             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.product_id,l.product_moysklad_id_snapshot,
+             l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
              COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
              l.supplier_id,l.supplier_name_snapshot,
              l.warehouse_id,l.warehouse_name_snapshot,
              s.phone AS supplier_phone,s.preferred_contact_method,
-             pm.name AS payment_method_name,org.name AS organization_name
+             s.moysklad_id AS supplier_moysklad_id,
+             s.include_request_organization,s.include_request_warehouse,
+             o.organization_moysklad_id_snapshot,pm.name AS payment_method_name,
+             org.moysklad_id AS organization_moysklad_id,org.name AS organization_name
       FROM business_operation_supplier_cards c
       JOIN business_operations o ON o.id=c.operation_id
       JOIN business_operation_lines l
@@ -66,7 +69,10 @@ class CalendarRepository {
              COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
              COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
              s.phone AS supplier_phone,s.preferred_contact_method,
-             pm.name AS payment_method_name,org.name AS organization_name,
+             s.moysklad_id AS supplier_moysklad_id,
+             s.include_request_organization,s.include_request_warehouse,
+             o.organization_moysklad_id_snapshot,pm.name AS payment_method_name,
+             org.moysklad_id AS organization_moysklad_id,org.name AS organization_name,
              s.name AS supplier_name
       FROM business_operation_supplier_cards selected
       JOIN business_operation_supplier_cards c
@@ -189,6 +195,32 @@ class CalendarRepository {
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });
+  }
+
+  Future<void> updateReceiptResult({
+    required int lineId,
+    required String status,
+    String? moyskladId,
+    double? quantity,
+    double? amount,
+  }) async {
+    if (!{'not_accepted', 'uncertain', 'accepted'}.contains(status))
+      throw ArgumentError.value(status);
+    final db = await database.database;
+    await db.update(
+      'business_operation_lines',
+      {
+        'receipt_status': status,
+        'receipt_moysklad_id': moyskladId,
+        'receipt_quantity': quantity,
+        'receipt_amount': amount,
+        'received_at': status == 'accepted'
+            ? DateTime.now().millisecondsSinceEpoch
+            : null,
+      },
+      where: 'id=?',
+      whereArgs: [lineId],
+    );
   }
 
   Future<int> receiveLines(List<int> lineIds, {DateTime? receivedAt}) async {

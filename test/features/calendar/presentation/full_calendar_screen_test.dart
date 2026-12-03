@@ -27,36 +27,37 @@ void main() {
   }
 
   testWidgets(
-    'receiving screen shows operation details and selection actions',
+    'receiving screen shows one calendar line and editable total amount',
     (tester) async {
       final repository = _EmptyCalendarRepository();
       await tester.pumpWidget(
         MaterialApp(
           home: ReceiveGoodsScreen(
             repository: repository,
-            lines: [
-              {
-                'id': 42,
-                'calendar_date': '2026-11-19',
-                'organization_name': 'ООО Организация',
-                'supplier_name': 'Поставщик',
-                'product_name_snapshot': 'Крепёж',
-                'quantity': 5,
-                'uom_name_snapshot': 'шт',
-                'operation_type': 'purchase',
-                'received_at': null,
-              },
-            ],
+            onConfirm: ({
+              required line,
+              required displayQuantity,
+              required totalAmount,
+            }) async => {'status': 'accepted'},
+            line: {
+              'id': 42,
+              'calendar_date': '2026-11-19',
+              'organization_name': 'ООО Организация',
+              'supplier_name': 'Поставщик',
+              'product_name_snapshot': 'Крепёж',
+              'calendar_quantity': 5,
+              'calendar_uom_name_snapshot': 'шт',
+              'operation_type': 'purchase',
+              'receipt_status': 'not_accepted',
+            },
           ),
         ),
       );
-      expect(find.text('Приёмка товаров'), findsOneWidget);
-      expect(find.text('19.11.2026'), findsOneWidget);
+      expect(find.text('Приёмка товара'), findsOneWidget);
       expect(find.text('ООО Организация'), findsOneWidget);
       expect(find.text('Поставщик'), findsOneWidget);
       expect(find.text('Крепёж'), findsOneWidget);
-      expect(find.text('Принять выбранное (0)'), findsOneWidget);
-      expect(find.text('Принять все'), findsOneWidget);
+      expect(find.text('Подтвердить приёмку'), findsOneWidget);
     },
   );
 

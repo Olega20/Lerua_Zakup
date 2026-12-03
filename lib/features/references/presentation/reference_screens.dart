@@ -1196,6 +1196,8 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
   late String relevanceStatus;
   late final TextEditingController phoneController;
   String preferredContactMethod = 'share';
+  bool includeRequestOrganization = true;
+  bool includeRequestWarehouse = true;
   @override
   void initState() {
     super.initState();
@@ -1205,6 +1207,10 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
     );
     preferredContactMethod =
         widget.supplier['preferred_contact_method'] as String? ?? 'share';
+    includeRequestOrganization =
+        (widget.supplier['include_request_organization'] as int? ?? 1) == 1;
+    includeRequestWarehouse =
+        (widget.supplier['include_request_warehouse'] as int? ?? 1) == 1;
     load();
   }
 
@@ -1223,6 +1229,10 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
           preferredContactMethod =
               d.first['preferred_contact_method'] as String? ??
               preferredContactMethod;
+          includeRequestOrganization =
+              (d.first['include_request_organization'] as int? ?? 1) == 1;
+          includeRequestWarehouse =
+              (d.first['include_request_warehouse'] as int? ?? 1) == 1;
         }
       });
     }
@@ -1371,6 +1381,37 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
             },
             icon: const Icon(Icons.save),
             label: const Text('Сохранить контактные данные'),
+          ),
+          const SizedBox(height: 12),
+          Text('Указывать в заявке', style: Theme.of(c).textTheme.titleMedium),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Организация'),
+            value: includeRequestOrganization,
+            onChanged: (value) =>
+                setState(() => includeRequestOrganization = value ?? false),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Склад'),
+            value: includeRequestWarehouse,
+            onChanged: (value) =>
+                setState(() => includeRequestWarehouse = value ?? false),
+          ),
+          OutlinedButton.icon(
+            onPressed: () async {
+              await widget.repository.updateSupplierRequestOptions(
+                supplierId: widget.supplier['id'] as int,
+                includeOrganization: includeRequestOrganization,
+                includeWarehouse: includeRequestWarehouse,
+              );
+              if (mounted)
+                ScaffoldMessenger.of(c).showSnackBar(
+                  const SnackBar(content: Text('Настройки заявки сохранены')),
+                );
+            },
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('Сохранить настройки заявки'),
           ),
           DropdownButtonFormField<String>(
             initialValue: relevanceStatus,
