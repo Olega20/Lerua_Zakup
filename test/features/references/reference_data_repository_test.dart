@@ -1400,24 +1400,6 @@ void main() {
       expect(organizations.single['name'], 'ООО Пример Новое');
     },
   );
-}
-)),
-        );
-        expect(body['positions'], hasLength(2));
-        final saved = await sql.query(
-          'business_operation_lines',
-          where: 'id IN (?,?)',
-          whereArgs: lineIds,
-        );
-        expect(saved.every((line) => line['receipt_status'] == 'accepted'), isTrue);
-        expect(saved.map((line) => line['receipt_moysklad_id']).toSet(), {
-          'supply-1',
-        });
-      } finally {
-        await dispatcher.dispose();
-      }
-    },
-  );
 
   test(
     'remote MoySklad inventories are fetched live and not stored locally',
