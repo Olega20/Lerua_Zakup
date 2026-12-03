@@ -109,7 +109,10 @@ void main() {
       expect(operation['organization_moysklad_id_snapshot'], 'organization-1');
       expect(operation['organization_name_snapshot'], 'Организация 1');
       expect(operation['payload_json'], contains('"name":""'));
-      expect(operation['payload_json'], contains('"destination_warehouse_id":1'));
+      expect(
+        operation['payload_json'],
+        contains('"destination_warehouse_id":1'),
+      );
       final rows = await repository.lines(id);
       expect(rows, hasLength(4));
       expect(rows.map((row) => row['product_name_snapshot']).toSet(), {

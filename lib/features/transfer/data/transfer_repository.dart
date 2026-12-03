@@ -94,7 +94,8 @@ class TransferRepository {
         throw StateError('Можно иметь не более трёх черновиков перемещения.');
       }
 
-      final products = await txn.rawQuery('''
+      final products = await txn.rawQuery(
+        '''
         SELECT p.id,p.moysklad_id,p.name,p.uom_name,
                CASE WHEN w.id IS NULL THEN NULL ELSE pref.warehouse_id END AS preferred_source_warehouse_id,
                w.name AS preferred_source_warehouse_name
@@ -112,7 +113,9 @@ class TransferRepository {
               AND target_assignment.warehouse_id=?
           )
         ORDER BY p.name COLLATE NOCASE
-      ''', [destinationWarehouseId]);
+      ''',
+        [destinationWarehouseId],
+      );
       if (products.isEmpty) {
         throw StateError('Нет актуальных товаров с маркером «Перемещение».');
       }
