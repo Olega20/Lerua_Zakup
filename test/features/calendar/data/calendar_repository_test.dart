@@ -175,6 +175,26 @@ void main() {
         'warehouse_name_snapshot': 'Склад 1',
       });
 
+      final transferOperationId = await db.insert('business_operations', {
+        'operation_uid': 'transfer-calendar-test',
+        'operation_type': 'transfer',
+        'business_status': 'completed',
+        'organization_name_snapshot': 'Организация 1',
+        'payload_json': '{"name":"","destination_warehouse_name":"Склад назначения"}',
+        'calendar_date': '2026-12-02',
+        'created_at': 7,
+        'updated_at': 8,
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': transferOperationId,
+        'product_moysklad_id_snapshot': 'transfer-product',
+        'product_name_snapshot': 'Перемещаемый товар',
+        'quantity': 8,
+        'uom_name_snapshot': 'шт',
+        'warehouse_id': warehouseId,
+        'warehouse_name_snapshot': 'Склад источник',
+      });
+
       final repository = CalendarRepository(database: database);
       final rows = await repository.operationsForDate(DateTime(2026, 11, 30));
 
@@ -195,6 +215,19 @@ void main() {
         await repository.operationsForDate(DateTime(2026, 12, 1)),
         isEmpty,
       );
+
+      final transferRows = await repository.operationsForDate(
+        DateTime(2026, 12, 2),
+      );
+      expect(transferRows, hasLength(1));
+      expect(transferRows.single['operation_type'], 'transfer');
+      expect(transferRows.single['supplier_id'], isNull);
+      expect(
+        transferRows.single['operation_payload_json'],
+        contains('Склад назначения'),
+      );
+      expect(transferRows.single['warehouse_name_snapshot'], 'Склад источник');
+      expect(transferRows.single['calendar_quantity'], 8);
 
       final customUnitLine = rows.singleWhere(
         (row) => row['product_moysklad_id_snapshot'] == 'product-2',
