@@ -229,15 +229,17 @@ class ReferenceDataRepository {
         if (id != null && quantity != null) stockById[id] = quantity;
       }
       List<Map<String, dynamic>>? stockByStoreRows;
+      Object? stockByStoreError;
       try {
         stockByStoreRows = await _all(
           '/report/stock/bystore',
           'product_stock_by_store',
           'catalog',
         );
-      } catch (_) {
-        // Keep the last successful per-warehouse snapshot if this optional
-        // report is temporarily unavailable; total stock sync can still finish.
+      } catch (error) {
+        // Keep the last successful per-warehouse snapshot, but mark this run
+        // partial so stale warehouse balances are never presented as refreshed.
+        stockByStoreError = error;
       }
       final uomNames = <String, String>{};
       for (final row in rows) {
@@ -394,13 +396,26 @@ class ReferenceDataRepository {
           'sync_runs',
           {
             'finished_at': DateTime.now().millisecondsSinceEpoch,
-            'status': 'succeeded',
-            'is_complete': 1,
+            'status': stockByStoreError == null ? 'succeeded' : 'partial',
+            'is_complete': stockByStoreError == null ? 1 : 0,
+            'safe_error_code': stockByStoreError == null
+                ? null
+                : 'WAREHOUSE_STOCK_REFRESH_FAILED',
+            'safe_error_message': stockByStoreError == null
+                ? null
+                : 'Каталог обновлён, но остатки по складам не обновились. Показаны предыдущие данные.',
           },
           where: 'id=?',
           whereArgs: [run],
         );
       });
+      if (stockByStoreError != null) {
+        await _recordError(
+          'Обновление остатков по складам',
+          'WAREHOUSE_STOCK_REFRESH_FAILED',
+          stockByStoreError!,
+        );
+      }
     } catch (error) {
       await _recordError('Синхронизация товаров', 'PRODUCT_SYNC_FAILED', error);
       await db.update(
