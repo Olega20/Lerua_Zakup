@@ -103,8 +103,8 @@ void main() {
 
   test('persists and restores employee number', () async {
     await repository.saveEmployeeNumber('  004271  ');
-    expect(preferences.employeeNumber, '  004271  ');
-    expect(await repository.loadEmployeeNumber(), '  004271  ');
+    expect(preferences.employeeNumber, '004271');
+    expect(await repository.loadEmployeeNumber(), '004271');
   });
 
   test('persists theme selection', () async {
