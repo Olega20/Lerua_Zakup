@@ -48,8 +48,11 @@ void main() {
     );
 
     await tester.tap(find.text('Закупка'));
-    await tester.pump();
-    expect(find.text('Функция находится в разработке'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Завершённые закупки'), findsOneWidget);
+    expect(find.text('Новая закупка'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Настройки'));
     await tester.pumpAndSettle();
