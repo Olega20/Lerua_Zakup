@@ -49,6 +49,8 @@ void main() {
                 'product_name_snapshot': 'Крепёж',
                 'calendar_quantity': 5,
                 'calendar_uom_name_snapshot': 'шт',
+                'conversion_factor_snapshot': 1,
+                'purchase_price_snapshot': 10,
                 'operation_type': 'purchase',
                 'warehouse_name_snapshot': 'Основной склад',
                 'warehouse_moysklad_id_snapshot': 'store-1',
@@ -61,6 +63,8 @@ void main() {
                 'product_name_snapshot': 'Саморезы',
                 'calendar_quantity': 10,
                 'calendar_uom_name_snapshot': 'шт',
+                'conversion_factor_snapshot': 1,
+                'purchase_price_snapshot': 4,
                 'operation_type': 'order',
                 'warehouse_name_snapshot': 'Основной склад',
                 'warehouse_moysklad_id_snapshot': 'store-1',
@@ -79,7 +83,15 @@ void main() {
       );
       expect(find.text('Саморезы'), findsOneWidget);
       expect(find.text('Подтвердить приёмку записи'), findsOneWidget);
+      expect(find.text('50,00 ₽'), findsOneWidget);
+      expect(find.text('40,00 ₽'), findsOneWidget);
+      expect(find.text('Назад'), findsOneWidget);
+      expect(find.text('Далее'), findsOneWidget);
 
+      await tester.tap(find.text('Далее'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Назад'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Подтвердить приёмку записи'));
       await tester.pumpAndSettle();
 
