@@ -1898,68 +1898,125 @@ class ReferenceDataRepository {
     );
   }
 
-  Future<Map<String, Object?>> createSupplierReceipt({
-    required Map<String, Object?> line,
-    required double displayQuantity,
-    required double totalAmount,
+  Future<Map<String, Object?>> createSupplierReceipts({
+    required List<Map<String, Object?>> items,
   }) async {
-    final organizationId =
-        (line['organization_moysklad_id_snapshot'] ??
-                line['organization_moysklad_id'])
-            ?.toString();
-    final supplierId = line['supplier_moysklad_id']?.toString();
-    final productId = line['product_moysklad_id_snapshot']?.toString();
-    if (organizationId == null || organizationId.isEmpty)
-      throw StateError('Организация не назначена поставщику.');
-    if (supplierId == null || supplierId.isEmpty)
-      throw StateError('Не найден контрагент МойСклад.');
-    if (productId == null || productId.isEmpty)
-      throw StateError('Не найден товар МойСклад.');
-    if (!displayQuantity.isFinite ||
-        displayQuantity <= 0 ||
-        !totalAmount.isFinite ||
-        totalAmount < 0)
-      throw ArgumentError('Проверьте количество и сумму.');
-    final factor =
-        (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
-    final quantity = displayQuantity * factor;
+    if (items.isEmpty) throw ArgumentError('Нет позиций для приёмки.');
     final db = await _db;
-    final savedLine = await db.query(
-      'business_operation_lines',
-      columns: ['receipt_task_uid'],
-      where: 'id=?',
-      whereArgs: [line['id']],
-      limit: 1,
-    );
-    final savedUid = savedLine.isEmpty
-        ? null
-        : savedLine.single['receipt_task_uid']?.toString();
-    final persistedUid = savedUid?.isNotEmpty == true
-        ? savedUid
-        : line['receipt_task_uid']?.toString().isNotEmpty == true
-        ? line['receipt_task_uid'].toString()
-        : null;
-    final uid = persistedUid ?? _newInventoryUid();
-    final existing = await db.query(
-      'api_tasks',
-      columns: ['status', 'response_json'],
-      where: 'task_uid=?',
-      whereArgs: [uid],
-      limit: 1,
-    );
-    if (existing.isEmpty && persistedUid != null) {
-      await db.update(
-        'business_operation_lines',
-        {'receipt_status': 'uncertain'},
-        where: 'id=?',
-        whereArgs: [line['id']],
-      );
-      return {'status': 'uncertain'};
+    final prepared = <Map<String, Object?>>[];
+    for (final item in items) {
+      final line = item['line'];
+      if (line is! Map) throw ArgumentError('Некорректная позиция приёмки.');
+      final quantityValue = item['displayQuantity'];
+      final amountValue = item['totalAmount'];
+      final displayQuantity = (quantityValue as num?)?.toDouble();
+      final totalAmount = (amountValue as num?)?.toDouble();
+      final lineId = (line['id'] ?? line['line_id']) as int?;
+      final organizationId =
+          (line['organization_moysklad_id_snapshot'] ??
+                  line['organization_moysklad_id'])
+              ?.toString();
+      final supplierId = line['supplier_moysklad_id']?.toString();
+      final productId = line['product_moysklad_id_snapshot']?.toString();
+      final warehouseId = line['warehouse_moysklad_id_snapshot']?.toString();
+      final kind = line['product_kind_snapshot']?.toString() ?? 'product';
+      if (lineId == null ||
+          organizationId == null ||
+          organizationId.isEmpty ||
+          supplierId == null ||
+          supplierId.isEmpty ||
+          productId == null ||
+          productId.isEmpty ||
+          warehouseId == null ||
+          warehouseId.isEmpty) {
+        throw StateError(
+          'Для позиции «${line['product_name_snapshot'] ?? ''}» не назначены организация, контрагент, товар или склад МойСклад.',
+        );
+      }
+      if (kind != 'product' && kind != 'service') {
+        throw StateError('Неизвестный тип позиции: $kind');
+      }
+      if (displayQuantity == null ||
+          !displayQuantity.isFinite ||
+          displayQuantity <= 0 ||
+          totalAmount == null ||
+          !totalAmount.isFinite ||
+          totalAmount < 0) {
+        throw ArgumentError('Проверьте количество и общую сумму позиции.');
+      }
+      final factor =
+          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
+      final quantity = displayQuantity * factor;
+      if (!quantity.isFinite || quantity <= 0) {
+        throw ArgumentError('Некорректное базовое количество.');
+      }
+      prepared.add({
+        'line': Map<String, Object?>.from(line),
+        'lineId': lineId,
+        'organizationId': organizationId,
+        'supplierId': supplierId,
+        'warehouseId': warehouseId,
+        'productId': productId,
+        'kind': kind,
+        'quantity': quantity,
+        'totalAmount': totalAmount,
+      });
     }
-    if (existing.isEmpty) {
+
+    final groups = <String, List<Map<String, Object?>>>{};
+    for (final item in prepared) {
+      final key =
+          '${item['organizationId']}:${item['supplierId']}:${item['warehouseId']}';
+      groups.putIfAbsent(key, () => []).add(item);
+    }
+    final tasks = <String, List<Map<String, Object?>>>{};
+    for (final group in groups.values) {
+      final ids = group.map((item) => item['lineId'] as int).toList();
+      final placeholders = List.filled(ids.length, '?').join(',');
+      final saved = await db.rawQuery(
+        'SELECT id,receipt_task_uid,receipt_status FROM business_operation_lines WHERE id IN ($placeholders)',
+        ids,
+      );
+      if (saved.length != ids.length) {
+        throw StateError('Одна или несколько позиций больше не существуют.');
+      }
+      if (saved.any((row) =>
+          row['receipt_status'] == 'accepted' ||
+          row['receipt_status'] == 'uncertain' ||
+          (row['receipt_task_uid']?.toString().isNotEmpty ?? false))) {
+        throw StateError(
+          'Для одной из позиций уже отправлялась приёмка. Проверьте результат в МойСклад перед повтором.',
+        );
+      }
+      final uid = _newInventoryUid();
+      final first = group.first;
+      final organizationId = first['organizationId'] as String;
+      final supplierId = first['supplierId'] as String;
+      final warehouseId = first['warehouseId'] as String;
+      final positions = group.map((item) {
+        final quantity = item['quantity'] as double;
+        final amount = item['totalAmount'] as double;
+        final productId = item['productId'] as String;
+        final kind = item['kind'] as String;
+        return <String, Object?>{
+          'quantity': quantity,
+          'price': (amount / quantity * 100).round(),
+          'assortment': {
+            'meta': {
+              'href':
+                  'https://api.moysklad.ru/api/remap/1.2/entity/$kind/$productId',
+              'type': kind,
+              'mediaType': 'application/json',
+            },
+          },
+        };
+      }).toList();
+      final now = DateTime.now();
+      final moment =
+          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
       final body = <String, Object?>{
         'name': '',
-        'moment': DateTime.now().toIso8601String(),
+        'moment': moment,
         'organization': {
           'meta': {
             'href':
@@ -1976,34 +2033,32 @@ class ReferenceDataRepository {
             'mediaType': 'application/json',
           },
         },
-        'positions': [
-          {
-            'quantity': quantity,
-            'price': displayQuantity == 0
-                ? 0
-                : (totalAmount / quantity * 100).round(),
-            'assortment': {
-              'meta': {
-                'href':
-                    'https://api.moysklad.ru/api/remap/1.2/entity/product/$productId',
-                'type': 'product',
-                'mediaType': 'application/json',
-              },
-            },
+        'store': {
+          'meta': {
+            'href':
+                'https://api.moysklad.ru/api/remap/1.2/entity/store/$warehouseId',
+            'type': 'store',
+            'mediaType': 'application/json',
           },
-        ],
-      };
-      await db.update(
-        'business_operation_lines',
-        {
-          'receipt_task_uid': uid,
-          'receipt_status': 'not_accepted',
-          'receipt_quantity': quantity,
-          'receipt_amount': totalAmount,
         },
-        where: 'id=?',
-        whereArgs: [line['id']],
-      );
+        'positions': positions,
+      };
+      await db.transaction((txn) async {
+        for (final item in group) {
+          await txn.update(
+            'business_operation_lines',
+            {
+              'receipt_task_uid': uid,
+              'receipt_status': 'not_accepted',
+              'receipt_quantity': item['quantity'],
+              'receipt_amount': item['totalAmount'],
+            },
+            where: 'id=?',
+            whereArgs: [item['lineId']],
+          );
+        }
+      });
+      tasks[uid] = group;
       await api.enqueuePost(
         uid: uid,
         type: 'supplyReceipt',
@@ -2012,65 +2067,96 @@ class ReferenceDataRepository {
         body: body,
       );
     }
+
+    final results = <String, Object?>{};
     for (var attempt = 0; attempt < 400; attempt++) {
-      final rows = await db.query(
-        'api_tasks',
-        columns: ['status', 'response_json'],
-        where: 'task_uid=?',
-        whereArgs: [uid],
-        limit: 1,
-      );
-      if (rows.isNotEmpty) {
-        final status = rows.single['status'] as String;
-        if (status == 'succeeded') {
+      var allFinished = true;
+      for (final entry in tasks.entries) {
+        if (results.containsKey(entry.key)) continue;
+        final rows = await db.query(
+          'api_tasks',
+          columns: ['status', 'response_json'],
+          where: 'task_uid=?',
+          whereArgs: [entry.key],
+          limit: 1,
+        );
+        if (rows.isEmpty) {
+          allFinished = false;
+          continue;
+        }
+        final taskStatus = rows.single['status'] as String;
+        if (taskStatus == 'succeeded') {
           final raw = rows.single['response_json'] as String?;
           final response = raw == null
               ? <String, dynamic>{}
               : jsonDecode(raw) as Map<String, dynamic>;
           final msId = response['id']?.toString();
           if (msId == null || msId.isEmpty) {
+            for (final item in entry.value) {
+              await db.update(
+                'business_operation_lines',
+                {'receipt_status': 'uncertain'},
+                where: 'id=?',
+                whereArgs: [item['lineId']],
+              );
+            }
+            results[entry.key] = 'uncertain';
+          } else {
+            for (final item in entry.value) {
+              await db.update(
+                'business_operation_lines',
+                {
+                  'receipt_status': 'accepted',
+                  'receipt_moysklad_id': msId,
+                  'received_at': DateTime.now().millisecondsSinceEpoch,
+                },
+                where: 'id=?',
+                whereArgs: [item['lineId']],
+              );
+            }
+            results[entry.key] = 'accepted';
+          }
+        } else if (taskStatus == 'failed' || taskStatus == 'cancelled') {
+          for (final item in entry.value) {
+            await db.update(
+              'business_operation_lines',
+              {'receipt_status': 'not_accepted', 'receipt_task_uid': null},
+              where: 'id=?',
+              whereArgs: [item['lineId']],
+            );
+          }
+          results[entry.key] = 'not_accepted';
+        } else if (taskStatus == 'uncertain') {
+          for (final item in entry.value) {
             await db.update(
               'business_operation_lines',
               {'receipt_status': 'uncertain'},
               where: 'id=?',
-              whereArgs: [line['id']],
+              whereArgs: [item['lineId']],
             );
-            return {'status': 'uncertain'};
           }
-          await db.update(
-            'business_operation_lines',
-            {
-              'receipt_status': 'accepted',
-              'receipt_moysklad_id': msId,
-              'received_at': DateTime.now().millisecondsSinceEpoch,
-            },
-            where: 'id=?',
-            whereArgs: [line['id']],
-          );
-          return {'status': 'accepted', 'moysklad_id': msId};
-        }
-        if (status == 'uncertain') {
-          await db.update(
-            'business_operation_lines',
-            {'receipt_status': 'uncertain'},
-            where: 'id=?',
-            whereArgs: [line['id']],
-          );
-          return {'status': 'uncertain'};
-        }
-        if (status == 'failed' || status == 'cancelled') {
-          await db.update(
-            'business_operation_lines',
-            {'receipt_status': 'not_accepted', 'receipt_task_uid': null},
-            where: 'id=?',
-            whereArgs: [line['id']],
-          );
-          return {'status': 'not_accepted'};
+          results[entry.key] = 'uncertain';
+        } else {
+          allFinished = false;
         }
       }
+      if (allFinished && results.length == tasks.length) break;
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
-    return {'status': 'pending'};
+    final statuses = results.values.toSet();
+    final overall = statuses.length == 1
+        ? statuses.single
+        : statuses.contains('uncertain')
+        ? 'uncertain'
+        : statuses.contains('not_accepted')
+        ? 'partial'
+        : 'pending';
+    return {
+      'status': overall,
+      'accepted_documents': results.values.where((s) => s == 'accepted').length,
+      'total_documents': tasks.length,
+      'line_count': prepared.length,
+    };
   }
 
   Future<void> updateSupplierRequestOptions({
