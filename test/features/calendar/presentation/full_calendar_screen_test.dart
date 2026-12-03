@@ -220,7 +220,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Без поставщика'), findsOneWidget);
-      await tester.tap(find.byType(ExpansionTile).first);
+      await tester.tap(
+        find.ancestor(
+          of: find.text('Без поставщика'),
+          matching: find.byType(ExpansionTile),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Товар без поставщика'), findsOneWidget);
       expect(find.textContaining('Поставщик не назначен'), findsOneWidget);
