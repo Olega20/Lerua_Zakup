@@ -7,6 +7,7 @@ import 'package:lerua_zakup/features/settings/data/settings_repository.dart';
 class MemoryPreferencesStore implements PreferencesStore {
   ThemeMode? theme;
   int? seedColor;
+  String? employeeNumber;
   bool failRead = false;
   bool failWrite = false;
   bool failClear = false;
@@ -30,10 +31,17 @@ class MemoryPreferencesStore implements PreferencesStore {
   Future<void> writeSeedColor(int argb) async => seedColor = argb;
 
   @override
+  Future<String?> readEmployeeNumber() async => employeeNumber;
+
+  @override
+  Future<void> writeEmployeeNumber(String value) async => employeeNumber = value;
+
+  @override
   Future<void> clearUserPreferences() async {
     if (failClear) throw StateError('preferences clear failed');
     theme = null;
     seedColor = null;
+    employeeNumber = null;
   }
 }
 
@@ -92,6 +100,12 @@ void main() {
     expect(await repository.loadSeedColor(), const Color(0xFF2E7D32));
   });
 
+  test('persists and restores employee number', () async {
+    await repository.saveEmployeeNumber('  004271  ');
+    expect(preferences.employeeNumber, '  004271  ');
+    expect(await repository.loadEmployeeNumber(), '  004271  ');
+  });
+
   test('persists theme selection', () async {
     await repository.saveTheme(ThemeMode.dark);
     expect(preferences.theme, ThemeMode.dark);
@@ -137,6 +151,7 @@ void main() {
       await repository.resetSettings(confirmTokenDeletion: false);
       expect(preferences.theme, isNull);
       expect(preferences.seedColor, isNull);
+      expect(preferences.employeeNumber, isNull);
       expect(secure.token, 'keep-me');
     },
   );
