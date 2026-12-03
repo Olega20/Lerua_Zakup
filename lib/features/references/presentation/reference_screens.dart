@@ -198,6 +198,14 @@ class _ActionListTile extends StatelessWidget {
   }
 }
 
+Widget _catalogStatusChip(String label) => FilterChip(
+  visualDensity: VisualDensity.compact,
+  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  label: Text(label),
+  selected: true,
+  onSelected: null,
+);
+
 class ProductCatalogScreen extends StatefulWidget {
   const ProductCatalogScreen({
     super.key,
@@ -217,6 +225,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   final Set<int> selected = {};
   String search = '';
   String? filter;
+  String? operationFilter;
   bool loading = true;
   DateTime? last;
   @override
@@ -230,6 +239,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
       final r = await widget.repository.products(
         search: search,
         status: filter,
+        operationFilter: operationFilter,
         archived: widget.archived,
       );
       final overviewRows = await widget.repository.productWarehouseOverview(
@@ -346,7 +356,20 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
           subtitle: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  _catalogStatusChip(label(r['relevance_status']?.toString() ?? 'unassigned')),
+                  if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
+                  if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
+                  if (r['is_transfer'] == 1) _catalogStatusChip('Перемещение'),
+                ],
+              ),
+              const SizedBox(height: 6),
               Text('Поставщик: ${r['supplier_name'] ?? 'Не назначен'}'),
+              const SizedBox(height: 4),
               ProductWarehouseOverview(
                 rows: warehouseOverview[id] ?? const [],
                 unit: r['uom_name']?.toString() ?? '',
@@ -414,44 +437,58 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
             child: Text('Последнее обновление: ${last!.toLocal()}'),
           ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: Column(
             children: [
-              Expanded(
-                child: TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Поиск по названию',
-                  ),
-                  onChanged: (v) {
-                    search = v;
-                    load();
-                  },
+              TextField(
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Поиск по названию',
                 ),
-              ),
-              const SizedBox(width: 8),
-              DropdownButton<String?>(
-                value: filter,
-                hint: const Text('Все'),
-                items: const [
-                  DropdownMenuItem(value: null, child: Text('Все')),
-                  DropdownMenuItem(
-                    value: 'unassigned',
-                    child: Text('Нераспределённые'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'relevant',
-                    child: Text('Актуальные'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'irrelevant',
-                    child: Text('Не актуальные'),
-                  ),
-                ],
                 onChanged: (v) {
-                  setState(() => filter = v);
+                  search = v;
                   load();
                 },
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String?>(
+                      initialValue: filter,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Статус'),
+                      items: const [
+                        DropdownMenuItem(value: null, child: Text('Все')),
+                        DropdownMenuItem(value: 'unassigned', child: Text('Не распределено')),
+                        DropdownMenuItem(value: 'relevant', child: Text('Актуальные')),
+                        DropdownMenuItem(value: 'irrelevant', child: Text('Не актуальные')),
+                      ],
+                      onChanged: (v) {
+                        setState(() => filter = v);
+                        load();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String?>(
+                      initialValue: operationFilter,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Операция'),
+                      items: const [
+                        DropdownMenuItem(value: null, child: Text('Все')),
+                        DropdownMenuItem(value: 'purchase', child: Text('Закупка')),
+                        DropdownMenuItem(value: 'order', child: Text('Заказ')),
+                        DropdownMenuItem(value: 'transfer', child: Text('Перемещение')),
+                      ],
+                      onChanged: (v) {
+                        setState(() => operationFilter = v);
+                        load();
+                      },
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -461,6 +498,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
           child: rows.isEmpty && !loading
               ? const Center(child: Text('Товаров нет'))
               : ListView(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
                   children: widget.archived
                       ? rows
                             .map(
@@ -578,7 +616,19 @@ class _ProductReviewScreenState extends State<ProductReviewScreen> {
             rows: widget.warehouseOverview[r['id'] as int] ?? const [],
             unit: r['uom_name']?.toString() ?? '',
           ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              _catalogStatusChip(label(r['relevance_status']?.toString() ?? 'unassigned')),
+              if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
+              if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
+              if (r['is_transfer'] == 1) _catalogStatusChip('Перемещение'),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const SizedBox(height: 16),
           FilledButton(
             onPressed: saving ? null : () => assign('relevant'),
             child: const Text(
