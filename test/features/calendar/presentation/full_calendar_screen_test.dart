@@ -232,10 +232,12 @@ void main() {
       await tester.ensureVisible(find.text('Основной склад'));
       await tester.pumpAndSettle();
       await tester.tap(
-        find.ancestor(
-          of: find.text('Основной склад'),
-          matching: find.byType(ExpansionTile),
-        ),
+        find
+            .ancestor(
+              of: find.text('Основной склад'),
+              matching: find.byType(ExpansionTile),
+            )
+            .first,
       );
       await tester.pumpAndSettle();
       expect(find.text('Товар без поставщика'), findsOneWidget);
