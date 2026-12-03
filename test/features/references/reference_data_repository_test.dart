@@ -307,6 +307,125 @@ void main() {
     'batch supplier receipt sends one supply with store and formatted moment',
     () async {
       final sql = await db.database;
+      final supplierId = await sql.insert('suppliers', {
+        'moysklad_id': 'counterparty-receipt',
+        'name': 'Поставщик приёмки',
+      });
+      final productId = await sql.insert('products', {
+        'moysklad_id': 'product-receipt',
+        'name': 'Товар приёмки',
+        'kind': 'product',
+      });
+      final operationId = await sql.insert('business_operations', {
+        'operation_uid': 'receipt-operation-1',
+        'operation_type': 'purchase',
+        'business_status': 'completed',
+        'supplier_id': supplierId,
+        'organization_moysklad_id_snapshot': 'org-receipt',
+        'payload_json': '{}',
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      });
+      final warehouse = (await sql.query(
+        'warehouses',
+        columns: ['id'],
+        where: 'moysklad_id=?',
+        whereArgs: ['w-1'],
+        limit: 1,
+      )).single;
+      final lineIds = <int>[];
+      for (var index = 0; index < 2; index++) {
+        lineIds.add(await sql.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'product_id': productId,
+          'product_moysklad_id_snapshot': 'product-receipt',
+          'product_name_snapshot': 'Товар приёмки $index',
+          'quantity': 2.0,
+          'uom_name_snapshot': 'шт',
+          'warehouse_id': warehouse['id'],
+          'warehouse_name_snapshot': 'Склад 1',
+          'supplier_id': supplierId,
+          'supplier_name_snapshot': 'Поставщик приёмки',
+          'conversion_factor_snapshot': 1.0,
+        }));
+      }
+
+      final transport = _ReceiptTransport();
+      final dispatcher = ApiTaskDispatcher(
+        repository: ApiTaskRepository(database: db),
+        apiClient: MoySkladApiClient(transport: transport),
+        tokenStore: _TokenStore(),
+        internet: const Stream<bool>.empty(),
+        connectivitySnapshot: () => true,
+      );
+      final receiptRepository = ReferenceDataRepository(
+        database: db,
+        api: dispatcher,
+        directApiClient: MoySkladApiClient(transport: directTransport),
+        tokenStore: _TokenStore(),
+      );
+      try {
+        await dispatcher.start();
+        final result = await receiptRepository.createSupplierReceipts(
+          items: [
+            for (var index = 0; index < lineIds.length; index++)
+              {
+                'line': {
+                  'id': lineIds[index],
+                  'organization_moysklad_id_snapshot': 'org-receipt',
+                  'supplier_moysklad_id': 'counterparty-receipt',
+                  'product_moysklad_id_snapshot': 'product-receipt',
+                  'product_kind_snapshot': 'product',
+                  'warehouse_moysklad_id_snapshot': 'w-1',
+                  'conversion_factor_snapshot': 1.0,
+                  'product_name_snapshot': 'Товар приёмки $index',
+                },
+                'displayQuantity': 2.0,
+                'totalAmount': 125.0,
+              },
+          ],
+        );
+
+        expect(result['status'], 'accepted');
+        expect(transport.bodies, hasLength(1));
+        final body = transport.bodies.single;
+        expect(body['name'], '');
+        expect(body['store'], {
+          'meta': {
+            'href':
+                'https://api.moysklad.ru/api/remap/1.2/entity/store/w-1',
+            'type': 'store',
+            'mediaType': 'application/json',
+          },
+        });
+        expect(
+          body['moment'],
+          matches(RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$')),
+        );
+        expect(body['positions'], hasLength(2));
+        final saved = await sql.query(
+          'business_operation_lines',
+          where: 'id IN (?,?)',
+          whereArgs: lineIds,
+        );
+        expect(
+          saved.every((line) => line['receipt_status'] == 'accepted'),
+          isTrue,
+        );
+        expect(saved.map((line) => line['receipt_moysklad_id']).toSet(), {
+          'supply-1',
+        });
+      } finally {
+        await dispatcher.dispose();
+      }
+    },
+  );
+
+  test(
+    'remote MoySklad inventories are fetched live and not stored locally',
+    () async {
+
+      final sql = await db.database;
       final organizationId = await sql.insert('organizations', {
         'moysklad_id': 'org-receipt',
         'name': 'Организация приёмки',
