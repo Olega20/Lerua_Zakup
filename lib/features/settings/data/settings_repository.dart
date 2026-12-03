@@ -46,7 +46,7 @@ class SettingsRepository {
   }
 
   Future<void> saveEmployeeNumber(String value) =>
-      _preferencesStore.writeEmployeeNumber(value);
+      _preferencesStore.writeEmployeeNumber(value.trim());
 
   Future<String?> loadToken() async {
     try {
