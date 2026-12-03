@@ -6,12 +6,15 @@ abstract interface class PreferencesStore {
   Future<void> writeTheme(ThemeMode mode);
   Future<int?> readSeedColor();
   Future<void> writeSeedColor(int argb);
+  Future<String?> readEmployeeNumber();
+  Future<void> writeEmployeeNumber(String value);
   Future<void> clearUserPreferences();
 }
 
 class SharedPreferencesStore implements PreferencesStore {
   static const _themeKey = 'theme_mode';
   static const _seedColorKey = 'seed_color';
+  static const _employeeNumberKey = 'employee_number';
 
   @override
   Future<ThemeMode?> readTheme() async {
@@ -43,9 +46,27 @@ class SharedPreferencesStore implements PreferencesStore {
   }
 
   @override
+  Future<String?> readEmployeeNumber() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getString(_employeeNumberKey);
+  }
+
+  @override
+  Future<void> writeEmployeeNumber(String value) async {
+    final preferences = await SharedPreferences.getInstance();
+    final normalized = value.trim();
+    if (normalized.isEmpty) {
+      await preferences.remove(_employeeNumberKey);
+    } else {
+      await preferences.setString(_employeeNumberKey, normalized);
+    }
+  }
+
+  @override
   Future<void> clearUserPreferences() async {
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_themeKey);
     await preferences.remove(_seedColorKey);
+    await preferences.remove(_employeeNumberKey);
   }
 }
