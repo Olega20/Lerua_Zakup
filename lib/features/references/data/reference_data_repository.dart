@@ -145,53 +145,23 @@ class ReferenceDataRepository {
 
   /// Temporary diagnostic path: fetches pages directly through the HTTP client,
   /// without enqueueing or waiting for the API task dispatcher.
+  /// Routes live reference reads through the shared FIFO API dispatcher.
   Future<List<Map<String, dynamic>>> _allDirect(
     String path, {
     String? filter,
     Map<String, String> extraQuery = const {},
-  }) async {
-    final token = await tokenStore.readToken();
-    if (token == null || token.trim().isEmpty) {
-      throw StateError('Не сохранён Access Token');
-    }
-    const limit = 100;
-    var offset = 0;
-    final result = <Map<String, dynamic>>[];
-    while (true) {
-      final query = <String, String>{'limit': '$limit', 'offset': '$offset'};
-      if (filter != null) query['filter'] = filter;
-      query.addAll(extraQuery);
-      final response = await directApiClient.getResource(
-        token,
-        path,
-        query: query,
-      );
-      if (!response.isSuccess) {
-        throw ApiTaskExecutionException(
-          ApiTaskStatus.failed,
-          response.errorResponse ?? response.data,
-          httpStatusCode: response.statusCode,
-          safeErrorCode: response.errorCode,
-          safeErrorMessage: response.errorMessage,
-        );
-      }
-      final data = response.data!;
-      final rows = data['rows'];
-      if (rows is! List) {
-        throw const FormatException('В ответе МойСклад отсутствует rows');
-      }
-      result.addAll(
-        rows.whereType<Map>().map((row) => Map<String, dynamic>.from(row)),
-      );
-      final meta = data['meta'];
-      final size = meta is Map ? (meta['size'] as num?)?.toInt() : null;
-      if (rows.length < limit ||
-          (size != null && offset + rows.length >= size)) {
-        break;
-      }
-      offset += rows.length;
-    }
-    return result;
+  }) {
+    final queue = path.contains('/store') ? 'warehouses' : 'inventory';
+    final type = path.endsWith('/positions')
+        ? 'inventory_positions'
+        : 'inventory_documents';
+    return _all(
+      path,
+      type,
+      queue,
+      filter: filter,
+      extraQuery: extraQuery,
+    );
   }
 
   Future<DateTime?> lastProductSync() async {
