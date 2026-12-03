@@ -101,6 +101,7 @@ class TransferRepository {
     required String organizationMoyskladId,
     required String organizationName,
   }) async {
+    try {
     final db = await _db;
     final destinationRows = await db.query(
       'warehouses',
@@ -188,6 +189,12 @@ class TransferRepository {
       }
       return operationId;
     });
+    } catch (error) {
+      if (error is DatabaseException) {
+        await warehouseJournal?.recordFailure('Создание черновика перемещения', error);
+      }
+      rethrow;
+    }
   }
 
   Future<void> updateSourceWarehouse({
@@ -196,6 +203,7 @@ class TransferRepository {
     required int productId,
     required int warehouseId,
   }) async {
+    try {
     final db = await _db;
     await db.transaction((txn) async {
       final warehouses = await txn.query(
@@ -247,6 +255,12 @@ class TransferRepository {
         whereArgs: [operationId],
       );
     });
+    } catch (error) {
+      if (error is DatabaseException) {
+        await warehouseJournal?.recordFailure('Изменение склада-источника перемещения', error);
+      }
+      rethrow;
+    }
   }
 
   Future<void> updateQuantity({
@@ -258,6 +272,7 @@ class TransferRepository {
     int? customUnitId,
     double? conversionFactor,
   }) async {
+    try {
     if (!quantity.isFinite || quantity < 0) {
       throw ArgumentError.value(quantity, 'quantity');
     }
@@ -293,6 +308,12 @@ class TransferRepository {
         whereArgs: [operationId],
       );
     });
+    } catch (error) {
+      if (error is DatabaseException) {
+        await warehouseJournal?.recordFailure('Изменение количества перемещения', error);
+      }
+      rethrow;
+    }
   }
 
   Future<void> completeDraft(int operationId) async {
@@ -321,6 +342,7 @@ class TransferRepository {
   }
 
   Future<void> deleteTransfer(int operationId) async {
+    try {
     final db = await _db;
     final changed = await db.delete(
       'business_operations',
@@ -329,6 +351,12 @@ class TransferRepository {
     );
     if (changed != 1) {
       throw StateError('Перемещение не найдено или его нельзя удалить.');
+    }
+    } catch (error) {
+      if (error is DatabaseException) {
+        await warehouseJournal?.recordFailure('Удаление перемещения', error);
+      }
+      rethrow;
     }
   }
 }
