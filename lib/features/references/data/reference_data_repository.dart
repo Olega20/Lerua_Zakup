@@ -1980,10 +1980,12 @@ class ReferenceDataRepository {
       if (saved.length != ids.length) {
         throw StateError('Одна или несколько позиций больше не существуют.');
       }
-      if (saved.any((row) =>
-          row['receipt_status'] == 'accepted' ||
-          row['receipt_status'] == 'uncertain' ||
-          (row['receipt_task_uid']?.toString().isNotEmpty ?? false))) {
+      if (saved.any(
+        (row) =>
+            row['receipt_status'] == 'accepted' ||
+            row['receipt_status'] == 'uncertain' ||
+            (row['receipt_task_uid']?.toString().isNotEmpty ?? false),
+      )) {
         throw StateError(
           'Для одной из позиций уже отправлялась приёмка. Проверьте результат в МойСклад перед повтором.',
         );
