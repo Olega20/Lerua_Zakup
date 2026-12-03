@@ -220,6 +220,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Без поставщика'), findsOneWidget);
+      await tester.ensureVisible(find.text('Без поставщика'));
+      await tester.pumpAndSettle();
       await tester.tap(
         find.ancestor(
           of: find.text('Без поставщика'),
