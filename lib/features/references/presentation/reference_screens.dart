@@ -698,16 +698,24 @@ class _WarehousesScreenState extends State<WarehousesScreen> {
         : ListView(
             children: rows
                 .map(
-                  (r) => ListTile(
-                    title: Text(r['name'] as String),
-                    subtitle: const Text('Локальные места хранения'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                      c,
-                      MaterialPageRoute<void>(
-                        builder: (_) => StorageLocationsScreen(
-                          repository: widget.repository,
-                          warehouse: r,
+                  (r) => Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    child: Card(
+                      child: ListTile(
+                        title: Text(r['name'] as String),
+                        subtitle: const Text('Локальные места хранения'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          c,
+                          MaterialPageRoute<void>(
+                            builder: (_) => StorageLocationsScreen(
+                              repository: widget.repository,
+                              warehouse: r,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -818,17 +826,20 @@ class _StorageLocationsScreenState extends State<StorageLocationsScreen> {
       },
       itemBuilder: (context, index) {
         final r = rows[index];
-        return ListTile(
+        return Card(
           key: ValueKey(r['id']),
-          leading: const Icon(Icons.drag_handle),
-          title: Text(r['name'] as String),
-          onTap: () => edit(r),
-          trailing: IconButton(
-            icon: const Icon(Icons.archive_outlined),
-            onPressed: () async {
-              await widget.repository.archiveStorageLocation(r['id'] as int);
-              await load();
-            },
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          child: ListTile(
+            leading: const Icon(Icons.drag_handle),
+            title: Text(r['name'] as String),
+            onTap: () => edit(r),
+            trailing: IconButton(
+              icon: const Icon(Icons.archive_outlined),
+              onPressed: () async {
+                await widget.repository.archiveStorageLocation(r['id'] as int);
+                await load();
+              },
+            ),
           ),
         );
       },
@@ -1113,6 +1124,39 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
     }
   }
 
+  Widget _supplierInfo(Map r) {
+    final phone = r['phone']?.toString().trim() ?? '';
+    final organization = r['organization_name']?.toString().trim() ?? '';
+    final method = switch (r['preferred_contact_method']?.toString()) {
+      'telegram' => 'Telegram',
+      'sms' => 'SMS',
+      'share' => 'Поделиться',
+      _ => '',
+    };
+    final phoneSummary = phone.isEmpty
+        ? 'Номер не указан'
+        : method.isEmpty
+        ? phone
+        : '$phone • $method';
+    final missingColor = Theme.of(context).colorScheme.error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          phoneSummary,
+          style: phone.isEmpty ? TextStyle(color: missingColor) : null,
+        ),
+        Text(
+          organization.isEmpty ? 'Организация не указана' : organization,
+          style: organization.isEmpty
+              ? TextStyle(color: missingColor)
+              : null,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('Поставщики')),
@@ -1136,10 +1180,18 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                 : ListView(
                     children: remote
                         .map(
-                          (r) => ListTile(
-                            title: Text(r['name']?.toString() ?? ''),
-                            subtitle: Text(r['phone']?.toString() ?? ''),
-                            onTap: () => open(r),
+                          (r) => Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            child: Card(
+                              child: ListTile(
+                                title: Text(r['name']?.toString() ?? ''),
+                                subtitle: _supplierInfo(r),
+                                onTap: () => open(r),
+                              ),
+                            ),
                           ),
                         )
                         .toList(),
@@ -1164,10 +1216,18 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
             child: ListView(
               children: local
                   .map(
-                    (r) => ListTile(
-                      title: Text(r['name'] as String),
-                      subtitle: Text(r['phone'] as String? ?? ''),
-                      onTap: () => openLocal(r),
+                    (r) => Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      child: Card(
+                        child: ListTile(
+                          title: Text(r['name'] as String),
+                          subtitle: _supplierInfo(r),
+                          onTap: () => openLocal(r),
+                        ),
+                      ),
                     ),
                   )
                   .toList(),
@@ -1337,6 +1397,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
             widget.supplier['name'] as String,
             style: Theme.of(c).textTheme.headlineSmall,
           ),
+          const SizedBox(height: 16),
           TextField(
             controller: phoneController,
             keyboardType: TextInputType.phone,
@@ -1349,6 +1410,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: preferredContactMethod,
             decoration: const InputDecoration(
@@ -1366,7 +1428,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
               if (value != null) setState(() => preferredContactMethod = value);
             },
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: () async {
               await widget.repository.updateSupplierContact(
@@ -1382,7 +1444,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
             icon: const Icon(Icons.save),
             label: const Text('Сохранить контактные данные'),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           Text('Указывать в заявке', style: Theme.of(c).textTheme.titleMedium),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -1413,6 +1475,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
             icon: const Icon(Icons.save_outlined),
             label: const Text('Сохранить настройки заявки'),
           ),
+          const SizedBox(height: 18),
           DropdownButtonFormField<String>(
             initialValue: relevanceStatus,
             decoration: const InputDecoration(labelText: 'Статус'),
@@ -1430,6 +1493,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
               }
             },
           ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<int?>(
             initialValue: d['payment_method_id'] as int?,
             decoration: const InputDecoration(labelText: 'Способ оплаты'),
@@ -1453,6 +1517,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
               await load();
             },
           ),
+          const SizedBox(height: 12),
           if (d['organization_name'] == null)
             const ListTile(
               leading: Icon(Icons.warning_amber),
