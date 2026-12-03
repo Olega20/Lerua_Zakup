@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
@@ -27,6 +29,20 @@ class _MemoryTransferRepository extends TransferRepository {
   @override
   Future<List<Map<String, Object?>>> lines(int operationId) async =>
       testLines.map(Map<String, Object?>.from).toList();
+
+  @override
+  Future<List<Map<String, Object?>>> warehouses() async => [
+    {'id': 1, 'name': 'Склад назначения'},
+    {'id': 2, 'name': 'Склад источник'},
+  ];
+
+  @override
+  Future<Map<String, Object?>?> operation(int operationId) async => {
+    'payload_json': jsonEncode({
+      'destination_warehouse_id': 1,
+      'destination_warehouse_name': 'Склад назначения',
+    }),
+  };
 
   @override
   Future<void> updateQuantity({
