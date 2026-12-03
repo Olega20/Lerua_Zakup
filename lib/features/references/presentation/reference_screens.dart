@@ -647,7 +647,6 @@ class _ProductReviewScreenState extends State<ProductReviewScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          const SizedBox(height: 16),
           FilledButton(
             onPressed: saving ? null : () => assign('relevant'),
             child: const Text(
