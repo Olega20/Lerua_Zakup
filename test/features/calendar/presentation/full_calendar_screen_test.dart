@@ -12,6 +12,16 @@ class _EmptyCalendarRepository extends CalendarRepository {
       [];
 }
 
+class _LinesCalendarRepository extends CalendarRepository {
+  _LinesCalendarRepository(this.rows) : super(database: AppDatabase());
+
+  final List<Map<String, Object?>> rows;
+
+  @override
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async =>
+      rows;
+}
+
 void main() {
   final now = DateTime(2026, 11, 19);
 
@@ -173,4 +183,51 @@ void main() {
       );
     },
   );
+  testWidgets(
+    'shows completed purchase without supplier without supplier-card actions',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            now: now,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 1,
+                'operation_type': 'purchase',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': null,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': null,
+                'line_id': 1,
+                'receipt_status': 'not_accepted',
+                'receipt_task_uid': null,
+                'product_moysklad_id_snapshot': 'product-1',
+                'product_name_snapshot': 'Товар без поставщика',
+                'quantity': 2,
+                'calendar_quantity': 2,
+                'uom_name_snapshot': 'шт',
+                'calendar_uom_name_snapshot': 'шт',
+                'supplier_id': null,
+                'supplier_name_snapshot': null,
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Основной склад',
+                'purchase_price_snapshot': null,
+              },
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Без поставщика'), findsOneWidget);
+      await tester.tap(find.text('Без поставщика'));
+      await tester.pumpAndSettle();
+      expect(find.text('Товар без поставщика'), findsOneWidget);
+      expect(find.textContaining('Поставщик не назначен'), findsOneWidget);
+      expect(find.byTooltip('Изменить дату поставки'), findsNothing);
+      expect(find.byTooltip('Поделиться заявкой'), findsNothing);
+      expect(find.text('Принять запись'), findsNothing);
+    },
+  );
+
 }
