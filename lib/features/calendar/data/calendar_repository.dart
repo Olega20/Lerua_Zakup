@@ -38,7 +38,7 @@ class CalendarRepository {
     ''');
   }
 
-  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) async {
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) {
     return _guard('Загрузка календаря', () async {
     final db = await database.database;
     await _ensureSupplierCards(db);
@@ -140,7 +140,7 @@ class CalendarRepository {
     });
   }
 
-  Future<List<Map<String, Object?>>> linesForSupplierCard(int cardId) async {
+  Future<List<Map<String, Object?>>> linesForSupplierCard(int cardId) {
     return _guard('Загрузка строк календарной операции', () async {
     final db = await database.database;
     return await db.rawQuery(
@@ -174,7 +174,7 @@ class CalendarRepository {
     });
   }
 
-  Future<void> updateSupplierCardDate(int cardId, DateTime date) async {
+  Future<void> updateSupplierCardDate(int cardId, DateTime date) {
     return _guard('Изменение даты календарной операции', () async {
     final db = await database.database;
     final selected = await db.query(
@@ -197,7 +197,7 @@ class CalendarRepository {
     });
   }
 
-  Future<void> updateSupplierCardStatus(int cardId, String status) async {
+  Future<void> updateSupplierCardStatus(int cardId, String status) {
     return _guard('Изменение статуса заявки', () async {
     if (!{'not_sent', 'not_confirmed', 'confirmed'}.contains(status)) {
       throw ArgumentError.value(status);
@@ -223,7 +223,7 @@ class CalendarRepository {
     });
   }
 
-  Future<void> reassignLineSupplier(int lineId, int supplierId) async {
+  Future<void> reassignLineSupplier(int lineId, int supplierId) {
     return _guard('Назначение поставщика товару', () async {
     final db = await database.database;
     final suppliers = await db.query(
@@ -292,7 +292,7 @@ class CalendarRepository {
     String? moyskladId,
     double? quantity,
     double? amount,
-  }) async {
+  }) {
     return _guard('Сохранение результата приёмки', () async {
     if (!{'not_accepted', 'uncertain', 'accepted'}.contains(status))
       throw ArgumentError.value(status);
@@ -314,7 +314,7 @@ class CalendarRepository {
     });
   }
 
-  Future<int> receiveLines(List<int> lineIds, {DateTime? receivedAt}) async {
+  Future<int> receiveLines(List<int> lineIds, {DateTime? receivedAt}) {
     return _guard('Отметка строк как принятых', () async {
     if (lineIds.isEmpty) return 0;
     final db = await database.database;
@@ -329,7 +329,7 @@ class CalendarRepository {
     });
   }
 
-  Future<void> deleteLine(int lineId) async {
+  Future<void> deleteLine(int lineId) {
     return _guard('Удаление строки календарной операции', () async {
     final db = await database.database;
     await db.delete(
