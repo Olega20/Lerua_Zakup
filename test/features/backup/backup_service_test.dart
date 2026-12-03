@@ -24,12 +24,14 @@ void main() {
     Uint8List? backupBytes;
     Uint8List? exportBytes;
     final written = <String>[];
+    final targetFolders = <String>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           switch (call.method) {
             case 'writeBackupFile':
               final args = Map<Object?, Object?>.from(call.arguments as Map);
               written.add(args['fileName'] as String);
+              targetFolders.add(args['folderUri'] as String);
               final bytes = args['bytes'];
               if (args['fileName'].toString().endsWith('.db')) {
                 backupBytes = Uint8List.fromList(bytes as Uint8List);
@@ -68,13 +70,14 @@ void main() {
         'is_present': 1,
       });
       final service = BackupService(database: database);
-      expect(await service.folderUri(), 'app://backups');
+      expect(await service.folderUri(), 'content://test/tree');
       expect(await service.journalRetentionDays(), 30);
       await service.setJournalRetentionDays(60);
       expect(await service.journalRetentionDays(), 60);
       final backupName = await service.createBackup();
       expect(backupName, endsWith('.db'));
       expect(backupBytes, isNotNull);
+      expect(targetFolders, contains('content://test/tree'));
       expect(utf8.decode(backupBytes!.take(15).toList()), 'SQLite format 3');
       expect(await service.lastBackupAt(), isNotNull);
       await service.shareBackup(backupName);
