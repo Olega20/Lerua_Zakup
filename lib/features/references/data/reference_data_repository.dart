@@ -4,8 +4,6 @@ import 'dart:math' as math;
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
-import '../../../core/storage/secure_token_store.dart';
-import '../../connectivity/data/moysklad_api_client.dart';
 import '../../connectivity/domain/api_task.dart';
 import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../../connectivity/data/api_task_dispatcher.dart';
@@ -18,15 +16,11 @@ class ReferenceDataRepository {
   ReferenceDataRepository({
     required this.database,
     required this.api,
-    required this.directApiClient,
-    required this.tokenStore,
     this.warehouseLog,
     this.warehouseJournal,
   });
   final AppDatabase database;
   final ApiTaskDispatcher api;
-  final MoySkladApiClient directApiClient;
-  final SecureTokenStore tokenStore;
   final WarehouseLogRepository? warehouseLog;
   final WarehouseJournalRepository? warehouseJournal;
   Future<void>? _productSyncFuture;
@@ -143,10 +137,8 @@ class ReferenceDataRepository {
     return result;
   }
 
-  /// Temporary diagnostic path: fetches pages directly through the HTTP client,
-  /// without enqueueing or waiting for the API task dispatcher.
   /// Routes live reference reads through the shared FIFO API dispatcher.
-  Future<List<Map<String, dynamic>>> _allDirect(
+  Future<List<Map<String, dynamic>>> _allQueued(
     String path, {
     String? filter,
     Map<String, String> extraQuery = const {},
@@ -535,7 +527,7 @@ class ReferenceDataRepository {
   }
 
   /// Fetches live MoySklad documents without persisting their content locally.
-  Future<List<Map<String, dynamic>>> moySkladInventories() => _allDirect(
+  Future<List<Map<String, dynamic>>> moySkladInventories() => _allQueued(
     '/entity/inventory',
     extraQuery: const {
       'expand': 'organization,store,state',
