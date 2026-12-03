@@ -389,6 +389,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
   double selectedConversionFactor = 1;
   List<Map<String, Object?>> lines = [];
   List<Map<String, Object?>> sourceWarehouses = [];
+  final Map<int, List<Map<String, Object?>>> warehouseOverview = {};
   Map<String, Object?>? operation;
   Future<void> saveQueue = Future<void>.value();
   bool loading = true;
@@ -410,6 +411,42 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       ? value.toInt().toString()
       : value.toString();
 
+  String _stockValue(Object? value) {
+    if (value is! num) return '—';
+    final number = value.toDouble();
+    return number == number.roundToDouble()
+        ? number.toInt().toString()
+        : number.toString();
+  }
+
+  List<Widget> _warehouseStockWidgets(
+    int? productId,
+    String unit, {
+    TextStyle? style,
+  }) {
+    final rows = productId == null
+        ? const <Map<String, Object?>>[]
+        : warehouseOverview[productId] ?? const <Map<String, Object?>>[];
+    if (rows.isEmpty) {
+      return [
+        Text(
+          'Склады, места и остатки не загружены',
+          style: style ?? Theme.of(context).textTheme.bodySmall,
+        ),
+      ];
+    }
+    return rows.map((row) {
+      final warehouse = row['warehouse_name']?.toString() ?? 'Склад';
+      final location = row['location_name']?.toString() ?? 'Место не указано';
+      final stock = row['stock'];
+      final stockText = stock == null ? '—' : '${_stockValue(stock)} $unit'.trim();
+      return Text(
+        '$warehouse, $location, $stockText',
+        style: style ?? Theme.of(context).textTheme.bodySmall,
+      );
+    }).toList();
+  }
+
   Future<void> load() async {
     try {
       final values = await Future.wait([
@@ -417,11 +454,27 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
         widget.repository.warehouses(),
         widget.repository.operation(widget.operationId),
       ]);
+      final loadedLines = (values[0] as List<Map<String, Object?>>)
+          .map((row) => Map<String, Object?>.from(row))
+          .toList();
+      final productIds = loadedLines
+          .map((row) => row['product_id'])
+          .whereType<int>()
+          .toSet();
+      final stockRows = await widget.repository.productWarehouseOverview(
+        productIds,
+      );
+      final stockByProduct = <int, List<Map<String, Object?>>>{};
+      for (final row in stockRows) {
+        final productId = row['product_id'] as int;
+        stockByProduct.putIfAbsent(productId, () => []).add(row);
+      }
       if (!mounted) return;
       setState(() {
-        lines = (values[0] as List<Map<String, Object?>>)
-            .map((row) => Map<String, Object?>.from(row))
-            .toList();
+        lines = loadedLines;
+        warehouseOverview
+          ..clear()
+          ..addAll(stockByProduct);
         sourceWarehouses = values[1] as List<Map<String, Object?>>;
         operation = values[2] as Map<String, Object?>?;
         loading = false;
@@ -922,13 +975,31 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                             item['uom_name_snapshot'];
                         return ListTile(
                           selected: itemIndex == index,
+                          minVerticalPadding: 10,
+                          isThreeLine: true,
                           leading: CircleAvatar(
                             child: Text('${itemIndex + 1}'),
                           ),
                           title: Text(item['product_name_snapshot'] as String),
-                          subtitle: Text(
-                            'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} $displayUnit'
-                            '\nИсточник: ${item['warehouse_name_snapshot'] ?? 'Не выбран'}',
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} $displayUnit',
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Источник: ${item['warehouse_name_snapshot'] ?? 'Не выбран'}',
+                              ),
+                              const SizedBox(height: 4),
+                              ..._warehouseStockWidgets(
+                                item['product_id'] as int?,
+                                item['display_uom_name_snapshot'] as String? ??
+                                    item['uom_name_snapshot'] as String? ??
+                                    '',
+                              ),
+                            ],
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -968,6 +1039,11 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           '\u0422\u0435\u043a\u0443\u0449\u0435\u0435 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${(line['display_quantity'] ?? line['quantity']) == null || ((line['display_quantity'] ?? line['quantity']) as num) <= 0 ? '\u2014' : _formatQuantity(((line['display_quantity'] ?? line['quantity']) as num).toDouble())} ${line['display_uom_name_snapshot'] ?? line['uom_name_snapshot']}',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        ..._warehouseStockWidgets(
+                          line['product_id'] as int?,
+                          line['uom_name_snapshot'] as String? ?? '',
                         ),
                         const SizedBox(height: 16),
                         OutlinedButton.icon(
