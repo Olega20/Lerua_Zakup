@@ -1076,7 +1076,7 @@ class TransferRecordDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text('Перемещение ${_transferDate(operation['updated_at'])}'),
+    title: Text('Перемещение ${_transferDate(operation['updated_at'])} • ${_transferDestinationName(operation)}'),
     content: SizedBox(
       width: 480,
       height: 420,
@@ -1102,7 +1102,8 @@ class TransferRecordDialog extends StatelessWidget {
               return ListTile(
                 title: Text(line['product_name_snapshot'] as String),
                 subtitle: Text(
-                  'Количество: ${quantity.endsWith('.0') ? quantity.substring(0, quantity.length - 2) : quantity} ${line['uom_name_snapshot']}',
+                  'Количество: ${quantity.endsWith('.0') ? quantity.substring(0, quantity.length - 2) : quantity} ${line['uom_name_snapshot']}'
+                  '\\nИсточник: ${line['warehouse_name_snapshot'] ?? 'Не выбран'}',
                 ),
               );
             },
@@ -1127,6 +1128,18 @@ class TransferRecordDialog extends StatelessWidget {
       ),
     ],
   );
+}
+
+String _transferDestinationName(Map<String, Object?> operation) {
+  final raw = operation['payload_json'];
+  if (raw is! String) return 'Склад назначения не указан';
+  try {
+    final payload = jsonDecode(raw) as Map<String, dynamic>;
+    return payload['destination_warehouse_name'] as String? ??
+        'Склад назначения не указан';
+  } catch (_) {
+    return 'Склад назначения не указан';
+  }
 }
 
 String _transferDate(Object? timestamp) {
