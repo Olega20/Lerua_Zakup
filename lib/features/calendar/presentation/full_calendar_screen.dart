@@ -1086,30 +1086,6 @@ class _ReceivingInput extends StatelessWidget {
   }
 }
 
-class _ReceivingInfoRow extends StatelessWidget {
-  const _ReceivingInfoRow({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 112,
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        Expanded(child: Text(value)),
-      ],
-    ),
-  );
-}
-
 Map<String, List<Map<String, Object?>>> _groupReceivedLines(
   List<Map<String, Object?>> lines,
 ) {
