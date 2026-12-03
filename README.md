@@ -1,72 +1,56 @@
 # Lerua Zakup
 
-Lerua Zakup is an Android application built with Flutter. The first offline scaffold is implemented; business workflows and MoySklad synchronization will be added in later milestones.
+Android-приложение для складской работы и подготовки операций с интеграцией МойСклад. Проект построен на Flutter, локальном SQLite-хранилище и принципе offline-first.
 
-## Implemented in the offline foundation
+## Реализованные разделы
 
-- Home screen with the six agreed actions and placeholder feedback.
-- Compact weekly strip and full-screen monthly calendar.
-- Light, dark, and system themes with persistent settings.
-- Masked API-token storage using Android secure storage.
-- Android back navigation, exit confirmation, and restoration support.
-- Full-screen portrait mode and notification permission groundwork.
-- Live internet-availability indicator (red = no validated internet, yellow = internet available).
-- Low-storage warning when available internal storage falls below 500 MiB, rate-limited to once per 24 hours.
+- **Главный экран и календарь:** недельная полоса, полный календарь, восстановление состояния навигации.
+- **Справочники:** товары и услуги МойСклад, архив, статусы актуальности, поставщики, организации, склады, места хранения и способы оплаты.
+- **Инвентаризация:** локальные черновики, отправка в МойСклад, просмотр доступных документов МойСклад и изменение их позиций.
+- **Закупка и заказ:** локальные черновики, пошаговый ввод по складам, сохранение и календарное отображение операций.
+- **Перемещение:** локальная операция и календарное отображение; отправка перемещений в МойСклад не входит в текущий согласованный сценарий.
+- **Отрицательные и misplaced остатки:** просмотр отрицательных остатков, фильтр актуальности и все товары, оприходование до нуля; поиск остатков вне назначенных мест хранения.
+- **Приёмка:** локальная фиксация принятого количества и отправка документов приёмки в МойСклад.
+- **Журнал склада и Менеджер API:** последовательная очередь, состояния и история задач, глобальная/логическая пауза, обработка неопределённых результатов.
+- **Резервное копирование:** ручные и автоматические копии, восстановление с проверкой целостности, экспорт данных.
+- **Настройки:** светлая/тёмная/системная тема, цветовая схема, защищённое хранение API-токена.
 
-The current offline release does **not** send requests to MoySklad. The indicator never turns green until API reachability is implemented and confirmed.
+Перечень отражает наличие соответствующих модулей в исходном коде. Полнота каждого пользовательского сценария, интеграция с реальным аккаунтом МойСклад и проверка на физическом устройстве требуют отдельной приёмки.
 
-## Download
+## Технологии и проверки
 
-[Download Lerua Zakup 1.0.0 offline APK](https://github.com/Olega20/Lerua_Zakup/releases/download/v1.0.0-offline/app-release.apk)
+- Flutter / Dart
+- Android application ID: `com.olega20.leruazakup`
+- SQLite для локальных данных
+- GitHub Actions для форматирования, статического анализа, тестов и Debug APK
+- Release APK собирается на подключённом компьютере после успешных проверок GitHub Actions
 
-This prerelease APK is signed with the Android debug certificate for internal installation and testing. It is not a Play Store production-signed build. Physical-device verification is pending.
+Для каждого GitHub Actions job установлен предел 20 минут. Тесты запускаются последовательно с ограничением 30 секунд на тест и подробным выводом:
 
-## Requirements
+```bash
+flutter test --timeout=30s --reporter=expanded --concurrency=1
+```
 
-- Flutter 3.47.6 (stable)
-- Dart 3.13.5
-- Android SDK and Android build tools
-- Java 17-compatible Android toolchain
+## Разработка
 
-## Getting started
+```bash
+flutter pub get
+dart format --output=none --set-exit-if-changed .
+flutter analyze --no-fatal-infos
+flutter test --timeout=30s --reporter=expanded --concurrency=1
+```
 
-1. Clone this repository.
-2. Open the project directory.
-3. Fetch dependencies:
+Debug APK создаётся в GitHub Actions. Release APK создаётся отдельно на подключённом компьютере командой:
 
-   ```bash
-   flutter pub get
-   ```
+```bash
+flutter build apk --release
+```
 
-4. Run static analysis and all unit/widget tests:
+## Документация проекта
 
-   ```bash
-   flutter analyze
-   flutter test
-   ```
-
-5. Run the Android integration smoke test on a connected Android device or emulator:
-
-   ```bash
-   flutter test integration_test
-   ```
-
-6. Build a debug or release APK:
-
-   ```bash
-   flutter build apk --debug
-   flutter build apk --release
-   ```
-
-APK files are written to `build/app/outputs/flutter-apk/`.
-
-## Android application ID
-
-`com.olega20.leruazakup`
-
-## Project documentation
-
-- [Agreed requirements](docs/requirements/AGREED_REQUIREMENTS.md)
-- [Startup design](docs/superpowers/specs/2026-11-19-lerua-zakup-startup-design.md)
-- [Startup implementation plan](docs/superpowers/plans/2026-11-19-lerua-zakup-startup.md)
-- [Offline release verification checklist](docs/release/OFFLINE_RELEASE_CHECKLIST.md)
+- [Согласованные требования](docs/requirements/AGREED_REQUIREMENTS.md)
+- [Решения бизнес-архитектуры](docs/requirements/BUSINESS_ARCHITECTURE_DECISIONS.md)
+- [План реализации](docs/product/IMPLEMENTATION_ROADMAP.md)
+- [Модель данных](docs/architecture/DATA_MODEL.md)
+- [Текущий аудит проекта](docs/release/PROJECT_AUDIT_2026-12-03.md)
+- [Чек-лист релизной проверки](docs/release/OFFLINE_RELEASE_CHECKLIST.md)
