@@ -204,8 +204,8 @@ class MoySkladApiClient {
     try {
       final response = await _transport.get(
         _inventoryListUri,
-        connectionTimeout: connectionTimeout,
-        responseTimeout: responseTimeout,
+        connectionTimeout: const Duration(seconds: 10),
+        responseTimeout: const Duration(seconds: 10),
         headers: {
           HttpHeaders.authorizationHeader: 'Bearer $normalizedToken',
           HttpHeaders.acceptHeader: 'application/json;charset=utf-8',
