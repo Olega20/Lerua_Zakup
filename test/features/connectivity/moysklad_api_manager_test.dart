@@ -154,7 +154,7 @@ void main() {
     });
 
     test(
-      'creates a five minute foreground timer and cancels in background',
+      'creates a ten second foreground timer and cancels in background',
       () async {
         await manager.start();
         internet.add(true);
@@ -164,7 +164,7 @@ void main() {
         manager.setForeground(false);
         expect(timers.last.isActive, isFalse);
         final calls = transport.calls;
-        now = now.add(const Duration(minutes: 6));
+        now = now.add(const Duration(seconds: 11));
         manager.setForeground(true);
         await Future<void>.delayed(Duration.zero);
         await Future<void>.delayed(Duration.zero);
