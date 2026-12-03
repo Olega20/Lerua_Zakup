@@ -49,7 +49,7 @@ void main() {
                 'product_name_snapshot': 'Крепёж',
                 'calendar_quantity': 5,
                 'calendar_uom_name_snapshot': 'шт',
-                'conversion_factor_snapshot': 1,
+                'conversion_factor_snapshot': 2,
                 'purchase_price_snapshot': 10,
                 'operation_type': 'purchase',
                 'warehouse_name_snapshot': 'Основной склад',
@@ -76,7 +76,7 @@ void main() {
       );
       expect(find.text('Приёмка записи'), findsOneWidget);
       expect(find.text('Крепёж'), findsOneWidget);
-      expect(find.text('50,00 ₽'), findsOneWidget);
+      expect(find.text('100,00 ₽'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Саморезы'),
         240,
