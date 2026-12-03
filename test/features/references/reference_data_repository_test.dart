@@ -208,7 +208,7 @@ class _FakeApi extends ApiTaskDispatcher {
         'rows': [
           {
             'id': 'direct-store-1',
-            'name': 'Склад через API-очередь',
+            'name': 'Склад напрямую',
             'archived': false,
           },
         ],
