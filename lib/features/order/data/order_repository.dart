@@ -41,6 +41,7 @@ class OrderRepository {
   Future<int> createDraft({
     required Map<int, Set<int>> selectedLocationsByWarehouse,
   }) async {
+    try {
     final db = await _db;
     final nowDate = DateTime.now();
     final calendarDate = DateTime(nowDate.year, nowDate.month, nowDate.day + 1);
@@ -124,6 +125,12 @@ class OrderRepository {
       }
       return operationId;
     });
+    } catch (error) {
+      if (error is DatabaseException) {
+        await warehouseJournal?.recordFailure('Создание черновика заказа', error);
+      }
+      rethrow;
+    }
   }
 
   Future<void> updateQuantity({
@@ -135,6 +142,7 @@ class OrderRepository {
     int? customUnitId,
     double? conversionFactor,
   }) async {
+    try {
     if (!quantity.isFinite || quantity < 0) {
       throw ArgumentError.value(quantity, 'quantity');
     }
@@ -170,6 +178,12 @@ class OrderRepository {
         whereArgs: [operationId],
       );
     });
+    } catch (error) {
+      if (error is DatabaseException) {
+        await warehouseJournal?.recordFailure('Изменение количества заказа', error);
+      }
+      rethrow;
+    }
   }
 
   Future<void> completeDraft(int operationId) async {
@@ -199,6 +213,7 @@ class OrderRepository {
   }
 
   Future<void> deleteOrder(int operationId) async {
+    try {
     final db = await _db;
     final changed = await db.delete(
       'business_operations',
@@ -207,6 +222,12 @@ class OrderRepository {
     );
     if (changed != 1) {
       throw StateError('Заказ не найден или её нельзя удалить.');
+    }
+    } catch (error) {
+      if (error is DatabaseException) {
+        await warehouseJournal?.recordFailure('Удаление заказа', error);
+      }
+      rethrow;
     }
   }
 }
