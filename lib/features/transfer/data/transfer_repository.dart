@@ -36,59 +36,71 @@ class TransferRepository {
     );
   }
 
+  Future<List<Map<String, Object?>>> organizations() async {
+    return (await _db).query(
+      'organizations',
+      where: 'is_present=1 AND is_archived=0',
+      orderBy: 'name COLLATE NOCASE',
+    );
+  }
+
+  Future<List<Map<String, Object?>>> warehouses() async {
+    return (await _db).query(
+      'warehouses',
+      where: 'is_present=1 AND is_archived=0',
+      orderBy: 'name COLLATE NOCASE',
+    );
+  }
+
   Future<int> createDraft({
-    required Map<int, Set<int>> selectedLocationsByWarehouse,
+    required int destinationWarehouseId,
+    required String organizationMoyskladId,
+    required String organizationName,
   }) async {
     final db = await _db;
-    final nowDate = DateTime.now();
-    final calendarDate = DateTime(nowDate.year, nowDate.month, nowDate.day + 0);
-    final dateText =
-        '${calendarDate.year.toString().padLeft(4, '0')}-${calendarDate.month.toString().padLeft(2, '0')}-${calendarDate.day.toString().padLeft(2, '0')}';
-    final now = nowDate.millisecondsSinceEpoch;
-    final operationUid = 'transfer-${DateTime.now().microsecondsSinceEpoch}';
-    final selectedLocationIds = selectedLocationsByWarehouse.values
-        .expand((ids) => ids)
-        .toSet()
-        .toList();
-    if (selectedLocationIds.isEmpty) {
-      throw StateError('Выберите хотя бы одно место хранения.');
+    final destinationRows = await db.query(
+      'warehouses',
+      where: 'id=? AND is_present=1 AND is_archived=0',
+      whereArgs: [destinationWarehouseId],
+      limit: 1,
+    );
+    if (destinationRows.isEmpty) {
+      throw StateError('Склад назначения не найден или недоступен.');
     }
+    final destination = destinationRows.first;
+    final nowDate = DateTime.now();
+    final dateText =
+        '${nowDate.year.toString().padLeft(4, '0')}-${nowDate.month.toString().padLeft(2, '0')}-${nowDate.day.toString().padLeft(2, '0')}';
+    final now = nowDate.millisecondsSinceEpoch;
+    final operationUid = 'transfer-${nowDate.microsecondsSinceEpoch}';
+
     return db.transaction((txn) async {
       final existingDrafts = await txn.query(
         'business_operations',
         columns: ['id'],
-        where: "operation_type = 'transfer' AND business_status = 'draft'",
+        where: "operation_type='transfer' AND business_status='draft'",
       );
       if (existingDrafts.length >= 3) {
         throw StateError('Можно иметь не более трёх черновиков перемещения.');
       }
 
-      final placeholders = List.filled(
-        selectedLocationIds.length,
-        '?',
-      ).join(',');
       final products = await txn.rawQuery('''
         SELECT p.id,p.moysklad_id,p.name,p.uom_name,
-               psa.warehouse_id,w.name AS warehouse_name,
-               psa.storage_location_id,sl.name AS storage_location_name,
-               s.id AS supplier_id,s.name AS supplier_name
+               pref.warehouse_id AS preferred_source_warehouse_id,
+               w.name AS preferred_source_warehouse_name
         FROM products p
-        JOIN product_storage_assignments psa ON psa.product_id=p.id
-        JOIN warehouses w ON w.id=psa.warehouse_id
-        JOIN storage_locations sl ON sl.id=psa.storage_location_id
-        LEFT JOIN product_supplier_assignments psp ON psp.product_id=p.id
-        LEFT JOIN suppliers s ON s.id=psp.supplier_id
+        LEFT JOIN product_transfer_source_preferences pref
+          ON pref.product_id=p.id
+        LEFT JOIN warehouses w
+          ON w.id=pref.warehouse_id AND w.is_present=1 AND w.is_archived=0
         WHERE p.is_transfer=1
           AND p.relevance_status='relevant'
           AND p.is_archived=0 AND p.is_present=1
-          AND w.is_present=1 AND w.is_archived=0
-          AND sl.is_active=1
-          AND psa.storage_location_id IN ($placeholders)
-        ORDER BY w.name COLLATE NOCASE,sl.sort_order,sl.name COLLATE NOCASE,p.name COLLATE NOCASE
-        ''', selectedLocationIds);
+        ORDER BY p.name COLLATE NOCASE
+      ''');
       if (products.isEmpty) {
         throw StateError(
-          'В выбранных местах хранения нет актуальных товаров с маркером «Перемещение».',
+          'Нет актуальных товаров с маркером «Перемещение».',
         );
       }
 
@@ -96,9 +108,13 @@ class TransferRepository {
         'operation_uid': operationUid,
         'operation_type': 'transfer',
         'business_status': 'draft',
+        'organization_moysklad_id_snapshot': organizationMoyskladId,
+        'organization_name_snapshot': organizationName,
         'payload_json': jsonEncode({
-          'selected_location_ids': selectedLocationIds,
-          'selected_warehouse_ids': selectedLocationsByWarehouse.keys.toList(),
+          'name': '',
+          'destination_warehouse_id': destinationWarehouseId,
+          'destination_warehouse_moysklad_id': destination['moysklad_id'],
+          'destination_warehouse_name': destination['name'],
         }),
         'calendar_date': dateText,
         'created_at': now,
@@ -112,15 +128,75 @@ class TransferRepository {
           'product_name_snapshot': product['name'],
           'quantity': 0,
           'uom_name_snapshot': product['uom_name'] ?? 'Не указано',
-          'warehouse_id': product['warehouse_id'],
-          'warehouse_name_snapshot': product['warehouse_name'],
-          'storage_location_id': product['storage_location_id'],
-          'storage_location_name_snapshot': product['storage_location_name'],
-          'supplier_id': product['supplier_id'],
-          'supplier_name_snapshot': product['supplier_name'],
+          'warehouse_id': product['preferred_source_warehouse_id'],
+          'warehouse_name_snapshot': product['preferred_source_warehouse_name'],
+          'storage_location_id': null,
+          'storage_location_name_snapshot': null,
+          'supplier_id': null,
+          'supplier_name_snapshot': null,
         });
       }
       return operationId;
+    });
+  }
+
+  Future<void> updateSourceWarehouse({
+    required int operationId,
+    required int lineId,
+    required int productId,
+    required int warehouseId,
+  }) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      final warehouses = await txn.query(
+        'warehouses',
+        where: 'id=? AND is_present=1 AND is_archived=0',
+        whereArgs: [warehouseId],
+        limit: 1,
+      );
+      if (warehouses.isEmpty) {
+        throw StateError('Склад-источник не найден или недоступен.');
+      }
+      final operation = await txn.query(
+        'business_operations',
+        columns: ['id', 'payload_json'],
+        where: "id=? AND operation_type='transfer' AND business_status IN ('draft','completed')",
+        whereArgs: [operationId],
+        limit: 1,
+      );
+      if (operation.isEmpty) throw StateError('Перемещение не найдено.');
+      final payload = jsonDecode(operation.first['payload_json'] as String)
+          as Map<String, dynamic>;
+      if (payload['destination_warehouse_id'] == warehouseId) {
+        throw StateError('Склад-источник не может совпадать со складом назначения.');
+      }
+      final changed = await txn.update(
+        'business_operation_lines',
+        {
+          'warehouse_id': warehouseId,
+          'warehouse_name_snapshot': warehouses.first['name'],
+          'storage_location_id': null,
+          'storage_location_name_snapshot': null,
+        },
+        where: 'id=? AND operation_id=? AND product_id=?',
+        whereArgs: [lineId, operationId, productId],
+      );
+      if (changed != 1) throw StateError('Позиция перемещения не найдена.');
+      await txn.insert(
+        'product_transfer_source_preferences',
+        {
+          'product_id': productId,
+          'warehouse_id': warehouseId,
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.update(
+        'business_operations',
+        {'updated_at': DateTime.now().millisecondsSinceEpoch},
+        where: 'id=?',
+        whereArgs: [operationId],
+      );
     });
   }
 
