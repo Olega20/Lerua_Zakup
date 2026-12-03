@@ -46,6 +46,38 @@ class TransferRepository {
     );
   }
 
+  Future<List<Map<String, Object?>>> productWarehouseOverview(
+    Iterable<int> productIds,
+  ) async {
+    final ids = productIds.toSet().toList();
+    if (ids.isEmpty) return const [];
+    final db = await _db;
+    final result = <Map<String, Object?>>[];
+    for (var offset = 0; offset < ids.length; offset += 800) {
+      final batch = ids.skip(offset).take(800).toList();
+      final placeholders = List.filled(batch.length, '?').join(',');
+      result.addAll(
+        await db.rawQuery('''
+          SELECT psa.product_id,
+                 w.name AS warehouse_name,
+                 sl.name AS location_name,
+                 pws.stock
+          FROM product_storage_assignments psa
+          JOIN warehouses w ON w.id=psa.warehouse_id
+          JOIN storage_locations sl
+            ON sl.id=psa.storage_location_id AND sl.is_active=1
+          LEFT JOIN product_warehouse_stock pws
+            ON pws.product_id=psa.product_id
+           AND pws.warehouse_moysklad_id=w.moysklad_id
+          WHERE psa.product_id IN ($placeholders)
+          ORDER BY psa.product_id,w.name COLLATE NOCASE,
+                   sl.sort_order,sl.name COLLATE NOCASE
+        ''', batch),
+      );
+    }
+    return result;
+  }
+
   Future<List<Map<String, Object?>>> organizations() async {
     return (await _db).query(
       'organizations',
