@@ -289,4 +289,42 @@ void main() {
       await database.close();
     }
   }, timeout: const Timeout(Duration(seconds: 30)));
+  test('completed purchase without supplier remains visible in calendar', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      final operationId = await db.insert('business_operations', {
+        'operation_uid': 'purchase-without-supplier',
+        'operation_type': 'purchase',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'calendar_date': '2026-12-03',
+        'created_at': 1,
+        'updated_at': 2,
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': operationId,
+        'product_moysklad_id_snapshot': 'product-no-supplier',
+        'product_name_snapshot': 'Товар без поставщика',
+        'quantity': 4,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': null,
+        'supplier_name_snapshot': null,
+      });
+
+      final rows = await CalendarRepository(database: database)
+          .operationsForDate(DateTime(2026, 12, 3));
+
+      expect(rows, hasLength(1));
+      expect(rows.single['product_name_snapshot'], 'Товар без поставщика');
+      expect(rows.single['supplier_id'], isNull);
+      expect(rows.single['supplier_card_id'], isNull);
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
 }
