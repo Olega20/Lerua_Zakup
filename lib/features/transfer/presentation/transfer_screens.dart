@@ -995,9 +995,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                               const SizedBox(height: 4),
                               ..._warehouseStockWidgets(
                                 item['product_id'] as int?,
-                                item['display_uom_name_snapshot'] as String? ??
-                                    item['uom_name_snapshot'] as String? ??
-                                    '',
+                                item['uom_name_snapshot'] as String? ?? '',
                               ),
                             ],
                           ),
