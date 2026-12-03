@@ -405,7 +405,7 @@ class ReferenceDataRepository {
         await _recordError(
           'Обновление остатков по складам',
           'WAREHOUSE_STOCK_REFRESH_FAILED',
-          stockByStoreError!,
+          stockByStoreError,
         );
       }
     } catch (error) {
