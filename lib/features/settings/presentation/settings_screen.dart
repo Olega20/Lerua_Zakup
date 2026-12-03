@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../core/feedback/snackbar_service.dart';
@@ -29,6 +30,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _tokenController = TextEditingController();
+  final TextEditingController _employeeNumberController = TextEditingController();
   final SnackbarService _snackbar = SnackbarService();
   ThemeMode _themeMode = ThemeMode.light;
   Color _seedColor = AppTheme.defaultSeedColor;
@@ -37,6 +39,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _saving = false;
   bool _tokenDirty = false;
   bool _obscureToken = true;
+  bool _employeeNumberDirty = false;
+  bool _savingEmployeeNumber = false;
 
   @override
   void initState() {
@@ -48,10 +52,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final theme = await widget.repository.loadTheme();
     final token = await widget.repository.loadToken();
     final seedColor = await widget.repository.loadSeedColor();
+    final employeeNumber = await widget.repository.loadEmployeeNumber();
     if (!mounted) return;
     setState(() {
       _themeMode = theme;
       _seedColor = seedColor;
+      _employeeNumberController.text = employeeNumber;
       _hasToken = token != null && token.isNotEmpty;
       if (_hasToken) _tokenController.text = '••••••••';
       _loading = false;
@@ -61,6 +67,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _tokenController.dispose();
+    _employeeNumberController.dispose();
     super.dispose();
   }
 
@@ -152,6 +159,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
       widget.onThemeChanged(mode);
     } catch (_) {
       _message('Не удалось сохранить тему оформления');
+    }
+  }
+
+  Future<void> _saveEmployeeNumber([String? value]) async {
+    if (_savingEmployeeNumber) return;
+    final number = (value ?? _employeeNumberController.text).trim();
+    setState(() => _savingEmployeeNumber = true);
+    try {
+      await widget.repository.saveEmployeeNumber(number);
+      if (!mounted) return;
+      _employeeNumberController.text = number;
+      setState(() => _employeeNumberDirty = false);
+      _message(number.isEmpty ? 'Номер работника очищен' : 'Номер работника сохранён');
+    } catch (_) {
+      if (mounted) _message('Не удалось сохранить номер работника');
+    } finally {
+      if (mounted) setState(() => _savingEmployeeNumber = false);
+    }
+  }
+
+  Future<void> _pickEmployeeNumber() async {
+    try {
+      final permission = await FlutterContacts.permissions.request(
+        PermissionType.read,
+      );
+      if (permission != PermissionStatus.granted &&
+          permission != PermissionStatus.limited) {
+        if (mounted) {
+          _message('Разрешите доступ к контактам, чтобы выбрать номер телефона.');
+        }
+        return;
+      }
+      final contact = await FlutterContacts.native.showPicker(
+        properties: {ContactProperty.phone},
+      );
+      if (!mounted || contact == null) return;
+      final numbers = contact.phones
+          .map((phone) => phone.number.trim())
+          .where((number) => number.isNotEmpty)
+          .toSet()
+          .toList();
+      if (numbers.isEmpty) {
+        _message('В выбранном контакте нет номера телефона.');
+        return;
+      }
+      String? selectedNumber = numbers.first;
+      if (numbers.length > 1) {
+        selectedNumber = await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(contact.displayName ?? 'Выберите номер'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: numbers.map((number) => ListTile(
+                title: Text(number),
+                onTap: () => Navigator.pop(dialogContext, number),
+              )).toList(),
+            ),
+          ),
+        );
+      }
+      if (selectedNumber != null && mounted) {
+        await _saveEmployeeNumber(selectedNumber);
+      }
+    } catch (_) {
+      if (mounted) _message('Не удалось открыть телефонную книгу');
     }
   }
 
@@ -256,6 +329,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         _themeMode = ThemeMode.light;
         _seedColor = AppTheme.defaultSeedColor;
+        _employeeNumberController.clear();
+        _employeeNumberDirty = false;
         if (deleteToken) {
           _hasToken = false;
           _tokenController.clear();
@@ -374,6 +449,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     onTap: _pickSeedColor,
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Номер работника исполнителя',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('employee-number-field'),
+                    controller: _employeeNumberController,
+                    keyboardType: TextInputType.phone,
+                    onChanged: (_) => setState(() => _employeeNumberDirty = true),
+                    decoration: InputDecoration(
+                      border: const OutlineInputBorder(),
+                      hintText: 'Введите номер работника',
+                      suffixIcon: IconButton(
+                        key: const ValueKey('pick-employee-number-contact'),
+                        tooltip: 'Выбрать из телефонной книги',
+                        icon: const Icon(Icons.contacts_outlined),
+                        onPressed: _pickEmployeeNumber,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.tonal(
+                      onPressed: !_employeeNumberDirty || _savingEmployeeNumber
+                          ? null
+                          : () => _saveEmployeeNumber(),
+                      child: Text(_savingEmployeeNumber ? 'Сохранение…' : 'Сохранить номер'),
+                    ),
                   ),
                   const SizedBox(height: 20),
                   Text(
