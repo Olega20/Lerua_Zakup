@@ -1435,9 +1435,17 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
     final d = details.isEmpty ? <String, Object?>{} : details.first;
     return Scaffold(
       appBar: AppBar(title: const Text('Карточка поставщика')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
+      body: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          primary: true,
+          physics: const ClampingScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
           Text(
             widget.supplier['name'] as String,
             style: Theme.of(c).textTheme.headlineSmall,
@@ -1478,25 +1486,34 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
           ),
           const SizedBox(height: 18),
           Text('Указывать в заявке', style: Theme.of(c).textTheme.titleMedium),
-          CheckboxListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-            title: const Text('Организация'),
-            value: includeRequestOrganization,
-            onChanged: (value) async {
-              final enabled = value ?? false;
-              setState(() => includeRequestOrganization = enabled);
-              await _saveRequestOptions(includeOrganization: enabled);
-            },
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: CheckboxListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              title: const Text('Организация'),
+              value: includeRequestOrganization,
+              onChanged: (value) async {
+                final enabled = value ?? false;
+                setState(() => includeRequestOrganization = enabled);
+                await _saveRequestOptions(includeOrganization: enabled);
+              },
+            ),
           ),
-          CheckboxListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-            title: const Text('Склад'),
-            value: includeRequestWarehouse,
-            onChanged: (value) async {
-              final enabled = value ?? false;
-              setState(() => includeRequestWarehouse = enabled);
-              await _saveRequestOptions(includeWarehouse: enabled);
-            },
+          const SizedBox(height: 8),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: CheckboxListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              title: const Text('Склад'),
+              value: includeRequestWarehouse,
+              onChanged: (value) async {
+                final enabled = value ?? false;
+                setState(() => includeRequestWarehouse = enabled);
+                await _saveRequestOptions(includeWarehouse: enabled);
+              },
+            ),
           ),
           const SizedBox(height: 18),
           DropdownButtonFormField<String>(
@@ -1541,18 +1558,25 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
             },
           ),
           const SizedBox(height: 12),
-          if (d['organization_name'] == null)
-            const ListTile(
-              leading: Icon(Icons.warning_amber),
-              title: Text('Организация не определена'),
-              subtitle: Text('Назначьте способ оплаты организации.'),
-            )
-          else
-            ListTile(
-              title: const Text('Организация'),
-              subtitle: Text(d['organization_name'] as String),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: d['organization_name'] == null
+                ? const ListTile(
+                    leading: Icon(Icons.warning_amber),
+                    title: Text('Организация не определена'),
+                    subtitle: Text('Назначьте способ оплаты организации.'),
+                  )
+                : ListTile(
+                    title: const Text('Организация'),
+                    subtitle: Text(d['organization_name'] as String),
+                  ),
+          ),
+                ],
+              ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
