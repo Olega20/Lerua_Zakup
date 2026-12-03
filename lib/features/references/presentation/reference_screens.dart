@@ -937,72 +937,99 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
         ? const Center(child: CircularProgressIndicator())
         : ListView(
             children: [
-              const ListTile(title: Text('Способы оплаты')),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(12, 12, 12, 4),
+                child: Text(
+                  'Способы оплаты',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
               ...methods.map(
-                (m) => ListTile(
-                  title: Text(m['name'] as String),
-                  subtitle: Text(
-                    m['organization_id'] == null
-                        ? 'Не назначен организации'
-                        : 'Назначен организации',
+                (m) => Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
                   ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
-                      try {
-                        await widget.repository.deletePaymentMethod(
-                          m['id'] as int,
-                        );
-                        await load();
-                      } catch (_) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Способ оплаты используется'),
-                            ),
-                          );
-                        }
-                      }
-                    },
+                  child: Card(
+                    child: ListTile(
+                      title: Text(m['name'] as String),
+                      subtitle: Text(
+                        m['organization_id'] == null
+                            ? 'Не назначен организации'
+                            : 'Назначен организации',
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          try {
+                            await widget.repository.deletePaymentMethod(
+                              m['id'] as int,
+                            );
+                            await load();
+                          } catch (_) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Способ оплаты используется'),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ),
-              const Divider(),
-              const ListTile(title: Text('Организации МойСклад')),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(12, 18, 12, 4),
+                child: Text(
+                  'Организации МойСклад',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
               ...orgs.map((o) {
                 final matches = methods.where(
                   (m) => m['organization_id'] == o['id'],
                 );
                 final assigned = matches.isEmpty ? null : matches.first;
-                return ListTile(
-                  title: Text(o['name'] as String),
-                  subtitle: Text(
-                    assigned == null
-                        ? 'Способ оплаты не назначен'
-                        : assigned['name'] as String,
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
                   ),
-                  trailing: DropdownButton<int?>(
-                    value: assigned?['id'] as int?,
-                    hint: const Text('Оплата'),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('Не назначено'),
+                  child: Card(
+                    child: ListTile(
+                      title: Text(o['name'] as String),
+                      subtitle: Text(
+                        assigned == null
+                            ? 'Способ оплаты не назначен'
+                            : assigned['name'] as String,
                       ),
-                      ...methods.map(
-                        (m) => DropdownMenuItem<int?>(
-                          value: m['id'] as int,
-                          child: Text(m['name'] as String),
-                        ),
+                      trailing: DropdownButton<int?>(
+                        value: assigned?['id'] as int?,
+                        hint: const Text('Оплата'),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('Не назначено'),
+                          ),
+                          ...methods.map(
+                            (m) => DropdownMenuItem<int?>(
+                              value: m['id'] as int,
+                              child: Text(m['name'] as String),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) async {
+                          await widget.repository.assignPaymentMethod(
+                            o['id'] as int,
+                            v,
+                          );
+                          await load();
+                        },
                       ),
-                    ],
-                    onChanged: (v) async {
-                      await widget.repository.assignPaymentMethod(
-                        o['id'] as int,
-                        v,
-                      );
-                      await load();
-                    },
+                    ),
                   ),
                 );
               }),
