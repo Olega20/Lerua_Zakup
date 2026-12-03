@@ -693,7 +693,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 selected: currentStatus == 'relevant',
                 onSelected: (value) async {
                   if (!value) return;
-                  await widget.repository.setProductStatus([p['id'] as int], 'relevant');
+                  await widget.repository.setProductStatus([
+                    p['id'] as int,
+                  ], 'relevant');
                   if (mounted) setState(() => currentStatus = 'relevant');
                 },
               ),
@@ -703,7 +705,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 selected: currentStatus == 'irrelevant',
                 onSelected: (value) async {
                   if (!value) return;
-                  await widget.repository.setProductStatus([p['id'] as int], 'irrelevant');
+                  await widget.repository.setProductStatus([
+                    p['id'] as int,
+                  ], 'irrelevant');
                   if (mounted) setState(() => currentStatus = 'irrelevant');
                 },
               ),
@@ -713,7 +717,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 selected: currentStatus == 'unassigned',
                 onSelected: (value) async {
                   if (!value) return;
-                  await widget.repository.setProductStatus([p['id'] as int], 'unassigned');
+                  await widget.repository.setProductStatus([
+                    p['id'] as int,
+                  ], 'unassigned');
                   if (mounted) setState(() => currentStatus = 'unassigned');
                 },
               ),
@@ -1153,25 +1159,31 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                     visualDensity: VisualDensity.compact,
                     label: const Text('Актуально'),
                     selected: false,
-                    onSelected: saving ? null : (value) {
-                      if (value) assign('relevant');
-                    },
+                    onSelected: saving
+                        ? null
+                        : (value) {
+                            if (value) assign('relevant');
+                          },
                   ),
                   FilterChip(
                     visualDensity: VisualDensity.compact,
                     label: const Text('Не актуально'),
                     selected: false,
-                    onSelected: saving ? null : (value) {
-                      if (value) assign('irrelevant');
-                    },
+                    onSelected: saving
+                        ? null
+                        : (value) {
+                            if (value) assign('irrelevant');
+                          },
                   ),
                   FilterChip(
                     visualDensity: VisualDensity.compact,
                     label: const Text('Не распределено'),
                     selected: false,
-                    onSelected: saving ? null : (value) {
-                      if (value) assign('unassigned');
-                    },
+                    onSelected: saving
+                        ? null
+                        : (value) {
+                            if (value) assign('unassigned');
+                          },
                   ),
                 ],
               ),
