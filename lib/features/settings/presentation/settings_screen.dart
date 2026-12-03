@@ -358,10 +358,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<bool> _handleBack() async {
-    if (!_tokenDirty) return true;
+    if (!_tokenDirty && !_employeeNumberDirty) return true;
     return _confirm(
       'Несохранённые изменения',
-      'Введённый API-токен не сохранён. Покинуть настройки?',
+      'Номер работника или API-токен не сохранён. Покинуть настройки?',
       confirmLabel: 'Покинуть',
     );
   }
@@ -369,9 +369,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_tokenDirty,
+      canPop: !_tokenDirty && !_employeeNumberDirty,
       onPopInvokedWithResult: (didPop, result) async {
-        if (didPop || !_tokenDirty) return;
+        if (didPop || (!_tokenDirty && !_employeeNumberDirty)) return;
         final leave = await _handleBack();
         if (!mounted) return;
         if (leave) {
