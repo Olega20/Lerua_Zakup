@@ -337,7 +337,7 @@ class TransferRepository {
       whereArgs: [operationId],
     );
     if (changed != 1) {
-      throw StateError('Черновик перемещение не найден или уже завершён.');
+      throw StateError('Черновик перемещения не найден или уже завершён.');
     }
   }
 
