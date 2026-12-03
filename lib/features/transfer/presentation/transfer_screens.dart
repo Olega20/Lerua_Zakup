@@ -6,7 +6,6 @@ import '../../../core/widgets/quantity_keyboard.dart';
 import '../../../core/widgets/custom_units.dart';
 
 import '../data/transfer_repository.dart';
-import '../../business_operations/presentation/operation_scope_picker.dart';
 
 class TransferHomeScreen extends StatefulWidget {
   const TransferHomeScreen({super.key, required this.repository});
@@ -54,13 +53,95 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
     if (creating || drafts.length >= 3) return;
     setState(() => creating = true);
     try {
-      final selection = await OperationScopePicker.show(
-        context,
-        database: widget.repository.database,
+      final organizations = await widget.repository.organizations();
+      final warehouses = await widget.repository.warehouses();
+      if (!mounted) return;
+      if (organizations.isEmpty) {
+        throw StateError('Нет доступных организаций МойСклад.');
+      }
+      if (warehouses.length < 2) {
+        throw StateError('Для перемещения нужны как минимум два доступных склада.');
+      }
+      int? organizationId = organizations.first['id'] as int;
+      int? destinationWarehouseId = warehouses.first['id'] as int;
+      final selection = await showDialog<Map<String, int>>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Параметры перемещения'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<int>(
+                    value: organizationId,
+                    decoration: const InputDecoration(
+                      labelText: 'Организация',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: organizations.map((organization) {
+                      return DropdownMenuItem<int>(
+                        value: organization['id'] as int,
+                        child: Text(
+                          organization['name'] as String,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (value) =>
+                        setDialogState(() => organizationId = value),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: destinationWarehouseId,
+                    decoration: const InputDecoration(
+                      labelText: 'Склад назначения',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: warehouses.map((warehouse) {
+                      return DropdownMenuItem<int>(
+                        value: warehouse['id'] as int,
+                        child: Text(
+                          warehouse['name'] as String,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (value) =>
+                        setDialogState(() => destinationWarehouseId = value),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: organizationId == null ||
+                        destinationWarehouseId == null
+                    ? null
+                    : () => Navigator.pop(dialogContext, {
+                        'organization_id': organizationId!,
+                        'destination_warehouse_id': destinationWarehouseId!,
+                      }),
+                child: const Text('Продолжить'),
+              ),
+            ],
+          ),
+        ),
       );
       if (selection == null || !mounted) return;
+      final organization = organizations.firstWhere(
+        (item) => item['id'] == selection['organization_id'],
+      );
       final id = await widget.repository.createDraft(
-        selectedLocationsByWarehouse: selection,
+        destinationWarehouseId: selection['destination_warehouse_id']!,
+        organizationMoyskladId: organization['moysklad_id'] as String,
+        organizationName: organization['name'] as String,
       );
       if (!mounted) return;
       await Navigator.push<void>(
