@@ -119,7 +119,7 @@ class TransferRepository {
       final now = nowDate.millisecondsSinceEpoch;
       final operationUid = 'transfer-${nowDate.microsecondsSinceEpoch}';
 
-      return db.transaction((txn) async {
+      return await db.transaction((txn) async {
         final existingDrafts = await txn.query(
           'business_operations',
           columns: ['id'],
