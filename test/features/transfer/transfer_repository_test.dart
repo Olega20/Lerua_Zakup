@@ -200,6 +200,36 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
+  test('warehouse overview includes warehouse, place and stock', () async {
+    final (database, repository) = await createTransferRepository();
+    try {
+      final id = await repository.createDraft(
+        destinationWarehouseId: 1,
+        organizationMoyskladId: 'organization-1',
+        organizationName: 'Организация 1',
+      );
+      final line = (await repository.lines(id)).first;
+      final productId = line['product_id'] as int;
+      await (await database.database).insert('product_warehouse_stock', {
+        'product_id': productId,
+        'warehouse_moysklad_id': 'warehouse-1',
+        'warehouse_name': 'Склад назначения',
+        'stock': 30.46,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      });
+
+      final overview = await repository.productWarehouseOverview([productId]);
+
+      expect(overview, hasLength(1));
+      expect(overview.single['warehouse_name'], 'Склад назначения');
+      expect(overview.single['location_name'], 'Место 1');
+      expect(overview.single['stock'], 30.46);
+      expect(overview.single['product_id'], productId);
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
   test('selected source warehouse is remembered for each product', () async {
     final (database, repository) = await createTransferRepository();
     try {
