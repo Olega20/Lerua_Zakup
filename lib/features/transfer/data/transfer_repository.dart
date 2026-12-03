@@ -27,6 +27,16 @@ class TransferRepository {
     );
   }
 
+  Future<Map<String, Object?>?> operation(int operationId) async {
+    final rows = await (await _db).query(
+      'business_operations',
+      where: "id=? AND operation_type='transfer'",
+      whereArgs: [operationId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
   Future<List<Map<String, Object?>>> lines(int operationId) async {
     return (await _db).query(
       'business_operation_lines',
