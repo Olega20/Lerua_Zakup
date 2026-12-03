@@ -486,7 +486,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: FilledButton.tonal(
-                      onPressed: !_employeeNumberDirty || _savingEmployeeNumber
+                      onPressed: _savingEmployeeNumber
                           ? null
                           : () => _saveEmployeeNumber(),
                       child: Text(
