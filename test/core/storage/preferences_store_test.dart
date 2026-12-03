@@ -32,7 +32,8 @@ class FakePreferencesStore implements PreferencesStore {
   Future<String?> readEmployeeNumber() async => storedEmployeeNumber;
 
   @override
-  Future<void> writeEmployeeNumber(String value) async => storedEmployeeNumber = value;
+  Future<void> writeEmployeeNumber(String value) async =>
+      storedEmployeeNumber = value;
 
   @override
   Future<void> clearUserPreferences() async {
