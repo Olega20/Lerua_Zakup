@@ -315,7 +315,13 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Сбросить настройки'));
+    final resetButton = find.text('Сбросить настройки');
+    await tester.scrollUntilVisible(
+      resetButton,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(resetButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Сбросить'));
     await tester.pumpAndSettle();
