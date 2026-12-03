@@ -27,37 +27,60 @@ void main() {
   }
 
   testWidgets(
-    'receiving screen shows one calendar line and editable total amount',
+    'receiving screen shows all lines and submits the record in one action',
     (tester) async {
-      final repository = _EmptyCalendarRepository();
+      List<Map<String, Object?>>? submitted;
       await tester.pumpWidget(
         MaterialApp(
           home: ReceiveGoodsScreen(
-            repository: repository,
-            onConfirm: ({
-              required line,
-              required displayQuantity,
-              required totalAmount,
-            }) async => {'status': 'accepted'},
-            line: {
-              'id': 42,
-              'calendar_date': '2026-11-19',
-              'organization_name': 'ООО Организация',
-              'supplier_name': 'Поставщик',
-              'product_name_snapshot': 'Крепёж',
-              'calendar_quantity': 5,
-              'calendar_uom_name_snapshot': 'шт',
-              'operation_type': 'purchase',
-              'receipt_status': 'not_accepted',
+            onConfirm: ({required items}) async {
+              submitted = items;
+              return {
+                'status': 'accepted',
+                'accepted_documents': 1,
+                'total_documents': 1,
+              };
             },
+            lines: [
+              {
+                'id': 42,
+                'organization_name': 'ООО Организация',
+                'supplier_name_snapshot': 'Поставщик',
+                'product_name_snapshot': 'Крепёж',
+                'calendar_quantity': 5,
+                'calendar_uom_name_snapshot': 'шт',
+                'operation_type': 'purchase',
+                'warehouse_name_snapshot': 'Основной склад',
+                'warehouse_moysklad_id_snapshot': 'store-1',
+                'receipt_status': 'not_accepted',
+              },
+              {
+                'id': 43,
+                'organization_name': 'ООО Организация',
+                'supplier_name_snapshot': 'Поставщик',
+                'product_name_snapshot': 'Саморезы',
+                'calendar_quantity': 10,
+                'calendar_uom_name_snapshot': 'шт',
+                'operation_type': 'order',
+                'warehouse_name_snapshot': 'Основной склад',
+                'warehouse_moysklad_id_snapshot': 'store-1',
+                'receipt_status': 'not_accepted',
+              },
+            ],
           ),
         ),
       );
-      expect(find.text('Приёмка товара'), findsOneWidget);
-      expect(find.text('ООО Организация'), findsOneWidget);
-      expect(find.text('Поставщик'), findsOneWidget);
+      expect(find.text('Приёмка записи'), findsOneWidget);
       expect(find.text('Крепёж'), findsOneWidget);
-      expect(find.text('Подтвердить приёмку'), findsOneWidget);
+      expect(find.text('Саморезы'), findsOneWidget);
+      expect(find.text('Подтвердить приёмку записи'), findsOneWidget);
+
+      await tester.tap(find.text('Подтвердить приёмку записи'));
+      await tester.pumpAndSettle();
+
+      expect(submitted, hasLength(2));
+      expect(submitted!.first['displayQuantity'], 5);
+      expect(submitted!.last['displayQuantity'], 10);
     },
   );
 
