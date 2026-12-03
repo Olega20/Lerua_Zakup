@@ -1103,7 +1103,7 @@ class TransferRecordDialog extends StatelessWidget {
                 title: Text(line['product_name_snapshot'] as String),
                 subtitle: Text(
                   'Количество: ${quantity.endsWith('.0') ? quantity.substring(0, quantity.length - 2) : quantity} ${line['uom_name_snapshot']}'
-                  '\\nИсточник: ${line['warehouse_name_snapshot'] ?? 'Не выбран'}',
+                  '\nИсточник: ${line['warehouse_name_snapshot'] ?? 'Не выбран'}',
                 ),
               );
             },
