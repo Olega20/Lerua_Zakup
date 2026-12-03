@@ -132,6 +132,12 @@ class _FakeApi extends ApiTaskDispatcher {
   bool omitProductUomName = false;
   int supplierSearchRequests = 0;
   int warehouseRequests = 0;
+  int inventoryRequests = 0;
+  int inventoryPositionRequests = 0;
+  String? lastReadQueue;
+  Map<String, String>? lastReadQuery;
+  List<Map<String, dynamic>> inventoryRows = [];
+  List<Map<String, dynamic>> inventoryPositionRows = [];
   List<Map<String, dynamic>> organizationRows = [];
   List<Map<String, dynamic>> stockByStoreRows = [];
   bool failStockByStore = false;
@@ -194,7 +200,20 @@ class _FakeApi extends ApiTaskDispatcher {
     Map<String, String> query = const {},
     Duration timeout = const Duration(minutes: 3),
   }) async {
+    lastReadQueue = logicalQueue;
+    lastReadQuery = query;
     if (path == '/entity/store') warehouseRequests++;
+    if (path == '/entity/inventory') inventoryRequests++;
+    if (path.endsWith('/positions')) inventoryPositionRequests++;
+    if (path == '/entity/inventory') {
+      return {'rows': inventoryRows, 'meta': {'size': inventoryRows.length}};
+    }
+    if (path.endsWith('/positions')) {
+      return {
+        'rows': inventoryPositionRows,
+        'meta': {'size': inventoryPositionRows.length},
+      };
+    }
     if (failService && path == '/entity/service') {
       throw StateError('network');
     }
@@ -427,7 +446,7 @@ void main() {
   test(
     'remote MoySklad inventories are fetched live and not stored locally',
     () async {
-      directTransport.inventoryRows = [
+      api.inventoryRows = [
         {
           'id': 'remote-inventory-1',
           'name': 'Пересчёт склада',
@@ -444,7 +463,7 @@ void main() {
   );
 
   test('remote inventory position updates use PUT and are journaled', () async {
-    directTransport.inventoryPositionRows = [
+    api.inventoryPositionRows = [
       {
         'id': 'position-1',
         'quantity': 3,
@@ -455,6 +474,8 @@ void main() {
       'remote-inventory-1',
     );
     expect(positions.single['id'], 'position-1');
+    expect(api.inventoryPositionRequests, 1);
+    expect(directTransport.calls, 0);
 
     await repository.updateMoySkladInventoryPosition(
       inventoryId: 'remote-inventory-1',
@@ -474,18 +495,18 @@ void main() {
   });
 
   test(
-    'warehouse sync fetches directly without using the API task dispatcher',
+    'warehouse sync uses the shared API task dispatcher',
     () async {
       await repository.syncWarehouses();
 
-      expect(directTransport.calls, 1);
-      expect(directTransport.lastUri!.path, '/api/remap/1.2/entity/store');
-      expect(directTransport.lastUri!.queryParameters, {
+      expect(directTransport.calls, 0);
+      expect(api.warehouseRequests, 1);
+      expect(api.lastReadQueue, 'warehouses');
+      expect(api.lastReadQuery, {
         'limit': '100',
         'offset': '0',
         'filter': 'archived=false',
       });
-      expect(api.warehouseRequests, 0);
       final warehouses = await repository.warehouses();
       expect(warehouses, hasLength(1));
       expect(warehouses.single['moysklad_id'], 'direct-store-1');
