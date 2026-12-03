@@ -1863,11 +1863,14 @@ class ReferenceDataRepository {
     String search = '',
     String status = 'current',
   }) => _db.then(
-    (d) => d.query(
-      'suppliers',
-      where: 'relevance_status=? AND name LIKE ?',
-      whereArgs: [status, '%${search.trim()}%'],
-      orderBy: 'name COLLATE NOCASE',
+    (d) => d.rawQuery(
+      '''SELECT s.*, o.name AS organization_name
+         FROM suppliers s
+         LEFT JOIN payment_methods p ON p.id=s.payment_method_id
+         LEFT JOIN organizations o ON o.id=p.organization_id
+         WHERE s.relevance_status=? AND s.name LIKE ?
+         ORDER BY s.name COLLATE NOCASE''',
+      [status, '%${search.trim()}%'],
     ),
   );
   Future<void> setSupplierStatus(int id, String status) => _db.then(
