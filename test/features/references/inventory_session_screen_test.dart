@@ -31,8 +31,6 @@ class _MemoryInventoryRepository extends ReferenceDataRepository {
           tokenStore: _TokenStore(),
           internet: const Stream<bool>.empty(),
         ),
-        directApiClient: MoySkladApiClient(),
-        tokenStore: _TokenStore(),
       );
 
   final List<Map<String, Object?>> lines = [
