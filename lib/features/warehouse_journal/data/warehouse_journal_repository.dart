@@ -24,6 +24,9 @@ class WarehouseJournalRepository {
   final WarehouseLogRepository? warehouseLog;
   Future<Database> get _db => database.database;
 
+  Future<void> recordFailure(String component, Object error) =>
+      _recordError(component, error);
+
   Future<void> _recordError(String component, Object error) async {
     try {
       if (warehouseLog == null) {
