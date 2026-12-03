@@ -60,7 +60,7 @@ class PurchaseRepository {
       if (selectedLocationIds.isEmpty) {
         throw StateError('Выберите хотя бы одно место хранения.');
       }
-      return db.transaction((txn) async {
+      return await db.transaction((txn) async {
         final existingDrafts = await txn.query(
           'business_operations',
           columns: ['id'],
