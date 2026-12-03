@@ -106,8 +106,13 @@ class TransferRepository {
         WHERE p.is_transfer=1
           AND p.relevance_status='relevant'
           AND p.is_archived=0 AND p.is_present=1
+          AND EXISTS (
+            SELECT 1 FROM product_storage_assignments target_assignment
+            WHERE target_assignment.product_id=p.id
+              AND target_assignment.warehouse_id=?
+          )
         ORDER BY p.name COLLATE NOCASE
-      ''');
+      ''', [destinationWarehouseId]);
       if (products.isEmpty) {
         throw StateError('Нет актуальных товаров с маркером «Перемещение».');
       }
