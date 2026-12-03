@@ -69,7 +69,12 @@ void main() {
       final productsColumns = await db.rawQuery('PRAGMA table_info(products)');
       expect(
         productsColumns.map((row) => row['name']),
-        containsAll(['is_purchase', 'is_order', 'is_transfer', 'purchase_price']),
+        containsAll([
+          'is_purchase',
+          'is_order',
+          'is_transfer',
+          'purchase_price',
+        ]),
       );
       final supplierColumns = await db.rawQuery('PRAGMA table_info(suppliers)');
       expect(

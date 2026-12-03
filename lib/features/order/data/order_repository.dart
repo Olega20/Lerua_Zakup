@@ -42,35 +42,39 @@ class OrderRepository {
     required Map<int, Set<int>> selectedLocationsByWarehouse,
   }) async {
     try {
-    final db = await _db;
-    final nowDate = DateTime.now();
-    final calendarDate = DateTime(nowDate.year, nowDate.month, nowDate.day + 1);
-    final dateText =
-        '${calendarDate.year.toString().padLeft(4, '0')}-${calendarDate.month.toString().padLeft(2, '0')}-${calendarDate.day.toString().padLeft(2, '0')}';
-    final now = nowDate.millisecondsSinceEpoch;
-    final operationUid = 'order-${DateTime.now().microsecondsSinceEpoch}';
-    final selectedLocationIds = selectedLocationsByWarehouse.values
-        .expand((ids) => ids)
-        .toSet()
-        .toList();
-    if (selectedLocationIds.isEmpty) {
-      throw StateError('Выберите хотя бы одно место хранения.');
-    }
-    return db.transaction((txn) async {
-      final existingDrafts = await txn.query(
-        'business_operations',
-        columns: ['id'],
-        where: "operation_type = 'order' AND business_status = 'draft'",
+      final db = await _db;
+      final nowDate = DateTime.now();
+      final calendarDate = DateTime(
+        nowDate.year,
+        nowDate.month,
+        nowDate.day + 1,
       );
-      if (existingDrafts.length >= 3) {
-        throw StateError('Можно иметь не более трёх черновиков заказа.');
+      final dateText =
+          '${calendarDate.year.toString().padLeft(4, '0')}-${calendarDate.month.toString().padLeft(2, '0')}-${calendarDate.day.toString().padLeft(2, '0')}';
+      final now = nowDate.millisecondsSinceEpoch;
+      final operationUid = 'order-${DateTime.now().microsecondsSinceEpoch}';
+      final selectedLocationIds = selectedLocationsByWarehouse.values
+          .expand((ids) => ids)
+          .toSet()
+          .toList();
+      if (selectedLocationIds.isEmpty) {
+        throw StateError('Выберите хотя бы одно место хранения.');
       }
+      return db.transaction((txn) async {
+        final existingDrafts = await txn.query(
+          'business_operations',
+          columns: ['id'],
+          where: "operation_type = 'order' AND business_status = 'draft'",
+        );
+        if (existingDrafts.length >= 3) {
+          throw StateError('Можно иметь не более трёх черновиков заказа.');
+        }
 
-      final placeholders = List.filled(
-        selectedLocationIds.length,
-        '?',
-      ).join(',');
-      final products = await txn.rawQuery('''
+        final placeholders = List.filled(
+          selectedLocationIds.length,
+          '?',
+        ).join(',');
+        final products = await txn.rawQuery('''
         SELECT p.id,p.moysklad_id,p.name,p.uom_name,
                psa.warehouse_id,w.name AS warehouse_name,
                psa.storage_location_id,sl.name AS storage_location_name,
@@ -89,45 +93,49 @@ class OrderRepository {
           AND psa.storage_location_id IN ($placeholders)
         ORDER BY w.name COLLATE NOCASE,sl.sort_order,sl.name COLLATE NOCASE,p.name COLLATE NOCASE
         ''', selectedLocationIds);
-      if (products.isEmpty) {
-        throw StateError(
-          'В выбранных местах хранения нет актуальных товаров с маркером «Заказ».',
-        );
-      }
+        if (products.isEmpty) {
+          throw StateError(
+            'В выбранных местах хранения нет актуальных товаров с маркером «Заказ».',
+          );
+        }
 
-      final operationId = await txn.insert('business_operations', {
-        'operation_uid': operationUid,
-        'operation_type': 'order',
-        'business_status': 'draft',
-        'payload_json': jsonEncode({
-          'selected_location_ids': selectedLocationIds,
-          'selected_warehouse_ids': selectedLocationsByWarehouse.keys.toList(),
-        }),
-        'calendar_date': dateText,
-        'created_at': now,
-        'updated_at': now,
-      });
-      for (final product in products) {
-        await txn.insert('business_operation_lines', {
-          'operation_id': operationId,
-          'product_id': product['id'],
-          'product_moysklad_id_snapshot': product['moysklad_id'],
-          'product_name_snapshot': product['name'],
-          'quantity': 0,
-          'uom_name_snapshot': product['uom_name'] ?? 'Не указано',
-          'warehouse_id': product['warehouse_id'],
-          'warehouse_name_snapshot': product['warehouse_name'],
-          'storage_location_id': product['storage_location_id'],
-          'storage_location_name_snapshot': product['storage_location_name'],
-          'supplier_id': product['supplier_id'],
-          'supplier_name_snapshot': product['supplier_name'],
+        final operationId = await txn.insert('business_operations', {
+          'operation_uid': operationUid,
+          'operation_type': 'order',
+          'business_status': 'draft',
+          'payload_json': jsonEncode({
+            'selected_location_ids': selectedLocationIds,
+            'selected_warehouse_ids': selectedLocationsByWarehouse.keys
+                .toList(),
+          }),
+          'calendar_date': dateText,
+          'created_at': now,
+          'updated_at': now,
         });
-      }
-      return operationId;
-    });
+        for (final product in products) {
+          await txn.insert('business_operation_lines', {
+            'operation_id': operationId,
+            'product_id': product['id'],
+            'product_moysklad_id_snapshot': product['moysklad_id'],
+            'product_name_snapshot': product['name'],
+            'quantity': 0,
+            'uom_name_snapshot': product['uom_name'] ?? 'Не указано',
+            'warehouse_id': product['warehouse_id'],
+            'warehouse_name_snapshot': product['warehouse_name'],
+            'storage_location_id': product['storage_location_id'],
+            'storage_location_name_snapshot': product['storage_location_name'],
+            'supplier_id': product['supplier_id'],
+            'supplier_name_snapshot': product['supplier_name'],
+          });
+        }
+        return operationId;
+      });
     } catch (error) {
       if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure('Создание черновика заказа', error);
+        await warehouseJournal?.recordFailure(
+          'Создание черновика заказа',
+          error,
+        );
       }
       rethrow;
     }
@@ -143,44 +151,47 @@ class OrderRepository {
     double? conversionFactor,
   }) async {
     try {
-    if (!quantity.isFinite || quantity < 0) {
-      throw ArgumentError.value(quantity, 'quantity');
-    }
-    final db = await _db;
-    await db.transaction((txn) async {
-      final operations = await txn.query(
-        'business_operations',
-        columns: ['id'],
-        where: "id = ? AND operation_type = 'order' AND business_status IN ('draft', 'completed')",
-        whereArgs: [operationId],
-        limit: 1,
-      );
-      if (operations.isEmpty) {
-        throw StateError('Черновик заказа не найден или уже завершён.');
+      if (!quantity.isFinite || quantity < 0) {
+        throw ArgumentError.value(quantity, 'quantity');
       }
-      final changed = await txn.update(
-        'business_operation_lines',
-        {
-          'quantity': quantity,
-          'display_quantity': displayQuantity ?? quantity,
-          'display_uom_name_snapshot': displayUomName,
-          'custom_unit_id_snapshot': customUnitId,
-          'conversion_factor_snapshot': conversionFactor ?? 1,
-        },
-        where: 'id = ? AND operation_id = ?',
-        whereArgs: [lineId, operationId],
-      );
-      if (changed != 1) throw StateError('Строка заказа не найдена.');
-      await txn.update(
-        'business_operations',
-        {'updated_at': DateTime.now().millisecondsSinceEpoch},
-        where: 'id = ?',
-        whereArgs: [operationId],
-      );
-    });
+      final db = await _db;
+      await db.transaction((txn) async {
+        final operations = await txn.query(
+          'business_operations',
+          columns: ['id'],
+          where: "id = ? AND operation_type = 'order' AND business_status IN ('draft', 'completed')",
+          whereArgs: [operationId],
+          limit: 1,
+        );
+        if (operations.isEmpty) {
+          throw StateError('Черновик заказа не найден или уже завершён.');
+        }
+        final changed = await txn.update(
+          'business_operation_lines',
+          {
+            'quantity': quantity,
+            'display_quantity': displayQuantity ?? quantity,
+            'display_uom_name_snapshot': displayUomName,
+            'custom_unit_id_snapshot': customUnitId,
+            'conversion_factor_snapshot': conversionFactor ?? 1,
+          },
+          where: 'id = ? AND operation_id = ?',
+          whereArgs: [lineId, operationId],
+        );
+        if (changed != 1) throw StateError('Строка заказа не найдена.');
+        await txn.update(
+          'business_operations',
+          {'updated_at': DateTime.now().millisecondsSinceEpoch},
+          where: 'id = ?',
+          whereArgs: [operationId],
+        );
+      });
     } catch (error) {
       if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure('Изменение количества заказа', error);
+        await warehouseJournal?.recordFailure(
+          'Изменение количества заказа',
+          error,
+        );
       }
       rethrow;
     }
@@ -214,15 +225,15 @@ class OrderRepository {
 
   Future<void> deleteOrder(int operationId) async {
     try {
-    final db = await _db;
-    final changed = await db.delete(
-      'business_operations',
-      where: "id = ? AND operation_type = 'order' AND business_status IN ('draft', 'completed')",
-      whereArgs: [operationId],
-    );
-    if (changed != 1) {
-      throw StateError('Заказ не найден или её нельзя удалить.');
-    }
+      final db = await _db;
+      final changed = await db.delete(
+        'business_operations',
+        where: "id = ? AND operation_type = 'order' AND business_status IN ('draft', 'completed')",
+        whereArgs: [operationId],
+      );
+      if (changed != 1) {
+        throw StateError('Заказ не найден или её нельзя удалить.');
+      }
     } catch (error) {
       if (error is DatabaseException) {
         await warehouseJournal?.recordFailure('Удаление заказа', error);

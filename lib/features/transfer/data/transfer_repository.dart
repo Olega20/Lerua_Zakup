@@ -102,35 +102,35 @@ class TransferRepository {
     required String organizationName,
   }) async {
     try {
-    final db = await _db;
-    final destinationRows = await db.query(
-      'warehouses',
-      where: 'id=? AND is_present=1 AND is_archived=0',
-      whereArgs: [destinationWarehouseId],
-      limit: 1,
-    );
-    if (destinationRows.isEmpty) {
-      throw StateError('Склад назначения не найден или недоступен.');
-    }
-    final destination = destinationRows.first;
-    final nowDate = DateTime.now();
-    final dateText =
-        '${nowDate.year.toString().padLeft(4, '0')}-${nowDate.month.toString().padLeft(2, '0')}-${nowDate.day.toString().padLeft(2, '0')}';
-    final now = nowDate.millisecondsSinceEpoch;
-    final operationUid = 'transfer-${nowDate.microsecondsSinceEpoch}';
-
-    return db.transaction((txn) async {
-      final existingDrafts = await txn.query(
-        'business_operations',
-        columns: ['id'],
-        where: "operation_type='transfer' AND business_status='draft'",
+      final db = await _db;
+      final destinationRows = await db.query(
+        'warehouses',
+        where: 'id=? AND is_present=1 AND is_archived=0',
+        whereArgs: [destinationWarehouseId],
+        limit: 1,
       );
-      if (existingDrafts.length >= 3) {
-        throw StateError('Можно иметь не более трёх черновиков перемещения.');
+      if (destinationRows.isEmpty) {
+        throw StateError('Склад назначения не найден или недоступен.');
       }
+      final destination = destinationRows.first;
+      final nowDate = DateTime.now();
+      final dateText =
+          '${nowDate.year.toString().padLeft(4, '0')}-${nowDate.month.toString().padLeft(2, '0')}-${nowDate.day.toString().padLeft(2, '0')}';
+      final now = nowDate.millisecondsSinceEpoch;
+      final operationUid = 'transfer-${nowDate.microsecondsSinceEpoch}';
 
-      final products = await txn.rawQuery(
-        '''
+      return db.transaction((txn) async {
+        final existingDrafts = await txn.query(
+          'business_operations',
+          columns: ['id'],
+          where: "operation_type='transfer' AND business_status='draft'",
+        );
+        if (existingDrafts.length >= 3) {
+          throw StateError('Можно иметь не более трёх черновиков перемещения.');
+        }
+
+        final products = await txn.rawQuery(
+          '''
         SELECT p.id,p.moysklad_id,p.name,p.uom_name,
                CASE WHEN w.id IS NULL THEN NULL ELSE pref.warehouse_id END AS preferred_source_warehouse_id,
                w.name AS preferred_source_warehouse_name
@@ -149,49 +149,53 @@ class TransferRepository {
           )
         ORDER BY p.name COLLATE NOCASE
       ''',
-        [destinationWarehouseId],
-      );
-      if (products.isEmpty) {
-        throw StateError('Нет актуальных товаров с маркером «Перемещение».');
-      }
+          [destinationWarehouseId],
+        );
+        if (products.isEmpty) {
+          throw StateError('Нет актуальных товаров с маркером «Перемещение».');
+        }
 
-      final operationId = await txn.insert('business_operations', {
-        'operation_uid': operationUid,
-        'operation_type': 'transfer',
-        'business_status': 'draft',
-        'organization_moysklad_id_snapshot': organizationMoyskladId,
-        'organization_name_snapshot': organizationName,
-        'payload_json': jsonEncode({
-          'name': '',
-          'destination_warehouse_id': destinationWarehouseId,
-          'destination_warehouse_moysklad_id': destination['moysklad_id'],
-          'destination_warehouse_name': destination['name'],
-        }),
-        'calendar_date': dateText,
-        'created_at': now,
-        'updated_at': now,
-      });
-      for (final product in products) {
-        await txn.insert('business_operation_lines', {
-          'operation_id': operationId,
-          'product_id': product['id'],
-          'product_moysklad_id_snapshot': product['moysklad_id'],
-          'product_name_snapshot': product['name'],
-          'quantity': 0,
-          'uom_name_snapshot': product['uom_name'] ?? 'Не указано',
-          'warehouse_id': product['preferred_source_warehouse_id'],
-          'warehouse_name_snapshot': product['preferred_source_warehouse_name'],
-          'storage_location_id': null,
-          'storage_location_name_snapshot': null,
-          'supplier_id': null,
-          'supplier_name_snapshot': null,
+        final operationId = await txn.insert('business_operations', {
+          'operation_uid': operationUid,
+          'operation_type': 'transfer',
+          'business_status': 'draft',
+          'organization_moysklad_id_snapshot': organizationMoyskladId,
+          'organization_name_snapshot': organizationName,
+          'payload_json': jsonEncode({
+            'name': '',
+            'destination_warehouse_id': destinationWarehouseId,
+            'destination_warehouse_moysklad_id': destination['moysklad_id'],
+            'destination_warehouse_name': destination['name'],
+          }),
+          'calendar_date': dateText,
+          'created_at': now,
+          'updated_at': now,
         });
-      }
-      return operationId;
-    });
+        for (final product in products) {
+          await txn.insert('business_operation_lines', {
+            'operation_id': operationId,
+            'product_id': product['id'],
+            'product_moysklad_id_snapshot': product['moysklad_id'],
+            'product_name_snapshot': product['name'],
+            'quantity': 0,
+            'uom_name_snapshot': product['uom_name'] ?? 'Не указано',
+            'warehouse_id': product['preferred_source_warehouse_id'],
+            'warehouse_name_snapshot':
+                product['preferred_source_warehouse_name'],
+            'storage_location_id': null,
+            'storage_location_name_snapshot': null,
+            'supplier_id': null,
+            'supplier_name_snapshot': null,
+          });
+        }
+        return operationId;
+      });
     } catch (error) {
       if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure('Создание черновика перемещения', error);
+        await warehouseJournal?.recordFailure(
+          'Создание черновика перемещения',
+          error,
+        );
       }
       rethrow;
     }
@@ -204,60 +208,63 @@ class TransferRepository {
     required int warehouseId,
   }) async {
     try {
-    final db = await _db;
-    await db.transaction((txn) async {
-      final warehouses = await txn.query(
-        'warehouses',
-        where: 'id=? AND is_present=1 AND is_archived=0',
-        whereArgs: [warehouseId],
-        limit: 1,
-      );
-      if (warehouses.isEmpty) {
-        throw StateError('Склад-источник не найден или недоступен.');
-      }
-      final operation = await txn.query(
-        'business_operations',
-        columns: ['id', 'payload_json'],
-        where: "id=? AND operation_type='transfer' AND business_status IN ('draft','completed')",
-        whereArgs: [operationId],
-        limit: 1,
-      );
-      if (operation.isEmpty) throw StateError('Перемещение не найдено.');
-      final payload = jsonDecode(
-        operation.first['payload_json'] as String,
-      ) as Map<String, dynamic>;
-      if (payload['destination_warehouse_id'] == warehouseId) {
-        throw StateError(
-          'Склад-источник не может совпадать со складом назначения.',
+      final db = await _db;
+      await db.transaction((txn) async {
+        final warehouses = await txn.query(
+          'warehouses',
+          where: 'id=? AND is_present=1 AND is_archived=0',
+          whereArgs: [warehouseId],
+          limit: 1,
         );
-      }
-      final changed = await txn.update(
-        'business_operation_lines',
-        {
+        if (warehouses.isEmpty) {
+          throw StateError('Склад-источник не найден или недоступен.');
+        }
+        final operation = await txn.query(
+          'business_operations',
+          columns: ['id', 'payload_json'],
+          where: "id=? AND operation_type='transfer' AND business_status IN ('draft','completed')",
+          whereArgs: [operationId],
+          limit: 1,
+        );
+        if (operation.isEmpty) throw StateError('Перемещение не найдено.');
+        final payload = jsonDecode(
+          operation.first['payload_json'] as String,
+        ) as Map<String, dynamic>;
+        if (payload['destination_warehouse_id'] == warehouseId) {
+          throw StateError(
+            'Склад-источник не может совпадать со складом назначения.',
+          );
+        }
+        final changed = await txn.update(
+          'business_operation_lines',
+          {
+            'warehouse_id': warehouseId,
+            'warehouse_name_snapshot': warehouses.first['name'],
+            'storage_location_id': null,
+            'storage_location_name_snapshot': null,
+          },
+          where: 'id=? AND operation_id=? AND product_id=?',
+          whereArgs: [lineId, operationId, productId],
+        );
+        if (changed != 1) throw StateError('Позиция перемещения не найдена.');
+        await txn.insert('product_transfer_source_preferences', {
+          'product_id': productId,
           'warehouse_id': warehouseId,
-          'warehouse_name_snapshot': warehouses.first['name'],
-          'storage_location_id': null,
-          'storage_location_name_snapshot': null,
-        },
-        where: 'id=? AND operation_id=? AND product_id=?',
-        whereArgs: [lineId, operationId, productId],
-      );
-      if (changed != 1) throw StateError('Позиция перемещения не найдена.');
-      await txn.insert('product_transfer_source_preferences', {
-        'product_id': productId,
-        'warehouse_id': warehouseId,
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await txn.update(
-        'business_operations',
-        {'updated_at': DateTime.now().millisecondsSinceEpoch},
-        where: 'id=?',
-        whereArgs: [operationId],
-      );
-    });
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.update(
+          'business_operations',
+          {'updated_at': DateTime.now().millisecondsSinceEpoch},
+          where: 'id=?',
+          whereArgs: [operationId],
+        );
+      });
     } catch (error) {
       if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure('Изменение склада-источника перемещения', error);
+        await warehouseJournal?.recordFailure(
+          'Изменение склада-источника перемещения',
+          error,
+        );
       }
       rethrow;
     }
@@ -273,44 +280,47 @@ class TransferRepository {
     double? conversionFactor,
   }) async {
     try {
-    if (!quantity.isFinite || quantity < 0) {
-      throw ArgumentError.value(quantity, 'quantity');
-    }
-    final db = await _db;
-    await db.transaction((txn) async {
-      final operations = await txn.query(
-        'business_operations',
-        columns: ['id'],
-        where: "id = ? AND operation_type = 'transfer' AND business_status IN ('draft', 'completed')",
-        whereArgs: [operationId],
-        limit: 1,
-      );
-      if (operations.isEmpty) {
-        throw StateError('Черновик перемещения не найден или уже завершён.');
+      if (!quantity.isFinite || quantity < 0) {
+        throw ArgumentError.value(quantity, 'quantity');
       }
-      final changed = await txn.update(
-        'business_operation_lines',
-        {
-          'quantity': quantity,
-          'display_quantity': displayQuantity ?? quantity,
-          'display_uom_name_snapshot': displayUomName,
-          'custom_unit_id_snapshot': customUnitId,
-          'conversion_factor_snapshot': conversionFactor ?? 1,
-        },
-        where: 'id = ? AND operation_id = ?',
-        whereArgs: [lineId, operationId],
-      );
-      if (changed != 1) throw StateError('Строка перемещения не найдена.');
-      await txn.update(
-        'business_operations',
-        {'updated_at': DateTime.now().millisecondsSinceEpoch},
-        where: 'id = ?',
-        whereArgs: [operationId],
-      );
-    });
+      final db = await _db;
+      await db.transaction((txn) async {
+        final operations = await txn.query(
+          'business_operations',
+          columns: ['id'],
+          where: "id = ? AND operation_type = 'transfer' AND business_status IN ('draft', 'completed')",
+          whereArgs: [operationId],
+          limit: 1,
+        );
+        if (operations.isEmpty) {
+          throw StateError('Черновик перемещения не найден или уже завершён.');
+        }
+        final changed = await txn.update(
+          'business_operation_lines',
+          {
+            'quantity': quantity,
+            'display_quantity': displayQuantity ?? quantity,
+            'display_uom_name_snapshot': displayUomName,
+            'custom_unit_id_snapshot': customUnitId,
+            'conversion_factor_snapshot': conversionFactor ?? 1,
+          },
+          where: 'id = ? AND operation_id = ?',
+          whereArgs: [lineId, operationId],
+        );
+        if (changed != 1) throw StateError('Строка перемещения не найдена.');
+        await txn.update(
+          'business_operations',
+          {'updated_at': DateTime.now().millisecondsSinceEpoch},
+          where: 'id = ?',
+          whereArgs: [operationId],
+        );
+      });
     } catch (error) {
       if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure('Изменение количества перемещения', error);
+        await warehouseJournal?.recordFailure(
+          'Изменение количества перемещения',
+          error,
+        );
       }
       rethrow;
     }
@@ -343,15 +353,15 @@ class TransferRepository {
 
   Future<void> deleteTransfer(int operationId) async {
     try {
-    final db = await _db;
-    final changed = await db.delete(
-      'business_operations',
-      where: "id = ? AND operation_type = 'transfer' AND business_status IN ('draft', 'completed')",
-      whereArgs: [operationId],
-    );
-    if (changed != 1) {
-      throw StateError('Перемещение не найдено или его нельзя удалить.');
-    }
+      final db = await _db;
+      final changed = await db.delete(
+        'business_operations',
+        where: "id = ? AND operation_type = 'transfer' AND business_status IN ('draft', 'completed')",
+        whereArgs: [operationId],
+      );
+      if (changed != 1) {
+        throw StateError('Перемещение не найдено или его нельзя удалить.');
+      }
     } catch (error) {
       if (error is DatabaseException) {
         await warehouseJournal?.recordFailure('Удаление перемещения', error);
