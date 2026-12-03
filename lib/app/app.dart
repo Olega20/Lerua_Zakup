@@ -211,6 +211,10 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       await _referenceDataRepository.syncWarehouses();
       await _referenceDataRepository.syncOrganizations();
     } catch (error) {
+      if (error is PartialReferenceSyncException) {
+        if (mounted) _snackbarService.show(context, error.message);
+        return;
+      }
       await EmergencyDiagnosticSink.record('App.referenceStartupSync', error);
     }
   }
