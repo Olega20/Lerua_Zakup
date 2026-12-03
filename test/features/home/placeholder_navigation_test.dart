@@ -21,6 +21,10 @@ class _Preferences implements PreferencesStore {
   @override
   Future<void> writeSeedColor(int argb) async {}
   @override
+  Future<String?> readEmployeeNumber() async => null;
+  @override
+  Future<void> writeEmployeeNumber(String value) async {}
+  @override
   Future<void> clearUserPreferences() async {}
 }
 
