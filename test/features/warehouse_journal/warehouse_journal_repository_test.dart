@@ -224,4 +224,52 @@ void main() {
       await database.close();
     }
   });
+  test('completing an existing purchase records its journal entry atomically and idempotently', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      final operationId = await db.insert('business_operations', {
+        'operation_uid': 'purchase-complete-1',
+        'operation_type': 'purchase',
+        'business_status': 'draft',
+        'payload_json': '{}',
+        'calendar_date': '2026-12-04',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': operationId,
+        'product_moysklad_id_snapshot': 'product-1',
+        'product_name_snapshot': 'Шуруп',
+        'quantity': 5,
+        'uom_name_snapshot': 'шт',
+      });
+      final repo = WarehouseJournalRepository(database: database);
+
+      final first = await repo.completeOperation(
+        operationId: operationId,
+        operationType: 'purchase',
+        summary: 'Закупка',
+      );
+      final second = await repo.completeOperation(
+        operationId: operationId,
+        operationType: 'purchase',
+        summary: 'Повторное завершение',
+      );
+
+      expect(second.journalEntryId, first.journalEntryId);
+      expect(
+        (await db.query('business_operations', where: 'id=?', whereArgs: [operationId])).single['business_status'],
+        'completed',
+      );
+      expect(await repo.latestEntries(), hasLength(1));
+      expect(await repo.events(first.journalEntryId), hasLength(2));
+    } finally {
+      await database.close();
+    }
+  });
+
 }
