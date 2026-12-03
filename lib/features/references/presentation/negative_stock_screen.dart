@@ -18,6 +18,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
   String search = '';
   bool loading = true;
   bool posting = false;
+  bool showAllProducts = false;
 
   String keyOf(Map<String, Object?> row) =>
       row['product_id'].toString() +
@@ -38,7 +39,10 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
     try {
       if (synchronize) await widget.repository.syncProducts();
       final result = await Future.wait([
-        widget.repository.negativeStockItems(search: search),
+        widget.repository.negativeStockItems(
+          search: search,
+          includeOther: showAllProducts,
+        ),
         widget.repository.misplacedStockItems(search: search),
         widget.repository.organizations(),
       ]);
@@ -328,6 +332,20 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
             ),
             onChanged: (value) {
               search = value;
+              load();
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Актуальные')),
+              ButtonSegment(value: true, label: Text('Все товары')),
+            ],
+            selected: {showAllProducts},
+            onSelectionChanged: (value) {
+              setState(() => showAllProducts = value.first);
               load();
             },
           ),
