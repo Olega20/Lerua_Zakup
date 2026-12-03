@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
+import '../../warehouse_journal/data/warehouse_journal_repository.dart';
 
 /// Local lifecycle and immutable snapshots for purchase drafts and records.
 class PurchaseRepository {
-  PurchaseRepository({required this.database});
+  PurchaseRepository({required this.database, this.warehouseJournal});
 
   final AppDatabase database;
+  final WarehouseJournalRepository? warehouseJournal;
   Future<Database> get _db => database.database;
 
   Future<List<Map<String, Object?>>> drafts() async {
@@ -171,6 +173,15 @@ class PurchaseRepository {
   }
 
   Future<void> completeDraft(int operationId) async {
+    final journal = warehouseJournal;
+    if (journal != null) {
+      await journal.completeOperation(
+        operationId: operationId,
+        operationType: 'purchase',
+        summary: 'Закупка',
+      );
+      return;
+    }
     final db = await _db;
     final changed = await db.update(
       'business_operations',
@@ -182,7 +193,7 @@ class PurchaseRepository {
       whereArgs: [operationId],
     );
     if (changed != 1) {
-      throw StateError('Черновик закупки не найден или уже завершён.');
+      throw StateError('Черновик закупка не найден или уже завершён.');
     }
   }
 
