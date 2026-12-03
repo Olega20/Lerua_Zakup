@@ -1399,5 +1399,4 @@ void main() {
       expect(organizations.single['name'], 'ООО Пример Новое');
     },
   );
-
 }
