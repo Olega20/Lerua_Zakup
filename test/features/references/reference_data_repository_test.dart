@@ -343,7 +343,7 @@ void main() {
             'warehouses',
             columns: ['id'],
             where: 'moysklad_id=?',
-            whereArgs: [index == 0 ? 'w-1' : 'w-1'],
+            whereArgs: ['w-1'],
             limit: 1,
           )).single['id'],
           'warehouse_name_snapshot': 'Склад 1',
