@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -472,12 +474,22 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                       .where((line) => line['received_at'] != null)
                       .toList();
                   final groups = <String, List<Map<String, Object?>>>{};
+                  final transferGroups = <String, List<Map<String, Object?>>>{};
                   for (final line in pendingLines) {
-                    final cardKey =
-                        '${line['supplier_id']}:${line['supplier_calendar_date']}';
-                    groups.putIfAbsent(cardKey, () => []).add(line);
+                    if (line['operation_type'] == 'transfer') {
+                      final transferKey = line['operation_id'].toString();
+                      transferGroups
+                          .putIfAbsent(transferKey, () => [])
+                          .add(line);
+                    } else {
+                      final cardKey =
+                          '${line['supplier_id']}:${line['supplier_calendar_date']}';
+                      groups.putIfAbsent(cardKey, () => []).add(line);
+                    }
                   }
-                  if (groups.isEmpty && receivedLines.isEmpty) {
+                  if (groups.isEmpty &&
+                      transferGroups.isEmpty &&
+                      receivedLines.isEmpty) {
                     return Center(
                       child: Text(
                         'Нет операций за этот день',
@@ -495,6 +507,68 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
+                      for (final entry in transferGroups.entries)
+                        Builder(
+                          builder: (context) {
+                            final transferLines = entry.value;
+                            final first = transferLines.first;
+                            final destination = _calendarTransferDestination(first);
+                            final organization =
+                                first['organization_name'] as String? ?? '';
+                            final sourceGroups =
+                                <String, List<Map<String, Object?>>>{};
+                            for (final line in transferLines) {
+                              final sourceKey =
+                                  '${line['warehouse_id'] ?? 'none'}:${line['warehouse_name_snapshot'] ?? 'Склад-источник не указан'}';
+                              sourceGroups
+                                  .putIfAbsent(sourceKey, () => [])
+                                  .add(line);
+                            }
+                            return Card(
+                              child: ExpansionTile(
+                                initiallyExpanded: false,
+                                leading: const Icon(Icons.swap_horiz),
+                                title: Text('Перемещение → $destination'),
+                                subtitle: Text(
+                                  '${transferLines.length} позиций • ${_dateLabel(DateTime.tryParse(first['calendar_date'] as String? ?? '') ?? _selectedDate)}'
+                                  '${organization.isEmpty ? '' : ' • $organization'}',
+                                ),
+                                children: [
+                                  for (final source in sourceGroups.entries)
+                                    ExpansionTile(
+                                      tilePadding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                      ),
+                                      title: Text(
+                                        source.value.first['warehouse_name_snapshot']
+                                                as String? ??
+                                            'Склад-источник не указан',
+                                      ),
+                                      subtitle: Text(
+                                        '${source.value.length} позиций',
+                                      ),
+                                      children: [
+                                        for (final line in source.value)
+                                          ListTile(
+                                            dense: true,
+                                            title: Text(
+                                              line['product_name_snapshot']
+                                                  as String,
+                                            ),
+                                            subtitle: Text(
+                                              _quantityLabel(
+                                                line['calendar_quantity'],
+                                                line['calendar_uom_name_snapshot'],
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       for (final entry in groups.entries)
                         Builder(
                           builder: (context) {
@@ -1176,6 +1250,18 @@ class _ReceivingInput extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+String _calendarTransferDestination(Map<String, Object?> line) {
+  final raw = line['operation_payload_json'];
+  if (raw is! String) return 'Склад назначения не указан';
+  try {
+    final payload = jsonDecode(raw) as Map<String, dynamic>;
+    return payload['destination_warehouse_name'] as String? ??
+        'Склад назначения не указан';
+  } catch (_) {
+    return 'Склад назначения не указан';
   }
 }
 
