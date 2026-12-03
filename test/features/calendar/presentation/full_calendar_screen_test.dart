@@ -72,6 +72,11 @@ void main() {
       );
       expect(find.text('Приёмка записи'), findsOneWidget);
       expect(find.text('Крепёж'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Саморезы'),
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Саморезы'), findsOneWidget);
       expect(find.text('Подтвердить приёмку записи'), findsOneWidget);
 
