@@ -198,6 +198,12 @@ class _ActionListTile extends StatelessWidget {
   }
 }
 
+String _catalogStatusLabel(String status) => switch (status) {
+  'relevant' => 'Актуальные',
+  'irrelevant' => 'Не актуальные',
+  _ => 'Нераспределённые',
+};
+
 Widget _catalogStatusChip(String label) => FilterChip(
   visualDensity: VisualDensity.compact,
   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -304,11 +310,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
     await load();
   }
 
-  String label(String s) => switch (s) {
-    'relevant' => 'Актуальные',
-    'irrelevant' => 'Не актуальные',
-    _ => 'Нераспределённые',
-  };
+  String label(String s) => _catalogStatusLabel(s);
   Future<void> change(List<int> ids, String status) async {
     final yes = await showDialog<bool>(
       context: context,
