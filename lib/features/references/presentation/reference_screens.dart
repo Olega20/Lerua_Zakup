@@ -1446,132 +1446,149 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-          Text(
-            widget.supplier['name'] as String,
-            style: Theme.of(c).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: phoneController,
-            keyboardType: TextInputType.phone,
-            onChanged: (value) => _saveContact(phone: value),
-            decoration: InputDecoration(
-              labelText: 'Номер телефона',
-              suffixIcon: IconButton(
-                tooltip: 'Выбрать из контактов',
-                onPressed: pickPhoneFromContacts,
-                icon: const Icon(Icons.contacts_outlined),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: preferredContactMethod,
-            decoration: const InputDecoration(
-              labelText: 'Предпочтительный способ связи',
-            ),
-            items: const [
-              DropdownMenuItem(value: 'telegram', child: Text('Telegram')),
-              DropdownMenuItem(value: 'sms', child: Text('SMS')),
-              DropdownMenuItem(
-                value: 'share',
-                child: Text('Системное меню «Поделиться»'),
-              ),
-            ],
-            onChanged: (value) async {
-              if (value == null) return;
-              setState(() => preferredContactMethod = value);
-              await _saveContact(method: value);
-            },
-          ),
-          const SizedBox(height: 18),
-          Text('Указывать в заявке', style: Theme.of(c).textTheme.titleMedium),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: CheckboxListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-              title: const Text('Организация'),
-              value: includeRequestOrganization,
-              onChanged: (value) async {
-                final enabled = value ?? false;
-                setState(() => includeRequestOrganization = enabled);
-                await _saveRequestOptions(includeOrganization: enabled);
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: CheckboxListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-              title: const Text('Склад'),
-              value: includeRequestWarehouse,
-              onChanged: (value) async {
-                final enabled = value ?? false;
-                setState(() => includeRequestWarehouse = enabled);
-                await _saveRequestOptions(includeWarehouse: enabled);
-              },
-            ),
-          ),
-          const SizedBox(height: 18),
-          DropdownButtonFormField<String>(
-            initialValue: relevanceStatus,
-            decoration: const InputDecoration(labelText: 'Статус'),
-            items: const [
-              DropdownMenuItem(value: 'current', child: Text('Актуальный')),
-              DropdownMenuItem(value: 'other', child: Text('Прочие')),
-            ],
-            onChanged: (v) async {
-              if (v != null) {
-                await widget.repository.setSupplierStatus(
-                  widget.supplier['id'] as int,
-                  v,
-                );
-                if (mounted) setState(() => relevanceStatus = v);
-              }
-            },
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<int?>(
-            initialValue: d['payment_method_id'] as int?,
-            decoration: const InputDecoration(labelText: 'Способ оплаты'),
-            items: [
-              const DropdownMenuItem<int?>(
-                value: null,
-                child: Text('Не назначен'),
-              ),
-              ...methods.map(
-                (m) => DropdownMenuItem<int?>(
-                  value: m['id'] as int,
-                  child: Text(m['name'] as String),
-                ),
-              ),
-            ],
-            onChanged: (v) async {
-              await widget.repository.setSupplierPaymentMethod(
-                widget.supplier['id'] as int,
-                v,
-              );
-              await load();
-            },
-          ),
-          const SizedBox(height: 12),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: d['organization_name'] == null
-                ? const ListTile(
-                    leading: Icon(Icons.warning_amber),
-                    title: Text('Организация не определена'),
-                    subtitle: Text('Назначьте способ оплаты организации.'),
-                  )
-                : ListTile(
-                    title: const Text('Организация'),
-                    subtitle: Text(d['organization_name'] as String),
+                  Text(
+                    widget.supplier['name'] as String,
+                    style: Theme.of(c).textTheme.headlineSmall,
                   ),
-          ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: phoneController,
+                    keyboardType: TextInputType.phone,
+                    onChanged: (value) => _saveContact(phone: value),
+                    decoration: InputDecoration(
+                      labelText: 'Номер телефона',
+                      suffixIcon: IconButton(
+                        tooltip: 'Выбрать из контактов',
+                        onPressed: pickPhoneFromContacts,
+                        icon: const Icon(Icons.contacts_outlined),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: preferredContactMethod,
+                    decoration: const InputDecoration(
+                      labelText: 'Предпочтительный способ связи',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'telegram',
+                        child: Text('Telegram'),
+                      ),
+                      DropdownMenuItem(value: 'sms', child: Text('SMS')),
+                      DropdownMenuItem(
+                        value: 'share',
+                        child: Text('Системное меню «Поделиться»'),
+                      ),
+                    ],
+                    onChanged: (value) async {
+                      if (value == null) return;
+                      setState(() => preferredContactMethod = value);
+                      await _saveContact(method: value);
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    'Указывать в заявке',
+                    style: Theme.of(c).textTheme.titleMedium,
+                  ),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: CheckboxListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                      ),
+                      title: const Text('Организация'),
+                      value: includeRequestOrganization,
+                      onChanged: (value) async {
+                        final enabled = value ?? false;
+                        setState(() => includeRequestOrganization = enabled);
+                        await _saveRequestOptions(includeOrganization: enabled);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: CheckboxListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                      ),
+                      title: const Text('Склад'),
+                      value: includeRequestWarehouse,
+                      onChanged: (value) async {
+                        final enabled = value ?? false;
+                        setState(() => includeRequestWarehouse = enabled);
+                        await _saveRequestOptions(includeWarehouse: enabled);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  DropdownButtonFormField<String>(
+                    initialValue: relevanceStatus,
+                    decoration: const InputDecoration(labelText: 'Статус'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'current',
+                        child: Text('Актуальный'),
+                      ),
+                      DropdownMenuItem(value: 'other', child: Text('Прочие')),
+                    ],
+                    onChanged: (v) async {
+                      if (v != null) {
+                        await widget.repository.setSupplierStatus(
+                          widget.supplier['id'] as int,
+                          v,
+                        );
+                        if (mounted) setState(() => relevanceStatus = v);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int?>(
+                    initialValue: d['payment_method_id'] as int?,
+                    decoration: const InputDecoration(
+                      labelText: 'Способ оплаты',
+                    ),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('Не назначен'),
+                      ),
+                      ...methods.map(
+                        (m) => DropdownMenuItem<int?>(
+                          value: m['id'] as int,
+                          child: Text(m['name'] as String),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) async {
+                      await widget.repository.setSupplierPaymentMethod(
+                        widget.supplier['id'] as int,
+                        v,
+                      );
+                      await load();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: d['organization_name'] == null
+                        ? const ListTile(
+                            leading: Icon(Icons.warning_amber),
+                            title: Text('Организация не определена'),
+                            subtitle: Text(
+                              'Назначьте способ оплаты организации.',
+                            ),
+                          )
+                        : ListTile(
+                            title: const Text('Организация'),
+                            subtitle: Text(d['organization_name'] as String),
+                          ),
+                  ),
                 ],
               ),
             ),

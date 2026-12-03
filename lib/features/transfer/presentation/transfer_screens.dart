@@ -439,7 +439,9 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       final warehouse = row['warehouse_name']?.toString() ?? 'Склад';
       final location = row['location_name']?.toString() ?? 'Место не указано';
       final stock = row['stock'];
-      final stockText = stock == null ? '—' : '${_stockValue(stock)} $unit'.trim();
+      final stockText = stock == null
+          ? '—'
+          : '${_stockValue(stock)} $unit'.trim();
       return Text(
         '$warehouse, $location, $stockText',
         style: style ?? Theme.of(context).textTheme.bodySmall,
