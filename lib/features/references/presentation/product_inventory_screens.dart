@@ -388,11 +388,6 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
             itemCount: products.length,
             itemBuilder: (context, index) {
               final p = products[index], id = p['id'] as int;
-              final operationMarkers = <String>[
-                if (p['is_purchase'] == 1) 'Закупка',
-                if (p['is_order'] == 1) 'Заказ',
-                if (p['is_transfer'] == 1) 'Перемещение',
-              ];
               final isSelected = selected.contains(id);
               return ListTile(
                 selected: isSelected,
