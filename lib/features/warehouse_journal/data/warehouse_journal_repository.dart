@@ -329,6 +329,103 @@ class WarehouseJournalRepository {
     }
   }
 
+  /// Completes a local business operation and records its journal entry atomically.
+  Future<PreparedOperationResult> completeOperation({
+    required int operationId,
+    required String operationType,
+    required String summary,
+  }) async {
+    final db = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    try {
+      return await db.transaction((txn) async {
+        final operations = await txn.query(
+          'business_operations',
+          where: 'id=? AND operation_type=?',
+          whereArgs: [operationId, operationType],
+          limit: 1,
+        );
+        if (operations.isEmpty) {
+          throw StateError('Операция не найдена');
+        }
+        final operation = operations.single;
+        final status = operation['business_status']?.toString();
+        if (status != 'draft' && status != 'completed') {
+          throw StateError('Операцию нельзя завершить из текущего состояния');
+        }
+        final existing = await txn.query(
+          'warehouse_journal_entries',
+          where: 'operation_id=?',
+          whereArgs: [operationId],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) {
+          return PreparedOperationResult(
+            operationId: operationId,
+            journalEntryId: existing.single['id'] as int,
+          );
+        }
+        await txn.update(
+          'business_operations',
+          {'business_status': 'completed', 'updated_at': now},
+          where: 'id=?',
+          whereArgs: [operationId],
+        );
+        final lines = await txn.query(
+          'business_operation_lines',
+          where: 'operation_id=?',
+          whereArgs: [operationId],
+          orderBy: 'id',
+        );
+        final snapshot = <String, Object?>{
+          'operation_uid': operation['operation_uid'],
+          'operation_type': operationType,
+          'supplier_id': operation['supplier_id'],
+          'organization_moysklad_id': operation['organization_moysklad_id_snapshot'],
+          'organization_name': operation['organization_name_snapshot'],
+          'line_count': lines.length,
+          'positive_line_count': lines.where((line) => (line['quantity'] as num? ?? 0) > 0).length,
+        };
+        final journalId = await txn.insert('warehouse_journal_entries', {
+          'entry_uid': 'operation:${operation['operation_uid']}',
+          'entry_type': operationType,
+          'operation_id': operationId,
+          'state': 'prepared',
+          'summary': summary,
+          'snapshot_json': jsonEncode(snapshot),
+          'created_at': now,
+          'updated_at': now,
+        });
+        await txn.insert('warehouse_journal_events', {
+          'journal_entry_id': journalId,
+          'event_type': 'intent_created',
+          'to_state': 'intent',
+          'level': 'info',
+          'message': 'Создано намерение выполнить операцию',
+          'details_json': jsonEncode(snapshot),
+          'created_at': now,
+        });
+        await txn.insert('warehouse_journal_events', {
+          'journal_entry_id': journalId,
+          'event_type': 'local_saved',
+          'from_state': 'intent',
+          'to_state': 'prepared',
+          'level': 'info',
+          'message': 'Операция сохранена локально и добавлена в Журнал склада',
+          'details_json': jsonEncode({'line_count': lines.length}),
+          'created_at': now,
+        });
+        return PreparedOperationResult(
+          operationId: operationId,
+          journalEntryId: journalId,
+        );
+      });
+    } catch (error) {
+      await _recordError('Завершение складской операции', error);
+      rethrow;
+    }
+  }
+
   Future<void> recordInventoryEvent({
     required String entryUid,
     required String summary,
