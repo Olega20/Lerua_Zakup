@@ -114,12 +114,15 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       widget.calendarRepository ?? CalendarRepository(database: _appDatabase);
   late final PurchaseRepository _purchaseRepository = PurchaseRepository(
     database: _appDatabase,
+    warehouseJournal: _warehouseJournalRepository,
   );
   late final OrderRepository _orderRepository = OrderRepository(
     database: _appDatabase,
+    warehouseJournal: _warehouseJournalRepository,
   );
   late final TransferRepository _transferRepository = TransferRepository(
     database: _appDatabase,
+    warehouseJournal: _warehouseJournalRepository,
   );
   late final WarehouseLogRepository _warehouseLogRepository =
       widget.warehouseLogRepository ??
