@@ -206,11 +206,7 @@ class _FakeApi extends ApiTaskDispatcher {
       warehouseRequests++;
       return {
         'rows': [
-          {
-            'id': 'direct-store-1',
-            'name': 'Склад напрямую',
-            'archived': false,
-          },
+          {'id': 'direct-store-1', 'name': 'Склад напрямую', 'archived': false},
         ],
         'meta': {'size': 1},
       };
