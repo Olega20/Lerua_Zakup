@@ -1,41 +1,46 @@
-# Lerua Zakup — offline release verification
+# Проверка и выпуск Lerua Zakup
 
-Version: `1.0.0+1`  
-Application ID: `com.olega20.leruazakup`
+Актуальная версия приложения в репозитории: **1.2.31+35**.
 
-## Automated verification
+Последний опубликованный внутренний релиз:
+- Страница: https://github.com/Olega20/Lerua_Zakup/releases/tag/v1.2.31%2B35
+- APK: https://github.com/Olega20/Lerua_Zakup/releases/download/v1.2.31%2B35/app-release.apk
+- SHA-256: `A36379F35891CCF490F4B46062EF14BD07F471DC9E27E57144F5CD80AEB62405`
 
-- [x] Full Flutter unit/widget suite: 94 tests passed after Task 8 host smoke coverage.
-- [x] Dart formatting check: no files changed.
-- [x] `flutter analyze`: no issues found.
-- [x] Android debug APK build completed successfully after Task 7.
-- [x] Final full-suite run after Task 8 host smoke test: 94 tests passed.
-- [x] Debug APK built (211,946,468 bytes).
-- [x] Release APK built (50,389,444 bytes; 48.1 MiB).
-- [x] Release package verified: `com.olega20.leruazakup`, version `1.0.0` / code `1`.
-- [x] APK v2 signature verified; signer is Android Debug certificate (not a production signing key).
-- [x] Release SHA-256: `2728D593B253FF94DF598016F44C20FCE74D37A396BF003B87EADDF0BC4110E1`.
-- [x] GitHub Release published: [v1.0.0-offline](https://github.com/Olega20/Lerua_Zakup/releases/tag/v1.0.0-offline).
-- [x] APK asset uploaded and verified: [app-release.apk](https://github.com/Olega20/Lerua_Zakup/releases/download/v1.0.0-offline/app-release.apk).
+Этот APK относится к предыдущему состоянию приложения. Он не содержит изменений текущего аудита.
 
-## Device verification — intentionally deferred
+## Автоматические проверки GitHub Actions
 
-The user requested that all physical-device checks be performed after the complete offline scaffold is assembled. No Android device or emulator was available during the current automated verification. The user asked to defer physical-device checks until the complete offline scaffold is assembled.
+Обязательные этапы:
+- форматирование Dart;
+- `flutter analyze`;
+- полный набор `flutter test --timeout=30s --reporter=expanded --concurrency=1`;
+- сборка Debug APK.
 
-- [ ] Fresh install and first launch.
-- [ ] Notification permission grant and denial behavior.
-- [ ] Immersive mode, system gestures, and portrait lock.
-- [ ] Light/dark/system theme selection and persistence across app restart.
-- [ ] Secure API-token save, masking, delete, and settings reset.
-- [ ] Calendar navigation, date/time/timezone changes, and process restoration.
-- [ ] Live internet loss/recovery and red/yellow indicator transitions.
-- [ ] Low-storage Snackbar behavior on a device with less than 500 MiB available.
-- [ ] App update preserves settings and token.
-- [ ] Uninstall removes local data and secure token.
+Защита CI:
+- `timeout-minutes: 20` для job;
+- тайм-аут 30 секунд для каждого теста;
+- подробный последовательный вывод тестов.
 
-## Scope notes
+Эмуляторный smoke test временно исключён из CI по решению пользователя. Его ошибки не должны блокировать анализ, тесты или Debug-сборку. Это не означает, что проверка на эмуляторе успешно пройдена.
 
-- The offline scaffold does not call the MoySklad API.
-- Green connectivity status is intentionally unavailable until API reachability checking is implemented.
-- Business sections and Warehouse Journal remain placeholders.
-- Device-dependent checks are pending, not claimed as passed.
+## Выпуск Release APK
+
+Release APK собирается на подключённом компьютере, а не в GitHub Actions.
+
+Перед сборкой:
+1. Получить актуальный `main` из GitHub.
+2. Убедиться, что рабочее дерево не содержит пользовательских изменений, которые нельзя затрагивать.
+3. Проверить успешный результат GitHub Actions для точного коммита, который будет собираться.
+4. Выполнить Release-сборку на подключённом компьютере.
+5. Проверить существование APK, его размер и SHA-256.
+6. Установить APK поверх текущего приложения на реальном телефоне и проверить запуск.
+7. Только после успешной проверки загрузить APK и checksum в GitHub Release.
+
+## Подпись и совместимость
+
+Текущая внутренняя Release-сборка подписывается тем же локальным debug signing config, который используется для обновления установленного приложения. Для установки поверх существующей версии необходимо сохранять тот же ключ подписи. Это не production-подпись для Google Play.
+
+## Статус текущих изменений
+
+Изменения текущего аудита ещё не опубликованы отдельным Release APK. Не использовать ссылку на релиз `1.2.31+35` как ссылку на APK с этими изменениями.
