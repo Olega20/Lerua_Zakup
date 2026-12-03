@@ -43,7 +43,19 @@ class BackupService {
 
   static const _appBackupFolder = 'app://backups';
 
-  Future<String?> folderUri() async => _appBackupFolder;
+  Future<String?> folderUri() async {
+    final rows = await (await _db).query(
+      'app_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['backup_folder_uri'],
+      limit: 1,
+    );
+    final selected = rows.isEmpty ? null : rows.first['value'] as String?;
+    return selected == null || selected.trim().isEmpty
+        ? _appBackupFolder
+        : selected;
+  }
 
   Future<void> shareBackup(String fileName) async {
     if (!fileName.startsWith('lerua_zakup_') || !fileName.endsWith('.db')) {
