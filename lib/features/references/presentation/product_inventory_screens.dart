@@ -419,10 +419,14 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
                       spacing: 6,
                       runSpacing: 4,
                       children: [
-                        _productMarkerChip(statusName(p['relevance_status'] as String?)),
-                        if (p['is_purchase'] == 1) _productMarkerChip('Закупка'),
+                        _productMarkerChip(
+                          statusName(p['relevance_status'] as String?),
+                        ),
+                        if (p['is_purchase'] == 1)
+                          _productMarkerChip('Закупка'),
                         if (p['is_order'] == 1) _productMarkerChip('Заказ'),
-                        if (p['is_transfer'] == 1) _productMarkerChip('Перемещение'),
+                        if (p['is_transfer'] == 1)
+                          _productMarkerChip('Перемещение'),
                       ],
                     ),
                     const SizedBox(height: 6),

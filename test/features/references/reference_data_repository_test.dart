@@ -1365,7 +1365,8 @@ void main() {
       transfer: false,
     );
     expect(
-      (await repository.products(operationFilter: 'purchase')).map((p) => p['id']),
+      (await repository.products(operationFilter: 'purchase'))
+          .map((p) => p['id']),
       [id],
     );
     expect(await repository.products(operationFilter: 'order'), isEmpty);
@@ -1389,7 +1390,8 @@ void main() {
       transfer: true,
     );
     expect(
-      (await repository.products(operationFilter: 'transfer')).map((p) => p['id']),
+      (await repository.products(operationFilter: 'transfer'))
+          .map((p) => p['id']),
       [id],
     );
     expect(await repository.products(operationFilter: 'purchase'), isEmpty);

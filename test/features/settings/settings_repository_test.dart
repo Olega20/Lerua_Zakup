@@ -34,7 +34,8 @@ class MemoryPreferencesStore implements PreferencesStore {
   Future<String?> readEmployeeNumber() async => employeeNumber;
 
   @override
-  Future<void> writeEmployeeNumber(String value) async => employeeNumber = value;
+  Future<void> writeEmployeeNumber(String value) async =>
+      employeeNumber = value;
 
   @override
   Future<void> clearUserPreferences() async {

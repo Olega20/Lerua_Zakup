@@ -361,7 +361,9 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                 spacing: 6,
                 runSpacing: 4,
                 children: [
-                  _catalogStatusChip(label(r['relevance_status']?.toString() ?? 'unassigned')),
+                  _catalogStatusChip(
+                    label(r['relevance_status']?.toString() ?? 'unassigned'),
+                  ),
                   if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
                   if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
                   if (r['is_transfer'] == 1) _catalogStatusChip('Перемещение'),
@@ -460,9 +462,18 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                       decoration: const InputDecoration(labelText: 'Статус'),
                       items: const [
                         DropdownMenuItem(value: null, child: Text('Все')),
-                        DropdownMenuItem(value: 'unassigned', child: Text('Не распределено')),
-                        DropdownMenuItem(value: 'relevant', child: Text('Актуальные')),
-                        DropdownMenuItem(value: 'irrelevant', child: Text('Не актуальные')),
+                        DropdownMenuItem(
+                          value: 'unassigned',
+                          child: Text('Не распределено'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'relevant',
+                          child: Text('Актуальные'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'irrelevant',
+                          child: Text('Не актуальные'),
+                        ),
                       ],
                       onChanged: (v) {
                         setState(() => filter = v);
@@ -478,9 +489,15 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                       decoration: const InputDecoration(labelText: 'Операция'),
                       items: const [
                         DropdownMenuItem(value: null, child: Text('Все')),
-                        DropdownMenuItem(value: 'purchase', child: Text('Закупка')),
+                        DropdownMenuItem(
+                          value: 'purchase',
+                          child: Text('Закупка'),
+                        ),
                         DropdownMenuItem(value: 'order', child: Text('Заказ')),
-                        DropdownMenuItem(value: 'transfer', child: Text('Перемещение')),
+                        DropdownMenuItem(
+                          value: 'transfer',
+                          child: Text('Перемещение'),
+                        ),
                       ],
                       onChanged: (v) {
                         setState(() => operationFilter = v);
@@ -621,7 +638,9 @@ class _ProductReviewScreenState extends State<ProductReviewScreen> {
             spacing: 6,
             runSpacing: 4,
             children: [
-              _catalogStatusChip(label(r['relevance_status']?.toString() ?? 'unassigned')),
+              _catalogStatusChip(
+                label(r['relevance_status']?.toString() ?? 'unassigned'),
+              ),
               if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
               if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
               if (r['is_transfer'] == 1) _catalogStatusChip('Перемещение'),

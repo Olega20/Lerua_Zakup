@@ -30,7 +30,8 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _tokenController = TextEditingController();
-  final TextEditingController _employeeNumberController = TextEditingController();
+  final TextEditingController _employeeNumberController =
+      TextEditingController();
   final SnackbarService _snackbar = SnackbarService();
   ThemeMode _themeMode = ThemeMode.light;
   Color _seedColor = AppTheme.defaultSeedColor;
@@ -171,7 +172,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!mounted) return;
       _employeeNumberController.text = number;
       setState(() => _employeeNumberDirty = false);
-      _message(number.isEmpty ? 'Номер работника очищен' : 'Номер работника сохранён');
+      _message(
+        number.isEmpty ? 'Номер работника очищен' : 'Номер работника сохранён',
+      );
     } catch (_) {
       if (mounted) _message('Не удалось сохранить номер работника');
     } finally {
@@ -187,7 +190,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (permission != PermissionStatus.granted &&
           permission != PermissionStatus.limited) {
         if (mounted) {
-          _message('Разрешите доступ к контактам, чтобы выбрать номер телефона.');
+          _message(
+            'Разрешите доступ к контактам, чтобы выбрать номер телефона.',
+          );
         }
         return;
       }
@@ -212,10 +217,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: Text(contact.displayName ?? 'Выберите номер'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
-              children: numbers.map((number) => ListTile(
-                title: Text(number),
-                onTap: () => Navigator.pop(dialogContext, number),
-              )).toList(),
+              children: numbers
+                  .map(
+                    (number) => ListTile(
+                      title: Text(number),
+                      onTap: () => Navigator.pop(dialogContext, number),
+                    ),
+                  )
+                  .toList(),
             ),
           ),
         );
@@ -460,7 +469,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     key: const ValueKey('employee-number-field'),
                     controller: _employeeNumberController,
                     keyboardType: TextInputType.phone,
-                    onChanged: (_) => setState(() => _employeeNumberDirty = true),
+                    onChanged: (_) =>
+                        setState(() => _employeeNumberDirty = true),
                     decoration: InputDecoration(
                       border: const OutlineInputBorder(),
                       hintText: 'Введите номер работника',
@@ -479,7 +489,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onPressed: !_employeeNumberDirty || _savingEmployeeNumber
                           ? null
                           : () => _saveEmployeeNumber(),
-                      child: Text(_savingEmployeeNumber ? 'Сохранение…' : 'Сохранить номер'),
+                      child: Text(
+                        _savingEmployeeNumber
+                            ? 'Сохранение…'
+                            : 'Сохранить номер',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 20),
