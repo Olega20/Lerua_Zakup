@@ -35,7 +35,7 @@ class CalendarRepository {
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
              l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.product_id,l.product_moysklad_id_snapshot,
-             l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
+             l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,\n             p.kind AS product_kind_snapshot,w.moysklad_id AS warehouse_moysklad_id_snapshot,
              COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
              COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
              l.supplier_id,l.supplier_name_snapshot,
@@ -49,7 +49,7 @@ class CalendarRepository {
       JOIN business_operations o ON o.id=c.operation_id
       JOIN business_operation_lines l
         ON l.operation_id=o.id AND l.supplier_id=c.supplier_id AND l.quantity > 0
-      LEFT JOIN suppliers s ON s.id=c.supplier_id
+      LEFT JOIN products p ON p.id=l.product_id\n      LEFT JOIN warehouses w ON w.id=l.warehouse_id\n      LEFT JOIN suppliers s ON s.id=c.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
       WHERE o.business_status='completed' AND c.calendar_date=?
