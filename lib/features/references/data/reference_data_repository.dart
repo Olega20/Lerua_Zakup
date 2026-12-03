@@ -551,7 +551,7 @@ class ReferenceDataRepository {
   /// Positions are fetched on demand and never enter the local task database.
   Future<List<Map<String, dynamic>>> moySkladInventoryPositions(
     String inventoryId,
-  ) => _allDirect(
+  ) => _allQueued(
     '/entity/inventory/$inventoryId/positions',
     extraQuery: const {'expand': 'assortment'},
   );
@@ -1108,7 +1108,7 @@ class ReferenceDataRepository {
 
   Future<void> syncWarehouses() async {
     try {
-      final rows = await _allDirect('/entity/store', filter: 'archived=false');
+      final rows = await _allQueued('/entity/store', filter: 'archived=false');
       final db = await _db, now = DateTime.now().millisecondsSinceEpoch;
       await db.transaction((t) async {
         await t.update('warehouses', {'is_present': 0});
