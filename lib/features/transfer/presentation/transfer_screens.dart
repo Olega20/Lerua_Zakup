@@ -443,6 +443,9 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     return (payload['destination_warehouse_id'] as num?)?.toInt();
   }
 
+  String get _organizationName =>
+      operation?['organization_name_snapshot'] as String? ?? 'Не выбрана';
+
   String get _destinationWarehouseName {
     final raw = operation?['payload_json'];
     if (raw is! String) return 'Не выбран';
@@ -754,7 +757,10 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       final positiveLines = lines.where((item) {
         final quantity = (item['quantity'] as num?)?.toDouble() ?? 0;
         return quantity > 0;
-      });
+      }).toList();
+      if (positiveLines.isEmpty) {
+        throw StateError('Укажите количество хотя бы для одного товара.');
+      }
       final missingSource = positiveLines.where((item) => item['warehouse_id'] == null);
       if (missingSource.isNotEmpty) {
         throw StateError(
@@ -771,18 +777,48 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Завершить перемещение?'),
-          content: const Text(
-            'После завершения перемещение появится в сохранённых записях и календаре. Позже её можно будет открыть и отредактировать.',
+          title: const Text('Проверка перемещения'),
+          content: SizedBox(
+            width: 480,
+            height: 360,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Организация: $_organizationName'),
+                Text('Куда: $_destinationWarehouseName'),
+                const Divider(),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: positiveLines.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, itemIndex) {
+                      final item = positiveLines[itemIndex];
+                      final quantity = (item['display_quantity'] as num?)?.toDouble()
+                          ?? (item['quantity'] as num).toDouble();
+                      final unit = item['display_uom_name_snapshot']
+                          ?? item['uom_name_snapshot'];
+                      return ListTile(
+                        dense: true,
+                        title: Text(item['product_name_snapshot'] as String),
+                        subtitle: Text('Источник: ${item['warehouse_name_snapshot']}'),
+                        trailing: Text('${_formatQuantity(quantity)} $unit'),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text('После подтверждения запись появится в календаре.'),
+              ],
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Продолжить позже'),
+              child: const Text('Вернуться к списку'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Завершить'),
+              child: const Text('Отправить в календарь'),
             ),
           ],
         ),
@@ -838,7 +874,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
             children: [
               Text('${index + 1} из ${lines.length}'),
               Text(
-                'Назначение: $_destinationWarehouseName',
+                '$_organizationName → $_destinationWarehouseName',
                 style: Theme.of(context).textTheme.labelSmall,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -883,7 +919,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           title: Text(item['product_name_snapshot'] as String),
                           subtitle: Text(
                             'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} $displayUnit'
-                            '\\nИсточник: ${item['warehouse_name_snapshot'] ?? 'Не выбран'}',
+                            '\nИсточник: ${item['warehouse_name_snapshot'] ?? 'Не выбран'}',
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
