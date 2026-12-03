@@ -207,14 +207,14 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
         return;
       }
       if (await _apiTaskRepository.requiresResumeConfirmation()) return;
-      await _referenceDataRepository.syncProducts();
+      try {
+        await _referenceDataRepository.syncProducts();
+      } on PartialReferenceSyncException catch (error) {
+        if (mounted) _snackbarService.show(context, error.message);
+      }
       await _referenceDataRepository.syncWarehouses();
       await _referenceDataRepository.syncOrganizations();
     } catch (error) {
-      if (error is PartialReferenceSyncException) {
-        if (mounted) _snackbarService.show(context, error.message);
-        return;
-      }
       await EmergencyDiagnosticSink.record('App.referenceStartupSync', error);
     }
   }
