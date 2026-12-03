@@ -196,15 +196,36 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     );
   }
 
-  Future<void> _openReceivingScreen(Map<String, Object?> line) async {
+  Future<void> _openReceivingScreen(
+    List<Map<String, Object?>> lines,
+  ) async {
     final references = widget.referenceRepository;
-    if (references == null) return;
+    if (references == null || lines.isEmpty) return;
+    final eligible = lines
+        .where((line) =>
+            (line['operation_type'] == 'purchase' ||
+                line['operation_type'] == 'order') &&
+            line['receipt_status'] != 'accepted' &&
+            line['receipt_status'] != 'uncertain')
+        .map((line) => {...line, 'id': line['line_id']})
+        .toList();
+    if (eligible.isEmpty) return;
+    if (eligible.any((line) =>
+        line['receipt_task_uid']?.toString().isNotEmpty == true)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'По этой записи уже отправлялась приёмка. Сначала проверьте её результат в МойСклад.',
+          ),
+        ),
+      );
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReceiveGoodsScreen(
-          repository: widget.repository,
-          onConfirm: references.createSupplierReceipt,
-          line: {...line, 'id': line['line_id']},
+          lines: eligible,
+          onConfirm: references.createSupplierReceipts,
         ),
       ),
     );
@@ -587,6 +608,29 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       ],
                                     ),
                                   ),
+                                  if (supplierLines.any((line) =>
+                                      (line['operation_type'] == 'purchase' ||
+                                          line['operation_type'] == 'order') &&
+                                      line['receipt_status'] != 'accepted' &&
+                                      line['receipt_status'] != 'uncertain' &&
+                                      line['receipt_task_uid']
+                                              ?.toString()
+                                              .isNotEmpty !=
+                                          true))
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16, 0, 16, 8,
+                                      ),
+                                      child: SizedBox(
+                                        width: double.infinity,
+                                        child: FilledButton.icon(
+                                          onPressed: () =>
+                                              _openReceivingScreen(supplierLines),
+                                          icon: const Icon(Icons.inventory_2),
+                                          label: const Text('Принять запись'),
+                                        ),
+                                      ),
+                                    ),
                                   for (final warehouse in warehouses.entries)
                                     ExpansionTile(
                                       tilePadding: const EdgeInsets.symmetric(
@@ -616,28 +660,6 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             trailing: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                if ((line['operation_type'] ==
-                                                            'purchase' ||
-                                                        line['operation_type'] ==
-                                                            'order') &&
-                                                    line['receipt_status'] !=
-                                                        'accepted' &&
-                                                    line['receipt_status'] !=
-                                                        'uncertain')
-                                                  TextButton(
-                                                    onPressed: () =>
-                                                        _openReceivingScreen(
-                                                          line,
-                                                        ),
-                                                    child: Text(
-                                                      line['receipt_task_uid']
-                                                                  ?.toString()
-                                                                  .isNotEmpty ==
-                                                              true
-                                                          ? 'Проверить'
-                                                          : 'Принять',
-                                                    ),
-                                                  ),
                                                 if (line['receipt_status'] ==
                                                     'accepted')
                                                   const Icon(
@@ -757,105 +779,104 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
 class ReceiveGoodsScreen extends StatefulWidget {
   const ReceiveGoodsScreen({
     super.key,
-    required this.repository,
+    required this.lines,
     required this.onConfirm,
-    required this.line,
   });
-  final CalendarRepository repository;
+
+  final List<Map<String, Object?>> lines;
   final Future<Map<String, Object?>> Function({
-    required Map<String, Object?> line,
-    required double displayQuantity,
-    required double totalAmount,
-  })
-  onConfirm;
-  final Map<String, Object?> line;
+    required List<Map<String, Object?>> items,
+  }) onConfirm;
 
   @override
   State<ReceiveGoodsScreen> createState() => _ReceiveGoodsScreenState();
 }
 
 class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
-  late final TextEditingController quantityController;
-  late final TextEditingController amountController;
+  late final List<TextEditingController> quantityControllers;
+  late final List<TextEditingController> amountControllers;
+  int activeIndex = 0;
   bool amountActive = false;
   bool saving = false;
-  bool hasPendingTask = false;
-  String receiptStatus = 'not_accepted';
 
-  TextEditingController get activeController =>
-      amountActive ? amountController : quantityController;
+  TextEditingController get activeController => amountActive
+      ? amountControllers[activeIndex]
+      : quantityControllers[activeIndex];
 
   @override
   void initState() {
     super.initState();
-    final line = widget.line;
-    hasPendingTask = line['receipt_task_uid']?.toString().isNotEmpty == true;
-    receiptStatus = line['receipt_status']?.toString() ?? 'not_accepted';
-    quantityController = TextEditingController(
-      text: _formatRequestQuantity(
-        line['receipt_quantity'] != null
-            ? (line['receipt_quantity'] as num) /
-                  ((line['conversion_factor_snapshot'] as num?)?.toDouble() ??
-                      1)
-            : line['calendar_quantity'] ?? line['quantity'],
-      ),
-    );
-    amountController = TextEditingController(
-      text: _formatRequestQuantity(line['receipt_amount'] ?? 0),
-    );
+    quantityControllers = widget.lines.map((line) {
+      final factor =
+          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      final saved = line['receipt_quantity'] as num?;
+      final display = saved == null
+          ? line['calendar_quantity'] ?? line['quantity']
+          : saved / factor;
+      return TextEditingController(text: _formatRequestQuantity(display));
+    }).toList();
+    amountControllers = widget.lines
+        .map((line) => TextEditingController(
+              text: _formatRequestQuantity(line['receipt_amount'] ?? 0),
+            ))
+        .toList();
   }
 
   Future<void> _confirm() async {
     if (saving) return;
-    final quantity = double.tryParse(
-      quantityController.text.trim().replaceAll(',', '.'),
-    );
-    final amount = double.tryParse(
-      amountController.text.trim().replaceAll(',', '.'),
-    );
-    if (quantity == null ||
-        !quantity.isFinite ||
-        quantity <= 0 ||
-        amount == null ||
-        !amount.isFinite ||
-        amount < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Проверьте количество и общую сумму позиции'),
-        ),
+    final items = <Map<String, Object?>>[];
+    for (var index = 0; index < widget.lines.length; index++) {
+      final quantity = double.tryParse(
+        quantityControllers[index].text.trim().replaceAll(',', '.'),
       );
-      return;
+      final amount = double.tryParse(
+        amountControllers[index].text.trim().replaceAll(',', '.'),
+      );
+      if (quantity == null ||
+          !quantity.isFinite ||
+          quantity <= 0 ||
+          amount == null ||
+          !amount.isFinite ||
+          amount < 0) {
+        setState(() => activeIndex = index);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Проверьте количество и общую сумму: ${widget.lines[index]['product_name_snapshot']}',
+            ),
+          ),
+        );
+        return;
+      }
+      items.add({
+        'line': widget.lines[index],
+        'displayQuantity': quantity,
+        'totalAmount': amount,
+      });
     }
     setState(() => saving = true);
     try {
-      final result = await widget.onConfirm(
-        line: widget.line,
-        displayQuantity: quantity,
-        totalAmount: amount,
-      );
+      final result = await widget.onConfirm(items: items);
       if (!mounted) return;
       final status = result['status'];
       final message = switch (status) {
-        'accepted' => 'Приёмка успешно создана в МойСклад',
+        'accepted' =>
+          'Приёмка всей записи успешно создана в МойСклад (${result['accepted_documents']} документа/документов)',
         'uncertain' =>
-          'Не определено: проверьте МойСклад. Не отправляйте повторно',
-        'pending' => 'Запрос ещё обрабатывается. Повторно не отправляйте',
-        _ => 'Не принято: МойСклад отклонил создание приёмки',
+          'Результат приёмки не определён. Проверьте МойСклад, повторно не отправляйте',
+        'partial' =>
+          'Приёмка выполнена частично. Проверьте документы и журнал склада',
+        'pending' =>
+          'Запросы ещё обрабатываются. Повторно не отправляйте',
+        _ => 'МойСклад отклонил создание приёмки. Проверьте журнал склада',
       };
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
       if (status == 'accepted') {
         Navigator.pop(context);
       } else {
-        setState(() {
-          saving = false;
-          if (status == 'pending') hasPendingTask = true;
-          if (status == 'uncertain') receiptStatus = 'uncertain';
-          if (status == 'not_accepted') {
-            receiptStatus = 'not_accepted';
-            hasPendingTask = false;
-          }
-        });
+        setState(() => saving = false);
       }
     } catch (error) {
       if (mounted) {
@@ -869,113 +890,119 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
 
   @override
   void dispose() {
-    quantityController.dispose();
-    amountController.dispose();
+    for (final controller in quantityControllers) {
+      controller.dispose();
+    }
+    for (final controller in amountControllers) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final line = widget.line;
-    final supplier =
-        line['supplier_name'] ?? line['supplier_name_snapshot'] ?? '—';
-    final organization = line['organization_name'] ?? '—';
+    final first = widget.lines.first;
+    final warehouseCount = widget.lines
+        .map((line) => line['warehouse_moysklad_id_snapshot'])
+        .toSet()
+        .length;
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      appBar: AppBar(title: const Text('Приёмка товара')),
+      appBar: AppBar(title: const Text('Приёмка записи')),
       body: SafeArea(
         child: Column(
           children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Column(
                 children: [
                   Text(
-                    line['product_name_snapshot']?.toString() ?? '',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    first['supplier_name_snapshot']?.toString() ??
+                        'Поставщик',
+                    style: Theme.of(context).textTheme.titleLarge,
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 12),
-                  _ReceivingInfoRow(
-                    label: 'Организация',
-                    value: organization.toString(),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${widget.lines.length} позиций • $warehouseCount ${_warehouseWord(warehouseCount)}',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  _ReceivingInfoRow(
-                    label: 'Контрагент',
-                    value: supplier.toString(),
-                  ),
-                  _ReceivingInfoRow(
-                    label: 'Единица',
-                    value:
-                        (line['calendar_uom_name_snapshot'] ??
-                                line['display_uom_name_snapshot'] ??
-                                line['uom_name_snapshot'] ??
-                                '')
-                            .toString(),
-                  ),
-                  if (hasPendingTask)
-                    const ListTile(
-                      leading: Icon(Icons.hourglass_top, color: Colors.orange),
-                      title: Text('Запрос уже отправлен'),
-                      subtitle: Text(
-                        'Поля заблокированы, чтобы не изменить данные уже отправленной приёмки. Нажмите «Проверить результат».',
-                      ),
-                    ),
-                  if (receiptStatus == 'uncertain')
-                    const ListTile(
-                      leading: Icon(Icons.warning_amber, color: Colors.orange),
-                      title: Text('Результат не определён'),
-                      subtitle: Text(
-                        'Проверьте МойСклад вручную. Повторная отправка заблокирована.',
-                      ),
-                    ),
-                  const SizedBox(height: 18),
-                  InkWell(
-                    onTap: () => setState(() => amountActive = false),
-                    child: IgnorePointer(
-                      child: TextField(
-                        controller: quantityController,
-                        readOnly: true,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineMedium,
-                        decoration: InputDecoration(
-                          labelText: 'Количество',
-                          suffixText:
-                              (line['calendar_uom_name_snapshot'] ??
-                                      line['display_uom_name_snapshot'] ??
-                                      line['uom_name_snapshot'] ??
-                                      '')
-                                  .toString(),
-                          border: const OutlineInputBorder(),
-                          enabled: !amountActive,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  InkWell(
-                    onTap: () => setState(() => amountActive = true),
-                    child: IgnorePointer(
-                      child: TextField(
-                        controller: amountController,
-                        readOnly: true,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineMedium,
-                        decoration: InputDecoration(
-                          labelText: 'Общая сумма позиции',
-                          suffixText: '₽',
-                          border: const OutlineInputBorder(),
-                          enabled: amountActive,
-                        ),
-                      ),
-                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Укажите количество и общую стоимость каждой позиции. Подтверждение отправит все документы одной операцией.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
               ),
             ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                itemCount: widget.lines.length,
+                itemBuilder: (context, index) {
+                  final line = widget.lines[index];
+                  final unit = (line['calendar_uom_name_snapshot'] ??
+                          line['uom_name_snapshot'] ??
+                          '')
+                      .toString();
+                  final active = activeIndex == index;
+                  return Card(
+                    margin: const EdgeInsets.symmetric(vertical: 5),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            line['product_name_snapshot']?.toString() ?? '',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${line['warehouse_name_snapshot'] ?? 'Без склада'} • ${_operationLabel(line['operation_type'])}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ReceivingInput(
+                                  label: 'Количество',
+                                  value: quantityControllers[index].text,
+                                  suffix: unit,
+                                  selected: active && !amountActive,
+                                  onTap: () => setState(() {
+                                    activeIndex = index;
+                                    amountActive = false;
+                                  }),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _ReceivingInput(
+                                  label: 'Общая сумма',
+                                  value: amountControllers[index].text,
+                                  suffix: '₽',
+                                  selected: active && amountActive,
+                                  onTap: () => setState(() {
+                                    activeIndex = index;
+                                    amountActive = true;
+                                  }),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
             QuantityKeyboard(
               controller: activeController,
-              enabled: !saving && !hasPendingTask,
+              enabled: !saving,
               onChanged: () => setState(() {}),
             ),
             SafeArea(
@@ -985,19 +1012,62 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: saving || receiptStatus == 'uncertain'
-                        ? null
-                        : _confirm,
+                    onPressed: saving ? null : _confirm,
                     child: Text(
-                      saving
-                          ? 'Проверка…'
-                          : hasPendingTask
-                          ? 'Проверить результат'
-                          : 'Подтвердить приёмку',
+                      saving ? 'Отправка и проверка…' : 'Подтвердить приёмку записи',
                     ),
                   ),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReceivingInput extends StatelessWidget {
+  const _ReceivingInput({
+    required this.label,
+    required this.value,
+    required this.suffix,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final String suffix;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? colors.primary : colors.outlineVariant,
+            width: selected ? 2 : 1,
+          ),
+          color: selected ? colors.primaryContainer.withOpacity(0.35) : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: Theme.of(context).textTheme.labelSmall),
+            const SizedBox(height: 3),
+            Text(
+              '$value $suffix',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
           ],
         ),
