@@ -37,6 +37,17 @@ class SettingsRepository {
   Future<void> saveSeedColor(Color color) =>
       _preferencesStore.writeSeedColor(color.toARGB32());
 
+  Future<String> loadEmployeeNumber() async {
+    try {
+      return (await _preferencesStore.readEmployeeNumber()) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> saveEmployeeNumber(String value) =>
+      _preferencesStore.writeEmployeeNumber(value);
+
   Future<String?> loadToken() async {
     try {
       return await _secureTokenStore.readToken();
