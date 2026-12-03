@@ -13,7 +13,7 @@ class MoySkladApiManager {
     required this.tokenStore,
     required this.apiClient,
     required this.internet,
-    this.checkInterval = const Duration(minutes: 5),
+    this.checkInterval = const Duration(seconds: 10),
     DateTime Function()? clock,
     Timer Function(Duration, void Function())? periodicTimer,
     this.onEvent,
