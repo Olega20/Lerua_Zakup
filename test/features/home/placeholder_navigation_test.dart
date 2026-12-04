@@ -25,6 +25,18 @@ class _Preferences implements PreferencesStore {
   @override
   Future<void> writeEmployeeNumber(String value) async {}
   @override
+  Future<int?> readDefaultSmsSubscriptionId() async => null;
+  @override
+  Future<int?> readDefaultSmsSlotIndex() async => null;
+  @override
+  Future<String?> readDefaultSmsLabel() async => null;
+  @override
+  Future<void> writeDefaultSmsSubscription({
+    required int subscriptionId,
+    required int slotIndex,
+    required String label,
+  }) async {}
+  @override
   Future<void> clearUserPreferences() async {}
 }
 
