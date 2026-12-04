@@ -104,6 +104,7 @@ void main() {
       await tester.tap(find.byTooltip('Список товаров'));
       await tester.pump();
       expect(find.text('Гайка UI'), findsOneWidget);
+      expect(find.byType(QuantityKeyboard), findsNothing);
 
       await tester.tap(find.text('Гайка UI'));
       await _pumpSeveral(tester);
@@ -112,6 +113,7 @@ void main() {
       await tester.tap(find.byTooltip('Поштучный режим'));
       await _pumpSeveral(tester);
       expect(find.text('Гайка UI'), findsOneWidget);
+      expect(find.byType(QuantityKeyboard), findsOneWidget);
 
       await tester.tap(find.byTooltip('Сохранить и выйти'));
       await _pumpSeveral(tester);
