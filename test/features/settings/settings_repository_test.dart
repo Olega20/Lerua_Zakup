@@ -37,12 +37,40 @@ class MemoryPreferencesStore implements PreferencesStore {
   Future<void> writeEmployeeNumber(String value) async =>
       employeeNumber = value;
 
+  int? defaultSmsSubscriptionId;
+  int? defaultSmsSlotIndex;
+  String? defaultSmsLabel;
+
+  @override
+  Future<int?> readDefaultSmsSubscriptionId() async =>
+      defaultSmsSubscriptionId;
+
+  @override
+  Future<int?> readDefaultSmsSlotIndex() async => defaultSmsSlotIndex;
+
+  @override
+  Future<String?> readDefaultSmsLabel() async => defaultSmsLabel;
+
+  @override
+  Future<void> writeDefaultSmsSubscription({
+    required int subscriptionId,
+    required int slotIndex,
+    required String label,
+  }) async {
+    defaultSmsSubscriptionId = subscriptionId;
+    defaultSmsSlotIndex = slotIndex;
+    defaultSmsLabel = label;
+  }
+
   @override
   Future<void> clearUserPreferences() async {
     if (failClear) throw StateError('preferences clear failed');
     theme = null;
     seedColor = null;
     employeeNumber = null;
+    defaultSmsSubscriptionId = null;
+    defaultSmsSlotIndex = null;
+    defaultSmsLabel = null;
   }
 }
 
@@ -105,6 +133,29 @@ void main() {
     await repository.saveEmployeeNumber('  004271  ');
     expect(preferences.employeeNumber, '004271');
     expect(await repository.loadEmployeeNumber(), '004271');
+  });
+
+  test('persists and restores the default SMS SIM', () async {
+    await repository.saveDefaultSmsSubscription(
+      subscriptionId: 17,
+      slotIndex: 1,
+      label: 'SIM 2 — Operator',
+    );
+    expect(await repository.loadDefaultSmsSubscriptionId(), 17);
+    expect(await repository.loadDefaultSmsSlotIndex(), 1);
+    expect(await repository.loadDefaultSmsLabel(), 'SIM 2 — Operator');
+  });
+
+  test('reset clears the default SMS SIM', () async {
+    await repository.saveDefaultSmsSubscription(
+      subscriptionId: 17,
+      slotIndex: 1,
+      label: 'SIM 2',
+    );
+    await repository.resetSettings(confirmTokenDeletion: false);
+    expect(await repository.loadDefaultSmsSubscriptionId(), isNull);
+    expect(await repository.loadDefaultSmsSlotIndex(), isNull);
+    expect(await repository.loadDefaultSmsLabel(), isNull);
   });
 
   test('persists theme selection', () async {
