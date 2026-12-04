@@ -112,11 +112,12 @@ void main() {
     },
   );
 
-  testWidgets('opens on the current month and selects today', (tester) async {
+  testWidgets('opens on the current week and selects today', (tester) async {
     await pumpCalendar(tester);
     await tester.pumpAndSettle();
 
-    expect(find.text('Ноябрь'), findsOneWidget);
+    expect(find.text('16–22 ноября 2026'), findsOneWidget);
+    expect(find.byKey(const ValueKey('calendar-week-grid')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('calendar-date-2026-11-19')),
       findsOneWidget,
@@ -124,7 +125,7 @@ void main() {
     expect(find.text('Нет операций за этот день'), findsOneWidget);
   });
 
-  testWidgets('shows weekday headings and only the required month rows', (
+  testWidgets('shows weekday headings and one compact week row by default', (
     tester,
   ) async {
     await pumpCalendar(tester);
@@ -140,7 +141,44 @@ void main() {
               'calendar-week-row-',
             ),
       ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('month view is available separately and can return to week', (
+    tester,
+  ) async {
+    await pumpCalendar(tester);
+    expect(find.byKey(const ValueKey('calendar-week-grid')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('calendar-view-toggle')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('calendar-month-grid')), findsOneWidget);
+    expect(find.text('Ноябрь'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'calendar-week-row-',
+            ),
+      ),
       findsNWidgets(6),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('calendar-view-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('calendar-week-grid')), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'calendar-week-row-',
+            ),
+      ),
+      findsOneWidget,
     );
   });
 
@@ -148,6 +186,8 @@ void main() {
     tester,
   ) async {
     await pumpCalendar(tester);
+    await tester.tap(find.byKey(const ValueKey('calendar-view-toggle')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('calendar-date-2026-12-01')));
     await tester.pumpAndSettle();
@@ -160,29 +200,92 @@ void main() {
   });
 
   testWidgets(
-    'swiping changes the displayed month without changing selection',
+    'swiping changes the visible week and moves the selected date by a week',
     (tester) async {
       await pumpCalendar(tester);
 
       await tester.drag(
-        find.byKey(const ValueKey('calendar-month-grid')),
+        find.byKey(const ValueKey('calendar-week-grid')),
         const Offset(-400, 0),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Декабрь'), findsOneWidget);
+      expect(find.text('23–29 ноября 2026'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendar-date-2026-11-26')),
+        findsOneWidget,
+      );
       await tester.drag(
-        find.byKey(const ValueKey('calendar-month-grid')),
+        find.byKey(const ValueKey('calendar-week-grid')),
         const Offset(400, 0),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Ноябрь'), findsOneWidget);
+      expect(find.text('16–22 ноября 2026'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('calendar-date-2026-11-19')),
         findsOneWidget,
       );
     },
   );
+  testWidgets('shows separate daily purchase and order totals above suppliers', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullCalendarScreen(
+          now: now,
+          repository: _LinesCalendarRepository([
+            {
+              'operation_id': 10,
+              'operation_type': 'purchase',
+              'calendar_date': '2026-11-19',
+              'supplier_card_id': null,
+              'supplier_calendar_date': '2026-11-19',
+              'line_id': 10,
+              'receipt_status': 'not_accepted',
+              'product_moysklad_id_snapshot': 'purchase-product',
+              'product_name_snapshot': 'Товар закупки',
+              'quantity': 2,
+              'calendar_quantity': 2,
+              'conversion_factor_snapshot': 2,
+              'purchase_price_snapshot': 10,
+              'supplier_id': null,
+              'supplier_name_snapshot': null,
+              'warehouse_id': 1,
+              'warehouse_name_snapshot': 'Склад 1',
+            },
+            {
+              'operation_id': 11,
+              'operation_type': 'order',
+              'calendar_date': '2026-11-19',
+              'supplier_card_id': null,
+              'supplier_calendar_date': '2026-11-19',
+              'line_id': 11,
+              'receipt_status': 'not_accepted',
+              'product_moysklad_id_snapshot': 'order-product',
+              'product_name_snapshot': 'Товар заказа',
+              'quantity': 3,
+              'calendar_quantity': 3,
+              'conversion_factor_snapshot': 1,
+              'purchase_price_snapshot': 5,
+              'supplier_id': null,
+              'supplier_name_snapshot': null,
+              'warehouse_id': 1,
+              'warehouse_name_snapshot': 'Склад 1',
+            },
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Закупка — общая сумма:'), findsOneWidget);
+    expect(find.text('40,00 ₽'), findsOneWidget);
+    expect(find.text('Заказ — общая сумма:'), findsOneWidget);
+    expect(find.text('15,00 ₽'), findsOneWidget);
+    expect(find.text('Общий итог'), findsOneWidget);
+  });
+
   testWidgets(
     'shows completed purchase without supplier without supplier-card actions',
     (tester) async {
