@@ -34,11 +34,39 @@ class TestPreferencesStore implements PreferencesStore {
   Future<void> writeEmployeeNumber(String value) async =>
       employeeNumber = value;
 
+  int? defaultSmsSubscriptionId;
+  int? defaultSmsSlotIndex;
+  String? defaultSmsLabel;
+
+  @override
+  Future<int?> readDefaultSmsSubscriptionId() async =>
+      defaultSmsSubscriptionId;
+
+  @override
+  Future<int?> readDefaultSmsSlotIndex() async => defaultSmsSlotIndex;
+
+  @override
+  Future<String?> readDefaultSmsLabel() async => defaultSmsLabel;
+
+  @override
+  Future<void> writeDefaultSmsSubscription({
+    required int subscriptionId,
+    required int slotIndex,
+    required String label,
+  }) async {
+    defaultSmsSubscriptionId = subscriptionId;
+    defaultSmsSlotIndex = slotIndex;
+    defaultSmsLabel = label;
+  }
+
   @override
   Future<void> clearUserPreferences() async {
     theme = null;
     seedColor = null;
     employeeNumber = null;
+    defaultSmsSubscriptionId = null;
+    defaultSmsSlotIndex = null;
+    defaultSmsLabel = null;
   }
 }
 
@@ -131,6 +159,15 @@ void main() {
       find.byKey(const ValueKey('primary-color-setting')),
     );
     expect(tile.contentPadding, const EdgeInsets.symmetric(horizontal: 14));
+  });
+
+  testWidgets('shows the saved default SMS SIM in settings', (tester) async {
+    preferences.defaultSmsSubscriptionId = 17;
+    preferences.defaultSmsSlotIndex = 1;
+    preferences.defaultSmsLabel = 'SIM 2 — Operator';
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('SIM 2 — Operator'), findsOneWidget);
   });
 
   testWidgets('opens the HSV color selector and persists the confirmed color', (
