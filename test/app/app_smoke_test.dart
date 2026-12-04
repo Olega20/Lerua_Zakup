@@ -144,8 +144,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('expand-calendar')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byKey(const ValueKey('calendar-month-grid')), findsOneWidget);
+    expect(find.byKey(const ValueKey('calendar-week-grid')), findsOneWidget);
     expect(find.text('Нет операций за этот день'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('calendar-view-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('calendar-month-grid')), findsOneWidget);
     await tester.tap(find.text('15').first);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 200));
