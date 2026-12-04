@@ -44,7 +44,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _employeeNumberDirty = false;
   bool _savingEmployeeNumber = false;
   int? _defaultSmsSubscriptionId;
-  int? _defaultSmsSlotIndex;
   String? _defaultSmsLabel;
   bool _loadingSmsSubscriptions = false;
 
@@ -69,7 +68,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _seedColor = seedColor;
       _employeeNumberController.text = employeeNumber;
       _defaultSmsSubscriptionId = smsSubscriptionId;
-      _defaultSmsSlotIndex = smsSlotIndex;
       _defaultSmsLabel = smsLabel;
       _hasToken = token != null && token.isNotEmpty;
       if (_hasToken) _tokenController.text = '••••••••';
@@ -428,7 +426,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _employeeNumberController.clear();
         _employeeNumberDirty = false;
         _defaultSmsSubscriptionId = null;
-        _defaultSmsSlotIndex = null;
         _defaultSmsLabel = null;
         if (deleteToken) {
           _hasToken = false;
