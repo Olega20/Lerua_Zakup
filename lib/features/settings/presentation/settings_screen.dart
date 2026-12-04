@@ -58,8 +58,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final token = await widget.repository.loadToken();
     final seedColor = await widget.repository.loadSeedColor();
     final employeeNumber = await widget.repository.loadEmployeeNumber();
-    final smsSubscriptionId =
-        await widget.repository.loadDefaultSmsSubscriptionId();
+    final smsSubscriptionId = await widget.repository
+        .loadDefaultSmsSubscriptionId();
     final smsLabel = await widget.repository.loadDefaultSmsLabel();
     if (!mounted) return;
     setState(() {

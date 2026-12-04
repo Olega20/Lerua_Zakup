@@ -206,7 +206,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Сначала выберите SIM-карту по умолчанию в настройках'),
+              content: Text(
+                'Сначала выберите SIM-карту по умолчанию в настройках',
+              ),
             ),
           );
         }
@@ -216,10 +218,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       arguments['slotIndex'] = slotIndex;
     }
     try {
-      await const MethodChannel('lerua_zakup/platform').invokeMethod<bool>(
-        'sendSupplierMessage',
-        arguments,
-      );
+      await const MethodChannel('lerua_zakup/platform')
+          .invokeMethod<bool>('sendSupplierMessage', arguments);
     } on PlatformException catch (error) {
       if (mounted) {
         final errorMessage = switch (error.code) {
@@ -231,9 +231,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
             'Нет доступа к SIM-картам. Повторно выберите SIM в настройках.',
           _ => 'Не удалось открыть приложение SMS',
         };
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMessage)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(errorMessage)));
       }
     }
   }

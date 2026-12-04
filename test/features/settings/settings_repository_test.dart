@@ -42,8 +42,7 @@ class MemoryPreferencesStore implements PreferencesStore {
   String? defaultSmsLabel;
 
   @override
-  Future<int?> readDefaultSmsSubscriptionId() async =>
-      defaultSmsSubscriptionId;
+  Future<int?> readDefaultSmsSubscriptionId() async => defaultSmsSubscriptionId;
 
   @override
   Future<int?> readDefaultSmsSlotIndex() async => defaultSmsSlotIndex;
