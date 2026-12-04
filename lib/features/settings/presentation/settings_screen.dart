@@ -544,21 +544,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     onTap: _pickSeedColor,
                   ),
-                  const SizedBox(height: 8),
-                  ListTile(
-                    key: const ValueKey('default-sms-sim-setting'),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                    leading: const Icon(Icons.sim_card_outlined),
-                    title: const Text('SIM-карта по умолчанию'),
-                    subtitle: Text(
-                      _loadingSmsSubscriptions
-                          ? 'Загрузка SIM-карт…'
-                          : _defaultSmsLabel ?? 'Не выбрана',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _loadingSmsSubscriptions ? null : _pickDefaultSmsSim,
-                  ),
-                  const SizedBox(height: 20),
                   Text(
                     'Номер работника исполнителя',
                     style: Theme.of(context).textTheme.titleMedium,
@@ -644,6 +629,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Text(_saving ? 'Сохранение…' : 'Сохранить'),
                     ),
                   const SizedBox(height: 28),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    key: const ValueKey('default-sms-sim-setting'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    leading: const Icon(Icons.sim_card_outlined),
+                    title: const Text('SIM-карта по умолчанию'),
+                    subtitle: Text(
+                      _loadingSmsSubscriptions
+                          ? 'Загрузка SIM-карт…'
+                          : _defaultSmsLabel ?? 'Не выбрана',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _loadingSmsSubscriptions ? null : _pickDefaultSmsSim,
+                  ),
+                  const SizedBox(height: 20),
                   const SizedBox(height: 12),
                   OutlinedButton(
                     onPressed: _resetSettings,
