@@ -8,6 +8,14 @@ abstract interface class PreferencesStore {
   Future<void> writeSeedColor(int argb);
   Future<String?> readEmployeeNumber();
   Future<void> writeEmployeeNumber(String value);
+  Future<int?> readDefaultSmsSubscriptionId();
+  Future<int?> readDefaultSmsSlotIndex();
+  Future<String?> readDefaultSmsLabel();
+  Future<void> writeDefaultSmsSubscription({
+    required int subscriptionId,
+    required int slotIndex,
+    required String label,
+  });
   Future<void> clearUserPreferences();
 }
 
@@ -15,6 +23,9 @@ class SharedPreferencesStore implements PreferencesStore {
   static const _themeKey = 'theme_mode';
   static const _seedColorKey = 'seed_color';
   static const _employeeNumberKey = 'employee_number';
+  static const _defaultSmsSubscriptionIdKey = 'default_sms_subscription_id';
+  static const _defaultSmsSlotIndexKey = 'default_sms_slot_index';
+  static const _defaultSmsLabelKey = 'default_sms_label';
 
   @override
   Future<ThemeMode?> readTheme() async {
@@ -63,10 +74,43 @@ class SharedPreferencesStore implements PreferencesStore {
   }
 
   @override
+  Future<int?> readDefaultSmsSubscriptionId() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getInt(_defaultSmsSubscriptionIdKey);
+  }
+
+  @override
+  Future<int?> readDefaultSmsSlotIndex() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getInt(_defaultSmsSlotIndexKey);
+  }
+
+  @override
+  Future<String?> readDefaultSmsLabel() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getString(_defaultSmsLabelKey);
+  }
+
+  @override
+  Future<void> writeDefaultSmsSubscription({
+    required int subscriptionId,
+    required int slotIndex,
+    required String label,
+  }) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setInt(_defaultSmsSubscriptionIdKey, subscriptionId);
+    await preferences.setInt(_defaultSmsSlotIndexKey, slotIndex);
+    await preferences.setString(_defaultSmsLabelKey, label);
+  }
+
+  @override
   Future<void> clearUserPreferences() async {
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_themeKey);
     await preferences.remove(_seedColorKey);
     await preferences.remove(_employeeNumberKey);
+    await preferences.remove(_defaultSmsSubscriptionIdKey);
+    await preferences.remove(_defaultSmsSlotIndexKey);
+    await preferences.remove(_defaultSmsLabelKey);
   }
 }
