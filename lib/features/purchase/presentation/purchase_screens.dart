@@ -787,7 +787,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                       ],
-                    ),,
+                    ),
             ),
             if (!listMode)
               QuantityKeyboard(
