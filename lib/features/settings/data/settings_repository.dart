@@ -48,6 +48,25 @@ class SettingsRepository {
   Future<void> saveEmployeeNumber(String value) =>
       _preferencesStore.writeEmployeeNumber(value.trim());
 
+  Future<int?> loadDefaultSmsSubscriptionId() =>
+      _preferencesStore.readDefaultSmsSubscriptionId();
+
+  Future<int?> loadDefaultSmsSlotIndex() =>
+      _preferencesStore.readDefaultSmsSlotIndex();
+
+  Future<String?> loadDefaultSmsLabel() =>
+      _preferencesStore.readDefaultSmsLabel();
+
+  Future<void> saveDefaultSmsSubscription({
+    required int subscriptionId,
+    required int slotIndex,
+    required String label,
+  }) => _preferencesStore.writeDefaultSmsSubscription(
+    subscriptionId: subscriptionId,
+    slotIndex: slotIndex,
+    label: label,
+  );
+
   Future<String?> loadToken() async {
     try {
       return await _secureTokenStore.readToken();
