@@ -227,64 +227,65 @@ void main() {
       );
     },
   );
-  testWidgets('shows separate daily purchase and order totals above suppliers', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: FullCalendarScreen(
-          now: now,
-          repository: _LinesCalendarRepository([
-            {
-              'operation_id': 10,
-              'operation_type': 'purchase',
-              'calendar_date': '2026-11-19',
-              'supplier_card_id': null,
-              'supplier_calendar_date': '2026-11-19',
-              'line_id': 10,
-              'receipt_status': 'not_accepted',
-              'product_moysklad_id_snapshot': 'purchase-product',
-              'product_name_snapshot': 'Товар закупки',
-              'quantity': 2,
-              'calendar_quantity': 2,
-              'conversion_factor_snapshot': 2,
-              'purchase_price_snapshot': 10,
-              'supplier_id': null,
-              'supplier_name_snapshot': null,
-              'warehouse_id': 1,
-              'warehouse_name_snapshot': 'Склад 1',
-            },
-            {
-              'operation_id': 11,
-              'operation_type': 'order',
-              'calendar_date': '2026-11-19',
-              'supplier_card_id': null,
-              'supplier_calendar_date': '2026-11-19',
-              'line_id': 11,
-              'receipt_status': 'not_accepted',
-              'product_moysklad_id_snapshot': 'order-product',
-              'product_name_snapshot': 'Товар заказа',
-              'quantity': 3,
-              'calendar_quantity': 3,
-              'conversion_factor_snapshot': 1,
-              'purchase_price_snapshot': 5,
-              'supplier_id': null,
-              'supplier_name_snapshot': null,
-              'warehouse_id': 1,
-              'warehouse_name_snapshot': 'Склад 1',
-            },
-          ]),
+  testWidgets(
+    'shows separate daily purchase and order totals above suppliers',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            now: now,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 10,
+                'operation_type': 'purchase',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': null,
+                'supplier_calendar_date': '2026-11-19',
+                'line_id': 10,
+                'receipt_status': 'not_accepted',
+                'product_moysklad_id_snapshot': 'purchase-product',
+                'product_name_snapshot': 'Товар закупки',
+                'quantity': 2,
+                'calendar_quantity': 2,
+                'conversion_factor_snapshot': 2,
+                'purchase_price_snapshot': 10,
+                'supplier_id': null,
+                'supplier_name_snapshot': null,
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Склад 1',
+              },
+              {
+                'operation_id': 11,
+                'operation_type': 'order',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': null,
+                'supplier_calendar_date': '2026-11-19',
+                'line_id': 11,
+                'receipt_status': 'not_accepted',
+                'product_moysklad_id_snapshot': 'order-product',
+                'product_name_snapshot': 'Товар заказа',
+                'quantity': 3,
+                'calendar_quantity': 3,
+                'conversion_factor_snapshot': 1,
+                'purchase_price_snapshot': 5,
+                'supplier_id': null,
+                'supplier_name_snapshot': null,
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Склад 1',
+              },
+            ]),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Закупка — общая сумма:'), findsOneWidget);
-    expect(find.text('40,00 ₽'), findsOneWidget);
-    expect(find.text('Заказ — общая сумма:'), findsOneWidget);
-    expect(find.text('15,00 ₽'), findsOneWidget);
-    expect(find.text('Общий итог'), findsOneWidget);
-  });
+      expect(find.text('Закупка — общая сумма:'), findsOneWidget);
+      expect(find.text('40,00 ₽'), findsOneWidget);
+      expect(find.text('Заказ — общая сумма:'), findsOneWidget);
+      expect(find.text('15,00 ₽'), findsOneWidget);
+      expect(find.text('Общий итог'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'shows completed purchase without supplier without supplier-card actions',

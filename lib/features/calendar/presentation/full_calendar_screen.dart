@@ -596,10 +596,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           ))
                         _CalendarTotals(
                           purchaseLines: allLines
-                              .where((line) => line['operation_type'] == 'purchase')
+                              .where(
+                                (line) => line['operation_type'] == 'purchase',
+                              )
                               .toList(),
                           orderLines: allLines
-                              .where((line) => line['operation_type'] == 'order')
+                              .where(
+                                (line) => line['operation_type'] == 'order',
+                              )
                               .toList(),
                         ),
                       for (final entry in transferGroups.entries)
@@ -1486,10 +1490,7 @@ class _CalendarTotals extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Общий итог',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
+            Text('Общий итог', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 6),
             _totalRow(context, 'Закупка', purchaseLines),
             const SizedBox(height: 4),
