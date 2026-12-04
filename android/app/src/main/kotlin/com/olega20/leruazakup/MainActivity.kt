@@ -16,6 +16,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.StatFs
+import android.telephony.SubscriptionInfo
+import android.telephony.SubscriptionManager
 import java.io.File
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -32,9 +34,12 @@ class MainActivity : FlutterActivity() {
     private val permissionRequestCode = 4107
     private val backupFolderRequestCode = 6101
     private val backupFileRequestCode = 6102
+    private val smsPermissionRequestCode = 4108
     private var permissionResult: MethodChannel.Result? = null
     private var backupFolderResult: MethodChannel.Result? = null
     private var backupFileResult: MethodChannel.Result? = null
+    private var smsPermissionResult: MethodChannel.Result? = null
+    private var pendingSms: Pair<String, String>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -181,17 +186,19 @@ class MainActivity : FlutterActivity() {
                             val method = call.argument<String>("method") ?: "share"
                             val phone = call.argument<String>("phone") ?: ""
                             val message = call.argument<String>("message") ?: ""
-                            val intent = when (method) {
-                                "telegram" -> Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?phone=${Uri.encode(phone)}&text=${Uri.encode(message)}"))
-                                "sms" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).apply { putExtra("sms_body", message) }
-                                else -> Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, message) }
+                            if (method == "sms") {
+                                openSmsWithSim(phone, message, result)
+                            } else {
+                                val intent = when (method) {
+                                    "telegram" -> Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?phone=${Uri.encode(phone)}&text=${Uri.encode(message)}"))
+                                    else -> Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, message) }
+                                }
+                                if (method == "share") startActivity(Intent.createChooser(intent, "Поделиться заявкой"))
+                                else try { startActivity(intent) } catch (_: Exception) {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+$phone?text=${Uri.encode(message)}")))
+                                }
+                                result.success(true)
                             }
-                            if (method == "share") startActivity(Intent.createChooser(intent, "Поделиться заявкой"))
-                            else try { startActivity(intent) } catch (_: Exception) {
-                                if (method == "telegram") startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+$phone?text=${Uri.encode(message)}")))
-                                else throw IllegalStateException("Не удалось открыть приложение для SMS")
-                            }
-                            result.success(true)
                         } catch (error: Exception) { result.error("supplier_message_failed", error.message, null) }
                     }
                     else -> result.notImplemented()
@@ -296,6 +303,64 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun openSmsWithSim(phone: String, message: String, result: MethodChannel.Result) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            if (smsPermissionResult != null) {
+                result.error("sms_permission_in_progress", "Запрос разрешения уже выполняется", null)
+                return
+            }
+            smsPermissionResult = result
+            pendingSms = phone to message
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.READ_PHONE_STATE),
+                smsPermissionRequestCode
+            )
+            return
+        }
+        showSmsSubscriptionPicker(phone, message, result)
+    }
+
+    private fun showSmsSubscriptionPicker(
+        phone: String,
+        message: String,
+        result: MethodChannel.Result
+    ) {
+        val manager = getSystemService(SubscriptionManager::class.java)
+        val subscriptions: List<SubscriptionInfo> =
+            manager.activeSubscriptionInfoList ?: emptyList()
+        if (subscriptions.isEmpty()) {
+            result.error("sms_sim_unavailable", "Не удалось определить активные SIM-карты", null)
+            return
+        }
+        val labels = subscriptions.map { info ->
+            val slot = info.simSlotIndex + 1
+            val carrier = info.carrierName?.toString()?.takeIf { it.isNotBlank() }
+            if (carrier == null) "SIM $slot" else "SIM $slot — $carrier"
+        }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Выберите SIM-карту для SMS")
+            .setItems(labels) { _, selectedIndex ->
+                val selected = subscriptions[selectedIndex]
+                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).apply {
+                    putExtra("sms_body", message)
+                    putExtra("subscription", selected.subscriptionId)
+                    putExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, selected.subscriptionId)
+                    putExtra(SubscriptionManager.EXTRA_SLOT_INDEX, selected.simSlotIndex)
+                }
+                try {
+                    startActivity(intent)
+                    result.success(true)
+                } catch (error: Exception) {
+                    result.error("supplier_message_failed", error.message, null)
+                }
+            }
+            .setOnCancelListener { result.success(false) }
+            .show()
+    }
+
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java)
@@ -351,6 +416,20 @@ class MainActivity : FlutterActivity() {
                 grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
             )
             permissionResult = null
+        } else if (requestCode == smsPermissionRequestCode) {
+            val callback = smsPermissionResult
+            smsPermissionResult = null
+            val pending = pendingSms
+            pendingSms = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && pending != null && callback != null) {
+                try {
+                    showSmsSubscriptionPicker(pending.first, pending.second, callback)
+                } catch (error: Exception) {
+                    callback.error("sms_sim_unavailable", error.message, null)
+                }
+            } else {
+                callback?.error("sms_permission_denied", "Для выбора SIM требуется разрешение на просмотр установленных SIM-карт", null)
+            }
         }
     }
 }
