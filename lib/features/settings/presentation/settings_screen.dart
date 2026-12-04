@@ -247,7 +247,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!mounted) return;
       setState(() {
         _defaultSmsSubscriptionId = subscriptionId;
-        _defaultSmsSlotIndex = slotIndex;
         _defaultSmsLabel = label;
       });
       _message('SIM по умолчанию сохранена');
