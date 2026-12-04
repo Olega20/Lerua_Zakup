@@ -340,7 +340,7 @@ class MainActivity : FlutterActivity() {
             val carrier = info.carrierName?.toString()?.takeIf { it.isNotBlank() }
             if (carrier == null) "SIM $slot" else "SIM $slot — $carrier"
         }.toTypedArray()
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder(this)
             .setTitle("Выберите SIM-карту для SMS")
             .setItems(labels) { _, selectedIndex ->
                 val selected = subscriptions[selectedIndex]
