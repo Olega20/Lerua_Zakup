@@ -733,7 +733,12 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    6,
+                                    12,
+                                    2,
+                                  ),
                                   child: TextField(
                                     controller: quantityController,
                                     focusNode: quantityFocus,
@@ -741,7 +746,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                                     showCursor: true,
                                     maxLines: 1,
                                     textAlign: TextAlign.center,
-                                    style: Theme.of(context).textTheme.titleLarge,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
                                     decoration: const InputDecoration(
                                       labelText: 'Количество выбранного товара',
                                       border: OutlineInputBorder(),
