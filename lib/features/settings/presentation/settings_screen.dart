@@ -60,7 +60,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final employeeNumber = await widget.repository.loadEmployeeNumber();
     final smsSubscriptionId =
         await widget.repository.loadDefaultSmsSubscriptionId();
-    final smsSlotIndex = await widget.repository.loadDefaultSmsSlotIndex();
     final smsLabel = await widget.repository.loadDefaultSmsLabel();
     if (!mounted) return;
     setState(() {
