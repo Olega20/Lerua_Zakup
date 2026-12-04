@@ -104,11 +104,18 @@ void main() {
       await tester.tap(find.byTooltip('Список товаров'));
       await tester.pump();
       expect(find.text('Гайка UI'), findsOneWidget);
-      expect(find.byType(QuantityKeyboard), findsNothing);
+      expect(find.byType(QuantityKeyboard), findsOneWidget);
 
       await tester.tap(find.text('Гайка UI'));
       await _pumpSeveral(tester);
       expect(find.text('2 из 2'), findsOneWidget);
+      await tester.tap(find.text('4'));
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        '4',
+      );
+      expect(repository.savedQuantities[102], 4);
 
       await tester.tap(find.byTooltip('Поштучный режим'));
       await _pumpSeveral(tester);
