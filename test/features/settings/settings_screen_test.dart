@@ -166,6 +166,12 @@ void main() {
     preferences.defaultSmsLabel = 'SIM 2 — Operator';
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
+    final simSetting = find.byKey(const ValueKey('default-sms-sim-setting'));
+    await tester.scrollUntilVisible(
+      simSetting,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('SIM 2 — Operator'), findsOneWidget);
   });
 
