@@ -139,7 +139,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('expand-calendar')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.textContaining('2026'), findsNothing);
+    expect(find.textContaining('2026'), findsOneWidget);
+    expect(find.byKey(const ValueKey('calendar-week-grid')), findsOneWidget);
     expect(find.text('Нет операций за этот день'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Назад'));
