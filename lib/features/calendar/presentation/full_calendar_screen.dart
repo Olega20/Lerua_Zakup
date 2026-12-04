@@ -1480,7 +1480,6 @@ class _CalendarTotals extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1507,7 +1506,9 @@ class _CalendarTotals extends StatelessWidget {
     List<Map<String, Object?>> lines,
   ) {
     final estimate = _estimateCost(lines);
-    final amount = estimate.missingPrices == 0
+    final amount = lines.isEmpty
+        ? '—'
+        : estimate.missingPrices == 0
         ? '${_formatMoney(estimate.amount)} ₽'
         : estimate.amount == 0
         ? 'нет цены по ${estimate.missingPrices} поз.'
@@ -1516,7 +1517,7 @@ class _CalendarTotals extends StatelessWidget {
       children: [
         Expanded(
           child: Text(
-            'Общая сумма $label:',
+            '$label — общая сумма:',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
