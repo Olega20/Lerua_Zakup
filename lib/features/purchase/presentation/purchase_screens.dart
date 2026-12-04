@@ -769,11 +769,11 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             ),
             if (!listMode)
               QuantityKeyboard(
-              controller: quantityController,
-              enabled: !saving && !leaving,
-              onChanged: () =>
-                  quantityChanged(line['id'] as int, quantityController.text),
-            ),
+                controller: quantityController,
+                enabled: !saving && !leaving,
+                onChanged: () =>
+                    quantityChanged(line['id'] as int, quantityController.text),
+              ),
             SafeArea(
               top: false,
               child: Padding(
