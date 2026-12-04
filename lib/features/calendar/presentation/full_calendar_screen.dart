@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../references/data/reference_data_repository.dart';
 import '../../../core/widgets/quantity_keyboard.dart';
@@ -192,10 +193,49 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         );
       return;
     }
-    await const MethodChannel('lerua_zakup/platform').invokeMethod<bool>(
-      'sendSupplierMessage',
-      {'method': method, 'phone': phone, 'message': message.toString().trim()},
-    );
+    final arguments = <String, Object?>{
+      'method': method,
+      'phone': phone,
+      'message': message.toString().trim(),
+    };
+    if (method == 'sms') {
+      final preferences = await SharedPreferences.getInstance();
+      final subscriptionId = preferences.getInt('default_sms_subscription_id');
+      final slotIndex = preferences.getInt('default_sms_slot_index');
+      if (subscriptionId == null || slotIndex == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Сначала выберите SIM-карту по умолчанию в настройках'),
+            ),
+          );
+        }
+        return;
+      }
+      arguments['subscriptionId'] = subscriptionId;
+      arguments['slotIndex'] = slotIndex;
+    }
+    try {
+      await const MethodChannel('lerua_zakup/platform').invokeMethod<bool>(
+        'sendSupplierMessage',
+        arguments,
+      );
+    } on PlatformException catch (error) {
+      if (mounted) {
+        final errorMessage = switch (error.code) {
+          'sms_sim_unavailable' =>
+            'Выбранная SIM-карта недоступна. Проверьте SIM-карту в настройках.',
+          'sms_sim_not_configured' =>
+            'Сначала выберите SIM-карту по умолчанию в настройках.',
+          'sms_permission_denied' =>
+            'Нет доступа к SIM-картам. Повторно выберите SIM в настройках.',
+          _ => 'Не удалось открыть приложение SMS',
+        };
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errorMessage)),
+        );
+      }
+    }
   }
 
   Future<void> _openReceivingScreen(List<Map<String, Object?>> lines) async {
