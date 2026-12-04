@@ -690,7 +690,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                   ? Stack(
                       children: [
                         ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(8, 8, 8, 292),
+                          padding: const EdgeInsets.fromLTRB(8, 8, 8, 350),
                           itemCount: lines.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
                           itemBuilder: (context, itemIndex) {
@@ -727,12 +727,37 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           left: 0,
                           right: 0,
                           bottom: 0,
-                          child: QuantityKeyboard(
-                            controller: quantityController,
-                            enabled: !saving && !leaving,
-                            onChanged: () => quantityChanged(
-                              current!['id'] as int,
-                              quantityController.text,
+                          child: Material(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                                  child: TextField(
+                                    controller: quantityController,
+                                    focusNode: quantityFocus,
+                                    readOnly: true,
+                                    showCursor: true,
+                                    maxLines: 1,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.titleLarge,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Количество выбранного товара',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                QuantityKeyboard(
+                                  controller: quantityController,
+                                  enabled: !saving && !leaving,
+                                  onChanged: () => quantityChanged(
+                                    current!['id'] as int,
+                                    quantityController.text,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
