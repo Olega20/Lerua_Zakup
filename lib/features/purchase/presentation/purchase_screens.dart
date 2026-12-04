@@ -690,12 +690,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                   ? Stack(
                       children: [
                         ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(
-                            8,
-                            8,
-                            8,
-                            292,
-                          ),
+                          padding: const EdgeInsets.fromLTRB(8, 8, 8, 292),
                           itemCount: lines.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
                           itemBuilder: (context, itemIndex) {
@@ -710,7 +705,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                               leading: CircleAvatar(
                                 child: Text('${itemIndex + 1}'),
                               ),
-                              title: Text(item['product_name_snapshot'] as String),
+                              title: Text(
+                                item['product_name_snapshot'] as String,
+                              ),
                               subtitle: Text(
                                 'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} $displayUnit',
                               ),
