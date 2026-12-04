@@ -28,6 +28,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     with RestorationMixin {
   late DateTime _selectedDate;
   late DateTime _visibleMonth;
+  bool _showMonth = false;
   double _horizontalDrag = 0;
   late Future<List<Map<String, Object?>>> _operations;
   late final RestorableString _restoredSelectedDate = RestorableString(
@@ -36,6 +37,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   late final RestorableString _restoredVisibleMonth = RestorableString(
     DateTime(widget.now.year, widget.now.month, 1).toIso8601String(),
   );
+  late final RestorableBool _restoredShowMonth = RestorableBool(false);
 
   @override
   String? get restorationId => 'full_calendar_screen';
@@ -44,12 +46,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
     registerForRestoration(_restoredSelectedDate, 'selected_date');
     registerForRestoration(_restoredVisibleMonth, 'visible_month');
+    registerForRestoration(_restoredShowMonth, 'show_month');
     _selectedDate = CalendarDate.dateOnly(
       DateTime.tryParse(_restoredSelectedDate.value) ?? widget.now,
     );
     final restoredMonth =
         DateTime.tryParse(_restoredVisibleMonth.value) ?? widget.now;
     _visibleMonth = DateTime(restoredMonth.year, restoredMonth.month, 1);
+    _showMonth = _restoredShowMonth.value;
     _operations = widget.repository.operationsForDate(_selectedDate);
   }
 
@@ -64,6 +68,26 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   void _changeMonth(int amount) => setState(() {
     _visibleMonth = CalendarDate.addMonths(_visibleMonth, amount);
     _restoredVisibleMonth.value = _visibleMonth.toIso8601String();
+  });
+
+  void _changeWeek(int amount) {
+    final nextDate = _selectedDate.add(Duration(days: amount * 7));
+    setState(() {
+      _selectedDate = nextDate;
+      _visibleMonth = DateTime(nextDate.year, nextDate.month, 1);
+      _restoredSelectedDate.value = _selectedDate.toIso8601String();
+      _restoredVisibleMonth.value = _visibleMonth.toIso8601String();
+      _operations = widget.repository.operationsForDate(_selectedDate);
+    });
+  }
+
+  void _toggleCalendarView() => setState(() {
+    _showMonth = !_showMonth;
+    _restoredShowMonth.value = _showMonth;
+    if (_showMonth) {
+      _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month, 1);
+      _restoredVisibleMonth.value = _visibleMonth.toIso8601String();
+    }
   });
 
   void _selectDate(DateTime date) {
@@ -399,15 +423,15 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   void dispose() {
     _restoredSelectedDate.dispose();
     _restoredVisibleMonth.dispose();
+    _restoredShowMonth.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final rows = CalendarDate.monthGrid(
-      _visibleMonth.year,
-      _visibleMonth.month,
-    );
+    final rows = _showMonth
+        ? CalendarDate.monthGrid(_visibleMonth.year, _visibleMonth.month)
+        : [CalendarDate.weekDays(_selectedDate)];
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
@@ -417,13 +441,23 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
-          CalendarDate.monthTitle(
-            _visibleMonth.year,
-            _visibleMonth.month,
-            currentYear: widget.now.year,
-          ),
+          _showMonth
+              ? CalendarDate.monthTitle(
+                  _visibleMonth.year,
+                  _visibleMonth.month,
+                  currentYear: widget.now.year,
+                )
+              : _weekTitle(CalendarDate.weekDays(_selectedDate)),
         ),
         centerTitle: true,
+        actions: [
+          IconButton(
+            key: const ValueKey('calendar-view-toggle'),
+            tooltip: _showMonth ? 'Показать неделю' : 'Показать месяц',
+            onPressed: _toggleCalendarView,
+            icon: Icon(_showMonth ? Icons.view_week : Icons.calendar_month),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Column(
@@ -454,13 +488,20 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
             ),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              key: const ValueKey('calendar-month-grid'),
+              key: ValueKey(
+                _showMonth ? 'calendar-month-grid' : 'calendar-week-grid',
+              ),
               onHorizontalDragStart: (_) => _horizontalDrag = 0,
               onHorizontalDragUpdate: (details) =>
                   _horizontalDrag += details.delta.dx,
               onHorizontalDragEnd: (_) {
                 if (_horizontalDrag.abs() >= 50) {
-                  _changeMonth(_horizontalDrag < 0 ? 1 : -1);
+                  final direction = _horizontalDrag < 0 ? 1 : -1;
+                  if (_showMonth) {
+                    _changeMonth(direction);
+                  } else {
+                    _changeWeek(direction);
+                  }
                 }
                 _horizontalDrag = 0;
               },
@@ -480,6 +521,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 selectedDate: _selectedDate,
                                 today: CalendarDate.today(widget.now),
                                 visibleMonth: _visibleMonth,
+                                dimOutsideMonth: _showMonth,
                                 onTap: () => _selectDate(day),
                               ),
                             ),
@@ -546,6 +588,20 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
+                      if (allLines.any(
+                            (line) => line['operation_type'] == 'purchase',
+                          ) ||
+                          allLines.any(
+                            (line) => line['operation_type'] == 'order',
+                          ))
+                        _CalendarTotals(
+                          purchaseLines: allLines
+                              .where((line) => line['operation_type'] == 'purchase')
+                              .toList(),
+                          orderLines: allLines
+                              .where((line) => line['operation_type'] == 'order')
+                              .toList(),
+                        ),
                       for (final entry in transferGroups.entries)
                         Builder(
                           builder: (context) {
@@ -1354,9 +1410,11 @@ class _CalendarDay extends StatelessWidget {
     required this.selectedDate,
     required this.today,
     required this.visibleMonth,
+    required this.dimOutsideMonth,
     required this.onTap,
   });
   final DateTime date, selectedDate, today, visibleMonth;
+  final bool dimOutsideMonth;
   final VoidCallback onTap;
 
   @override
@@ -1396,7 +1454,7 @@ class _CalendarDay extends StatelessWidget {
               style: TextStyle(
                 color: isSelected
                     ? colors.onPrimary
-                    : !isCurrentMonth
+                    : dimOutsideMonth && !isCurrentMonth
                     ? colors.onSurface.withValues(alpha: 0.32)
                     : isWeekend
                     ? colors.tertiary
@@ -1411,16 +1469,78 @@ class _CalendarDay extends StatelessWidget {
   }
 }
 
-String _formatMoney(double value) {
-  if (!value.isFinite) return '0,00';
-  return value.toStringAsFixed(2).replaceAll('.', ',');
+class _CalendarTotals extends StatelessWidget {
+  const _CalendarTotals({
+    required this.purchaseLines,
+    required this.orderLines,
+  });
+
+  final List<Map<String, Object?>> purchaseLines;
+  final List<Map<String, Object?>> orderLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Общий итог',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 6),
+            _totalRow(context, 'Закупка', purchaseLines),
+            const SizedBox(height: 4),
+            _totalRow(context, 'Заказ', orderLines),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _totalRow(
+    BuildContext context,
+    String label,
+    List<Map<String, Object?>> lines,
+  ) {
+    final estimate = _estimateCost(lines);
+    final amount = estimate.missingPrices == 0
+        ? '${_formatMoney(estimate.amount)} ₽'
+        : estimate.amount == 0
+        ? 'нет цены по ${estimate.missingPrices} поз.'
+        : '${_formatMoney(estimate.amount)} ₽ + ${estimate.missingPrices} поз. без цены';
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Общая сумма $label:',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
+        Text(
+          amount,
+          textAlign: TextAlign.end,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+      ],
+    );
+  }
 }
 
-double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
+({double amount, int missingPrices}) _estimateCost(
+  List<Map<String, Object?>> lines,
+) {
   var total = 0.0;
+  var missing = 0;
   for (final line in lines) {
     final price = (line['purchase_price_snapshot'] as num?)?.toDouble();
-    if (price == null || !price.isFinite) return null;
+    if (price == null || !price.isFinite) {
+      missing++;
+      continue;
+    }
     final displayQuantity =
         (line['calendar_quantity'] ?? line['quantity']) as num?;
     final factor =
@@ -1428,7 +1548,41 @@ double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
     final quantity = (displayQuantity?.toDouble() ?? 0) * factor;
     total += quantity * price;
   }
-  return total;
+  return (amount: total, missingPrices: missing);
+}
+
+String _weekTitle(List<DateTime> days) {
+  const months = [
+    'января',
+    'февраля',
+    'марта',
+    'апреля',
+    'мая',
+    'июня',
+    'июля',
+    'августа',
+    'сентября',
+    'октября',
+    'ноября',
+    'декабря',
+  ];
+  final first = days.first;
+  final last = days.last;
+  if (first.month == last.month && first.year == last.year) {
+    return '${first.day}–${last.day} ${months[last.month - 1]} ${last.year}';
+  }
+  return '${first.day} ${months[first.month - 1]} – '
+      '${last.day} ${months[last.month - 1]} ${last.year}';
+}
+
+String _formatMoney(double value) {
+  if (!value.isFinite) return '0,00';
+  return value.toStringAsFixed(2).replaceAll('.', ',');
+}
+
+double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
+  final estimate = _estimateCost(lines);
+  return estimate.missingPrices > 0 ? null : estimate.amount;
 }
 
 String _formatRequestQuantity(Object? raw) {
