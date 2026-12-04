@@ -767,7 +767,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                       ],
                     ),
             ),
-            QuantityKeyboard(
+            if (!listMode)
+              QuantityKeyboard(
               controller: quantityController,
               enabled: !saving && !leaving,
               onChanged: () =>
