@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../core/feedback/snackbar_service.dart';
@@ -42,6 +43,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _obscureToken = true;
   bool _employeeNumberDirty = false;
   bool _savingEmployeeNumber = false;
+  int? _defaultSmsSubscriptionId;
+  int? _defaultSmsSlotIndex;
+  String? _defaultSmsLabel;
+  bool _loadingSmsSubscriptions = false;
 
   @override
   void initState() {
@@ -54,11 +59,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final token = await widget.repository.loadToken();
     final seedColor = await widget.repository.loadSeedColor();
     final employeeNumber = await widget.repository.loadEmployeeNumber();
+    final smsSubscriptionId =
+        await widget.repository.loadDefaultSmsSubscriptionId();
+    final smsSlotIndex = await widget.repository.loadDefaultSmsSlotIndex();
+    final smsLabel = await widget.repository.loadDefaultSmsLabel();
     if (!mounted) return;
     setState(() {
       _themeMode = theme;
       _seedColor = seedColor;
       _employeeNumberController.text = employeeNumber;
+      _defaultSmsSubscriptionId = smsSubscriptionId;
+      _defaultSmsSlotIndex = smsSlotIndex;
+      _defaultSmsLabel = smsLabel;
       _hasToken = token != null && token.isNotEmpty;
       if (_hasToken) _tokenController.text = '••••••••';
       _loading = false;
@@ -179,6 +191,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) _message('Не удалось сохранить номер работника');
     } finally {
       if (mounted) setState(() => _savingEmployeeNumber = false);
+    }
+  }
+
+  Future<void> _pickDefaultSmsSim() async {
+    if (_loadingSmsSubscriptions) return;
+    setState(() => _loadingSmsSubscriptions = true);
+    try {
+      final subscriptions =
+          await const MethodChannel('lerua_zakup/platform')
+              .invokeMethod<List<dynamic>>('getActiveSmsSubscriptions') ??
+          const <dynamic>[];
+      if (!mounted) return;
+      if (subscriptions.isEmpty) {
+        _message('Активные SIM-карты не найдены');
+        return;
+      }
+      final options = subscriptions
+          .map((value) => Map<Object?, Object?>.from(value as Map))
+          .toList();
+      final selected = await showDialog<Map<Object?, Object?>>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+          title: const Text('SIM-карта по умолчанию'),
+          children: options.map((sim) {
+            final slotIndex = sim['slotIndex'] as int;
+            final carrier = (sim['carrierName'] as String?)?.trim();
+            final label = carrier == null || carrier.isEmpty
+                ? 'SIM ' + (slotIndex + 1).toString()
+                : 'SIM ' + (slotIndex + 1).toString() + ' — ' + carrier;
+            return SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, sim),
+              child: Row(
+                children: [
+                  const Icon(Icons.sim_card_outlined),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(label)),
+                  if (sim['subscriptionId'] == _defaultSmsSubscriptionId)
+                    const Icon(Icons.check, color: Colors.green),
+                ],
+              ),
+            );
+          }).toList(),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      final subscriptionId = selected['subscriptionId'] as int;
+      final slotIndex = selected['slotIndex'] as int;
+      final carrier = (selected['carrierName'] as String?)?.trim();
+      final label = carrier == null || carrier.isEmpty
+          ? 'SIM ' + (slotIndex + 1).toString()
+          : 'SIM ' + (slotIndex + 1).toString() + ' — ' + carrier;
+      await widget.repository.saveDefaultSmsSubscription(
+        subscriptionId: subscriptionId,
+        slotIndex: slotIndex,
+        label: label,
+      );
+      if (!mounted) return;
+      setState(() {
+        _defaultSmsSubscriptionId = subscriptionId;
+        _defaultSmsSlotIndex = slotIndex;
+        _defaultSmsLabel = label;
+      });
+      _message('SIM по умолчанию сохранена');
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _message(
+          error.code == 'sms_permission_denied'
+              ? 'Разрешите доступ к сведениям о SIM-картах'
+              : 'Не удалось получить список SIM-карт',
+        );
+      }
+    } catch (_) {
+      if (mounted) _message('Не удалось сохранить SIM-карту по умолчанию');
+    } finally {
+      if (mounted) setState(() => _loadingSmsSubscriptions = false);
     }
   }
 
@@ -340,6 +427,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _seedColor = AppTheme.defaultSeedColor;
         _employeeNumberController.clear();
         _employeeNumberDirty = false;
+        _defaultSmsSubscriptionId = null;
+        _defaultSmsSlotIndex = null;
+        _defaultSmsLabel = null;
         if (deleteToken) {
           _hasToken = false;
           _tokenController.clear();
@@ -458,6 +548,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     onTap: _pickSeedColor,
+                  ),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    key: const ValueKey('default-sms-sim-setting'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    leading: const Icon(Icons.sim_card_outlined),
+                    title: const Text('SIM-карта по умолчанию'),
+                    subtitle: Text(
+                      _loadingSmsSubscriptions
+                          ? 'Загрузка SIM-карт…'
+                          : _defaultSmsLabel ?? 'Не выбрана',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _loadingSmsSubscriptions ? null : _pickDefaultSmsSim,
                   ),
                   const SizedBox(height: 20),
                   Text(
