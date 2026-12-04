@@ -687,37 +687,59 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           children: [
             Expanded(
               child: listMode
-                  ? ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                      itemCount: lines.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, itemIndex) {
-                        final item = lines[itemIndex];
-                        final quantity =
-                            item['display_quantity'] ?? item['quantity'];
-                        final displayUnit =
-                            item['display_uom_name_snapshot'] ??
-                            item['uom_name_snapshot'];
-                        return ListTile(
-                          selected: itemIndex == index,
-                          leading: CircleAvatar(
-                            child: Text('${itemIndex + 1}'),
+                  ? Stack(
+                      children: [
+                        ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(
+                            8,
+                            8,
+                            8,
+                            292,
                           ),
-                          title: Text(item['product_name_snapshot'] as String),
-                          subtitle: Text(
-                            '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity == null || (quantity as num) <= 0 ? '\u2014' : _formatQuantity(quantity.toDouble())} $displayUnit',
+                          itemCount: lines.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, itemIndex) {
+                            final item = lines[itemIndex];
+                            final quantity =
+                                item['display_quantity'] ?? item['quantity'];
+                            final displayUnit =
+                                item['display_uom_name_snapshot'] ??
+                                item['uom_name_snapshot'];
+                            return ListTile(
+                              selected: itemIndex == index,
+                              leading: CircleAvatar(
+                                child: Text('${itemIndex + 1}'),
+                              ),
+                              title: Text(item['product_name_snapshot'] as String),
+                              subtitle: Text(
+                                'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} $displayUnit',
+                              ),
+                              trailing: itemIndex == index
+                                  ? const Icon(Icons.edit)
+                                  : quantity == null || (quantity as num) <= 0
+                                  ? const Icon(Icons.radio_button_unchecked)
+                                  : const Icon(
+                                      Icons.check_circle_outline,
+                                      color: Colors.green,
+                                    ),
+                              onTap: () => _selectListItem(itemIndex),
+                            );
+                          },
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: QuantityKeyboard(
+                            controller: quantityController,
+                            enabled: !saving && !leaving,
+                            onChanged: () => quantityChanged(
+                              current!['id'] as int,
+                              quantityController.text,
+                            ),
                           ),
-                          trailing: itemIndex == index
-                              ? const Icon(Icons.edit)
-                              : quantity == null || (quantity as num) <= 0
-                              ? const Icon(Icons.radio_button_unchecked)
-                              : const Icon(
-                                  Icons.check_circle_outline,
-                                  color: Colors.green,
-                                ),
-                          onTap: () => _selectListItem(itemIndex),
-                        );
-                      },
+                        ),
+                      ],
                     )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
@@ -765,7 +787,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                       ],
-                    ),
+                    ),,
             ),
             if (!listMode)
               QuantityKeyboard(
