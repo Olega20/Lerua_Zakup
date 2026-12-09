@@ -488,16 +488,23 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
     final factor = (line['_resolved_factor'] as num?)?.toDouble() ?? 1.0;
     final isCurrent = lineIndex == index;
     final oldBaseMode = line['_use_base_unit'] == true;
+    final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
+    final storedDisplayQuantity =
+        (line['display_quantity'] as num?)?.toDouble();
+    final expectedDisplayUnit = oldBaseMode ? baseUnit : unit['name'];
+    final displayMatchesMode =
+        line['display_uom_name_snapshot'] == expectedDisplayUnit;
+    final existingBase = (line['quantity'] as num?)?.toDouble() ?? 0;
     final raw = isCurrent
         ? quantityController.text.trim().replaceAll(',', '.')
-        : (line['display_quantity'] ?? line['quantity'] ?? '').toString();
+        : displayMatchesMode && storedDisplayQuantity != null
+        ? storedDisplayQuantity.toString()
+        : (existingBase / (oldBaseMode ? 1.0 : factor)).toString();
     final entered = double.tryParse(raw);
-    final existingBase = (line['quantity'] as num?)?.toDouble() ?? 0;
     final baseQuantity = entered == null
         ? existingBase
         : entered * (oldBaseMode ? 1.0 : factor);
     final nextQuantity = baseQuantity / (value ? 1.0 : factor);
-    final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
     final displayUnit = value ? baseUnit : unit['name'] as String;
     await widget.repository.updateQuantity(
       operationId: widget.operationId,
@@ -813,11 +820,30 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, itemIndex) {
                         final item = lines[itemIndex];
-                        final quantity =
-                            item['display_quantity'] ?? item['quantity'];
-                        final displayUnit =
-                            item['display_uom_name_snapshot'] ??
-                            item['uom_name_snapshot'];
+                        final baseQuantity =
+                            (item['quantity'] as num?)?.toDouble() ?? 0;
+                        final customUnit =
+                            item['_resolved_custom_unit'] as Map<String, Object?>?;
+                        final factor =
+                            (item['_resolved_factor'] as num?)?.toDouble() ?? 1;
+                        final baseMode =
+                            widget.isCompletedRecord && item['_use_base_unit'] == true;
+                        final savedDisplayQuantity =
+                            (item['display_quantity'] as num?)?.toDouble();
+                        final displayMatchesCustom =
+                            item['display_uom_name_snapshot'] == customUnit?['name'];
+                        final quantity = baseMode
+                            ? baseQuantity
+                            : customUnit != null
+                            ? displayMatchesCustom && savedDisplayQuantity != null
+                                  ? savedDisplayQuantity
+                                  : baseQuantity / factor
+                            : savedDisplayQuantity ?? baseQuantity;
+                        final displayUnit = baseMode
+                            ? item['uom_name_snapshot']
+                            : customUnit?['name'] ??
+                                  item['display_uom_name_snapshot'] ??
+                                  item['uom_name_snapshot'];
                         return ListTile(
                           selected: itemIndex == index,
                           leading: CircleAvatar(
