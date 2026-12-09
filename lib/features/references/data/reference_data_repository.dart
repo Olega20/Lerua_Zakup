@@ -1904,6 +1904,18 @@ class ReferenceDataRepository {
     );
   }
 
+  Future<void> updateReceiptUnitMode({
+    required int lineId,
+    required bool useBaseUnit,
+  }) async {
+    await (await _db).update(
+      'business_operation_lines',
+      {'receipt_use_base_unit': useBaseUnit ? 1 : 0},
+      where: 'id=?',
+      whereArgs: [lineId],
+    );
+  }
+
   Future<Map<String, Object?>> createSupplierReceipts({
     required List<Map<String, Object?>> items,
   }) async {
@@ -1950,8 +1962,10 @@ class ReferenceDataRepository {
           totalAmount < 0) {
         throw ArgumentError('Проверьте количество и общую сумму позиции.');
       }
-      final factor =
-          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
+      final useBaseUnit = item['useBaseUnit'] == true;
+      final factor = useBaseUnit
+          ? 1.0
+          : (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
       final quantity = displayQuantity * factor;
       if (!quantity.isFinite || quantity <= 0) {
         throw ArgumentError('Некорректное базовое количество.');
@@ -2060,6 +2074,7 @@ class ReferenceDataRepository {
               'receipt_status': 'not_accepted',
               'receipt_quantity': item['quantity'],
               'receipt_amount': item['totalAmount'],
+              'receipt_use_base_unit': item['useBaseUnit'] == true ? 1 : 0,
             },
             where: 'id=?',
             whereArgs: [item['lineId']],
