@@ -190,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                             fontSize: menuFontSize,
                             alignment: Alignment.center,
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
+                              horizontal: 16,
                               vertical: 4,
                             ),
                             onTap: _openSettings,
