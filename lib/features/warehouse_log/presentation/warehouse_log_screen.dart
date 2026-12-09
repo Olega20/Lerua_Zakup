@@ -159,7 +159,7 @@ class _WarehouseLogScreenState extends State<WarehouseLogScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               physics: const AlwaysScrollableScrollPhysics(),
               itemCount: _entries.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final entry = _entries[index];
                 return ListTile(
