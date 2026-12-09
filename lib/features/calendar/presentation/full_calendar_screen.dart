@@ -1304,7 +1304,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                   final unit =
                       (useBaseUnitModes[index]
                               ? line['uom_name_snapshot']
-                              : line['calendar_uom_name_snapshot'] ??
+                              : line['custom_uom_name_snapshot'] ??
+                                    line['calendar_uom_name_snapshot'] ??
                                     line['display_uom_name_snapshot'] ??
                                     line['uom_name_snapshot'] ??
                                     '')
