@@ -49,62 +49,6 @@ class _MemoryPurchaseRepository extends PurchaseRepository {
       conversionFactor: conversionFactor,
     );
   }
-  testWidgets(
-    'completed purchase defaults to custom units and can switch to base units',
-    (tester) async {
-      final repository = _MemoryPurchaseRepository();
-      repository.testLines
-        ..removeAt(1)
-        ..[0].addAll({
-          'product_id': 33,
-          'uom_name_snapshot': 'кг',
-          'quantity': 30.0,
-          'display_quantity': 3.0,
-          'display_uom_name_snapshot': 'пак',
-          'custom_unit_id_snapshot': 7,
-          'conversion_factor_snapshot': 10.0,
-        });
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => PurchaseDraftScreen(
-                      repository: repository,
-                      operationId: 1,
-                      isCompletedRecord: true,
-                    ),
-                  ),
-                ),
-                child: const Text('Открыть приёмку закупки'),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('Открыть приёмку закупки'));
-      await _pumpSeveral(tester);
-
-      expect(find.textContaining('3 пак'), findsOneWidget);
-      await tester.tap(find.text('Основные единицы (кг)'));
-      await _pumpSeveral(tester);
-      expect(find.textContaining('30 кг'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller?.text,
-        '30',
-      );
-
-      await tester.tap(find.byTooltip('Сохранить и выйти'));
-      await _pumpSeveral(tester);
-      expect(repository.savedQuantities[101], 30);
-      expect(repository.savedUnitSnapshots[101]?.customUnitId, 7);
-      expect(repository.savedUnitSnapshots[101]?.conversionFactor, 10);
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
 
 }
 
@@ -197,4 +141,62 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
+
+  testWidgets(
+    'completed purchase defaults to custom units and can switch to base units',
+    (tester) async {
+      final repository = _MemoryPurchaseRepository();
+      repository.testLines
+        ..removeAt(1)
+        ..[0].addAll({
+          'product_id': 33,
+          'uom_name_snapshot': 'кг',
+          'quantity': 30.0,
+          'display_quantity': 3.0,
+          'display_uom_name_snapshot': 'пак',
+          'custom_unit_id_snapshot': 7,
+          'conversion_factor_snapshot': 10.0,
+        });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PurchaseDraftScreen(
+                      repository: repository,
+                      operationId: 1,
+                      isCompletedRecord: true,
+                    ),
+                  ),
+                ),
+                child: const Text('Открыть приёмку закупки'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Открыть приёмку закупки'));
+      await _pumpSeveral(tester);
+
+      expect(find.textContaining('3 пак'), findsOneWidget);
+      await tester.tap(find.text('Основные единицы (кг)'));
+      await _pumpSeveral(tester);
+      expect(find.textContaining('30 кг'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        '30',
+      );
+
+      await tester.tap(find.byTooltip('Сохранить и выйти'));
+      await _pumpSeveral(tester);
+      expect(repository.savedQuantities[101], 30);
+      expect(repository.savedUnitSnapshots[101]?.customUnitId, 7);
+      expect(repository.savedUnitSnapshots[101]?.conversionFactor, 10);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
 }
