@@ -489,8 +489,8 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
     final isCurrent = lineIndex == index;
     final oldBaseMode = line['_use_base_unit'] == true;
     final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
-    final storedDisplayQuantity =
-        (line['display_quantity'] as num?)?.toDouble();
+    final storedDisplayQuantity = (line['display_quantity'] as num?)
+        ?.toDouble();
     final expectedDisplayUnit = oldBaseMode ? baseUnit : unit['name'];
     final displayMatchesMode =
         line['display_uom_name_snapshot'] == expectedDisplayUnit;
@@ -823,19 +823,23 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                         final baseQuantity =
                             (item['quantity'] as num?)?.toDouble() ?? 0;
                         final customUnit =
-                            item['_resolved_custom_unit'] as Map<String, Object?>?;
+                            item['_resolved_custom_unit']
+                                as Map<String, Object?>?;
                         final factor =
                             (item['_resolved_factor'] as num?)?.toDouble() ?? 1;
                         final baseMode =
-                            widget.isCompletedRecord && item['_use_base_unit'] == true;
+                            widget.isCompletedRecord &&
+                            item['_use_base_unit'] == true;
                         final savedDisplayQuantity =
                             (item['display_quantity'] as num?)?.toDouble();
                         final displayMatchesCustom =
-                            item['display_uom_name_snapshot'] == customUnit?['name'];
+                            item['display_uom_name_snapshot'] ==
+                            customUnit?['name'];
                         final quantity = baseMode
                             ? baseQuantity
                             : customUnit != null
-                            ? displayMatchesCustom && savedDisplayQuantity != null
+                            ? displayMatchesCustom &&
+                                      savedDisplayQuantity != null
                                   ? savedDisplayQuantity
                                   : baseQuantity / factor
                             : savedDisplayQuantity ?? baseQuantity;
