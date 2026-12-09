@@ -396,8 +396,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         savedUnitId != null &&
         savedDisplayUnit == baseUnit;
     final baseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
-    final savedDisplayQuantity =
-        (line['display_quantity'] as num?)?.toDouble();
+    final savedDisplayQuantity = (line['display_quantity'] as num?)?.toDouble();
     final displayMatchesUnit =
         line['display_uom_name_snapshot'] == unit?['name'];
     final displayQuantity = baseMode

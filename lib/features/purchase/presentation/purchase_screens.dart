@@ -400,8 +400,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         savedUnitId != null &&
         savedDisplayUnit == baseUnit;
     final baseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
-    final savedDisplayQuantity =
-        (line['display_quantity'] as num?)?.toDouble();
+    final savedDisplayQuantity = (line['display_quantity'] as num?)?.toDouble();
     final displayMatchesUnit =
         line['display_uom_name_snapshot'] == unit?['name'];
     final displayQuantity = baseMode
@@ -796,49 +795,51 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                   ? Stack(
                       children: [
                         ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 350),
-                      itemCount: lines.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, itemIndex) {
-                        final item = lines[itemIndex];
-                        final quantity =
-                            item['display_quantity'] ?? item['quantity'];
-                        final displayUnit =
-                            item['display_uom_name_snapshot'] ??
-                            item['uom_name_snapshot'];
-                        return ListTile(
-                          selected: itemIndex == index,
-                          leading: CircleAvatar(
-                            child: Text('${itemIndex + 1}'),
-                          ),
-                          title: Text(item['product_name_snapshot'] as String),
-                          subtitle: Text(
-                            '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity == null || (quantity as num) <= 0 ? '\u2014' : _formatQuantity(quantity.toDouble())} $displayUnit',
-                          ),
-                          trailing:
-                              widget.isCompletedRecord &&
-                                  item['_resolved_custom_unit'] != null
-                              ? Checkbox(
-                                  value: item['_use_base_unit'] == true,
-                                  onChanged: saving || leaving
-                                      ? null
-                                      : (value) => _toggleLineBaseUnit(
-                                          itemIndex,
-                                          value ?? false,
-                                        ),
-                                )
-                              : itemIndex == index
-                              ? const Icon(Icons.edit)
-                              : quantity == null || (quantity as num) <= 0
-                              ? const Icon(Icons.radio_button_unchecked)
-                              : const Icon(
-                                  Icons.check_circle_outline,
-                                  color: Colors.green,
-                                ),
-                          onTap: () => _selectListItem(itemIndex),
-                        );
-                      },
-                    ),
+                          padding: const EdgeInsets.fromLTRB(8, 8, 8, 350),
+                          itemCount: lines.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, itemIndex) {
+                            final item = lines[itemIndex];
+                            final quantity =
+                                item['display_quantity'] ?? item['quantity'];
+                            final displayUnit =
+                                item['display_uom_name_snapshot'] ??
+                                item['uom_name_snapshot'];
+                            return ListTile(
+                              selected: itemIndex == index,
+                              leading: CircleAvatar(
+                                child: Text('${itemIndex + 1}'),
+                              ),
+                              title: Text(
+                                item['product_name_snapshot'] as String,
+                              ),
+                              subtitle: Text(
+                                '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity == null || (quantity as num) <= 0 ? '\u2014' : _formatQuantity(quantity.toDouble())} $displayUnit',
+                              ),
+                              trailing:
+                                  widget.isCompletedRecord &&
+                                      item['_resolved_custom_unit'] != null
+                                  ? Checkbox(
+                                      value: item['_use_base_unit'] == true,
+                                      onChanged: saving || leaving
+                                          ? null
+                                          : (value) => _toggleLineBaseUnit(
+                                              itemIndex,
+                                              value ?? false,
+                                            ),
+                                    )
+                                  : itemIndex == index
+                                  ? const Icon(Icons.edit)
+                                  : quantity == null || (quantity as num) <= 0
+                                  ? const Icon(Icons.radio_button_unchecked)
+                                  : const Icon(
+                                      Icons.check_circle_outline,
+                                      color: Colors.green,
+                                    ),
+                              onTap: () => _selectListItem(itemIndex),
+                            );
+                          },
+                        ),
                         Positioned(
                           left: 0,
                           right: 0,
@@ -849,7 +850,12 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    6,
+                                    12,
+                                    2,
+                                  ),
                                   child: TextField(
                                     controller: quantityController,
                                     focusNode: quantityFocus,
@@ -857,7 +863,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                                     showCursor: true,
                                     maxLines: 1,
                                     textAlign: TextAlign.center,
-                                    style: Theme.of(context).textTheme.titleLarge,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
                                     decoration: const InputDecoration(
                                       labelText: 'Количество выбранного товара',
                                       border: OutlineInputBorder(),
