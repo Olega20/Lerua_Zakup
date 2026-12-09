@@ -353,7 +353,7 @@ class MainActivity : FlutterActivity() {
 
         val descriptor = contentResolver.openFileDescriptor(uri, "r")
             ?: throw IllegalStateException("Не удалось открыть резервную копию для проверки")
-        descriptor.use { parcel ->
+        val size = descriptor.use { parcel ->
             val database = SQLiteDatabase.openDatabase(
                 "/proc/self/fd/${parcel.fd}",
                 null,
@@ -361,13 +361,12 @@ class MainActivity : FlutterActivity() {
             )
             try {
                 validateBackupDatabase(database)
+                parcel.statSize
             } finally {
                 database.close()
             }
         }
-        return contentResolver.openAssetFileDescriptor(uri, "r")?.use {
-            it.length
-        } ?: -1L
+        return size
     }
 
     private fun validateBackupDatabase(database: SQLiteDatabase) {

@@ -179,7 +179,7 @@ class BackupService {
     String? uri;
     while (uri == null) {
       try {
-        uri = await _channel.invokeMethod<String>(
+        final writtenUri = await _channel.invokeMethod<String>(
           'writeBackupFileFromPath',
           {
             'folderUri': folder,
@@ -187,8 +187,12 @@ class BackupService {
             'sourcePath': path,
           },
         );
+        if (writtenUri == null) {
+          throw StateError('Не удалось сохранить резервную копию');
+        }
+        uri = writtenUri;
       } catch (error) {
-        if (!_isNoSpaceError(error) || !await _deleteOldestBackup(folder)) {
+        if (!_isNoSpaceError(error) || !await _deleteOldestBackup()) {
           rethrow;
         }
       }
@@ -198,7 +202,7 @@ class BackupService {
         'verifyBackupFile',
         {'uri': uri},
       );
-      if (verifiedBytes != sourceBytes) {
+      if (verifiedBytes != null && verifiedBytes >= 0 && verifiedBytes != sourceBytes) {
         throw FormatException(
           'Размер резервной копии не совпадает с размером базы данных',
         );
@@ -252,7 +256,7 @@ class BackupService {
       'getAvailableStorageBytes',
     );
     while (available != null && available < requiredBytes + safetyMargin) {
-      if (!await _deleteOldestBackup(folder)) {
+      if (!await _deleteOldestBackup()) {
         throw FileSystemException(
           'Недостаточно места для резервной копии. '
           'Сохранены две последние успешные копии.',
@@ -264,7 +268,7 @@ class BackupService {
     }
   }
 
-  Future<bool> _deleteOldestBackup(String folder) async {
+  Future<bool> _deleteOldestBackup() async {
     final list = await backups();
     if (list.length <= 2) return false;
     final oldest = list.last;
