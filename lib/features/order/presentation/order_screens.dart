@@ -297,6 +297,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
   final FocusNode quantityFocus = FocusNode();
   Map<String, Object?>? selectedCustomUnit;
   double selectedConversionFactor = 1;
+  bool useBaseUnit = false;
   List<Map<String, Object?>> lines = [];
   Future<void> saveQueue = Future<void>.value();
   bool loading = true;
@@ -339,61 +340,42 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
   Future<void> _showCurrentValue() async {
     final line = current;
     if (line == null) return;
-    if (widget.isCompletedRecord) {
-      // Completed orders are the receiving stage: use the real MySklad unit
-      // and quantity already converted when the custom purchase unit was entered.
-      final baseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
-      if (!mounted) return;
-      setState(() {
-        selectedCustomUnit = null;
-        selectedConversionFactor = 1;
-        quantityController.text = baseQuantity <= 0
-            ? ''
-            : _formatQuantity(baseQuantity);
-      });
-    } else {
-      final productId = line['product_id'] as int?;
-      Map<String, Object?>? unit;
-      final savedUnitId = line['custom_unit_id_snapshot'] as int?;
-      final customUnitsRepository = CustomUnitsRepository(
+    final productId = line['product_id'] as int?;
+    Map<String, Object?>? unit;
+    final savedUnitId = line['custom_unit_id_snapshot'] as int?;
+    final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
+    if (savedUnitId != null) {
+      final snapshotFactor =
+          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      unit = {
+        'id': savedUnitId,
+        'name': line['display_uom_name_snapshot'] as String? ?? 'Ед.',
+        'base_quantity': snapshotFactor,
+      };
+    } else if (productId != null) {
+      unit = await CustomUnitsRepository(
         database: widget.repository.database,
-      );
-      if (savedUnitId != null && productId != null) {
-        final available = await customUnitsRepository.unitsForProduct(
-          productId,
-        );
-        for (final candidate in available) {
-          if (candidate['id'] == savedUnitId) {
-            unit = candidate;
-            break;
-          }
-        }
-        final snapshotFactor = (line['conversion_factor_snapshot'] as num?)
-            ?.toDouble();
-        unit ??= {
-          'id': savedUnitId,
-          'name': line['display_uom_name_snapshot'] as String? ?? 'Ед.',
-          'base_quantity': snapshotFactor ?? 1,
-        };
-        if (snapshotFactor != null) {
-          unit = {...unit, 'base_quantity': snapshotFactor};
-        }
-      } else if (productId != null) {
-        unit = await customUnitsRepository.favoriteForProduct(productId);
-      }
-      if (!mounted) return;
-      final factor = (unit?['base_quantity'] as num?)?.toDouble() ?? 1;
-      final rawDisplay =
-          (line['display_quantity'] as num?)?.toDouble() ??
-          ((line['quantity'] as num?)?.toDouble() ?? 0) / factor;
-      setState(() {
-        selectedCustomUnit = unit;
-        selectedConversionFactor = factor;
-        quantityController.text = rawDisplay <= 0
-            ? ''
-            : _formatQuantity(rawDisplay);
-      });
+      ).favoriteForProduct(productId);
     }
+    if (!mounted) return;
+    final factor = (unit?['base_quantity'] as num?)?.toDouble() ?? 1;
+    final savedDisplayUnit = line['display_uom_name_snapshot'] as String?;
+    final baseMode = widget.isCompletedRecord &&
+        savedUnitId != null &&
+        savedDisplayUnit == baseUnit;
+    final baseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
+    final displayQuantity = baseMode
+        ? baseQuantity
+        : (line['display_quantity'] as num?)?.toDouble() ??
+              baseQuantity / factor;
+    setState(() {
+      selectedCustomUnit = unit;
+      selectedConversionFactor = factor;
+      useBaseUnit = baseMode || (widget.isCompletedRecord && unit == null);
+      quantityController.text = displayQuantity <= 0
+          ? ''
+          : _formatQuantity(displayQuantity);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && current != null) quantityFocus.requestFocus();
     });
@@ -415,6 +397,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
     setState(() {
       selectedCustomUnit = unit;
       selectedConversionFactor = nextFactor;
+      useBaseUnit = false;
       quantityController.text = displayQuantity == null || displayQuantity <= 0
           ? ''
           : _formatQuantity(displayQuantity);
@@ -447,6 +430,52 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       });
   }
 
+  Future<void> _toggleBaseUnit(bool value) async {
+    await saveQueue;
+    final line = current;
+    if (line == null) return;
+    final raw = quantityController.text.trim().replaceAll(',', '.');
+    final entered = double.tryParse(raw);
+    final oldFactor = useBaseUnit ? 1.0 : selectedConversionFactor;
+    final baseQuantity = entered == null ? null : entered * oldFactor;
+    final nextFactor = value ? 1.0 : selectedConversionFactor;
+    final nextQuantity = baseQuantity == null ? null : baseQuantity / nextFactor;
+    final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
+    final displayUnit = value
+        ? baseUnit
+        : selectedCustomUnit?['name'] as String? ?? baseUnit;
+    if (!mounted) return;
+    setState(() {
+      useBaseUnit = value;
+      quantityController.text = nextQuantity == null || nextQuantity <= 0
+          ? ''
+          : _formatQuantity(nextQuantity);
+    });
+    if (baseQuantity == null || baseQuantity <= 0) return;
+    await widget.repository.updateQuantity(
+      operationId: widget.operationId,
+      lineId: line['id'] as int,
+      quantity: baseQuantity,
+      displayQuantity: nextQuantity,
+      displayUomName: displayUnit,
+      customUnitId: selectedCustomUnit?['id'] as int?,
+      conversionFactor: selectedConversionFactor,
+    );
+    final lineIndex = lines.indexWhere((item) => item['id'] == line['id']);
+    if (mounted && lineIndex >= 0) {
+      setState(() {
+        lines[lineIndex] = {
+          ...lines[lineIndex],
+          'quantity': baseQuantity,
+          'display_quantity': nextQuantity,
+          'display_uom_name_snapshot': displayUnit,
+          'custom_unit_id_snapshot': selectedCustomUnit?['id'],
+          'conversion_factor_snapshot': selectedConversionFactor,
+        };
+      });
+    }
+  }
+
   void quantityChanged(int lineId, String value) {
     final raw = value.trim().replaceAll(',', '.');
     final quantity = double.tryParse(raw);
@@ -458,21 +487,16 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
           final lineIndex = lines.indexWhere((line) => line['id'] == lineId);
           if (lineIndex < 0) return;
           final line = lines[lineIndex];
-          final factor = widget.isCompletedRecord
-              ? 1.0
-              : selectedConversionFactor;
+          final baseMode = widget.isCompletedRecord && useBaseUnit;
+          final factor = baseMode ? 1.0 : selectedConversionFactor;
           final baseQuantity = quantity * factor;
-          final displayUnit = widget.isCompletedRecord
+          final displayUnit = baseMode
               ? (line['uom_name_snapshot'] as String? ?? 'Не указано')
               : selectedCustomUnit?['name'] as String? ??
                     line['uom_name_snapshot'] as String? ??
                     'Не указано';
-          final savedCustomUnitId = widget.isCompletedRecord
-              ? null
-              : selectedCustomUnit?['id'] as int?;
-          final savedFactor = widget.isCompletedRecord
-              ? 1.0
-              : selectedConversionFactor;
+          final savedCustomUnitId = selectedCustomUnit?['id'] as int?;
+          final savedFactor = selectedConversionFactor;
           await widget.repository.updateQuantity(
             operationId: widget.operationId,
             lineId: lineId,
@@ -516,19 +540,16 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         'Проверьте количество товара «${line['product_name_snapshot']}».',
       );
     }
-    final factor = widget.isCompletedRecord ? 1.0 : selectedConversionFactor;
+    final baseMode = widget.isCompletedRecord && useBaseUnit;
+    final factor = baseMode ? 1.0 : selectedConversionFactor;
     final baseQuantity = quantity * factor;
-    final displayUnit = widget.isCompletedRecord
+    final displayUnit = baseMode
         ? (line['uom_name_snapshot'] as String? ?? 'Не указано')
         : selectedCustomUnit?['name'] as String? ??
               line['uom_name_snapshot'] as String? ??
               'Не указано';
-    final savedCustomUnitId = widget.isCompletedRecord
-        ? null
-        : selectedCustomUnit?['id'] as int?;
-    final savedFactor = widget.isCompletedRecord
-        ? 1.0
-        : selectedConversionFactor;
+    final savedCustomUnitId = selectedCustomUnit?['id'] as int?;
+    final savedFactor = selectedConversionFactor;
     await widget.repository.updateQuantity(
       operationId: widget.operationId,
       lineId: line['id'] as int,
@@ -723,13 +744,10 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, itemIndex) {
                         final item = lines[itemIndex];
-                        final quantity = widget.isCompletedRecord
-                            ? item['quantity']
-                            : item['display_quantity'] ?? item['quantity'];
-                        final displayUnit = widget.isCompletedRecord
-                            ? item['uom_name_snapshot']
-                            : item['display_uom_name_snapshot'] ??
-                                  item['uom_name_snapshot'];
+                        final quantity = item['display_quantity'] ??
+                            item['quantity'];
+                        final displayUnit = item['display_uom_name_snapshot'] ??
+                            item['uom_name_snapshot'];
                         return ListTile(
                           selected: itemIndex == index,
                           leading: CircleAvatar(
@@ -761,11 +779,22 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Текущее количество: ${((widget.isCompletedRecord ? line['quantity'] : line['display_quantity'] ?? line['quantity']) == null || ((widget.isCompletedRecord ? line['quantity'] : line['display_quantity'] ?? line['quantity']) as num) <= 0) ? '—' : _formatQuantity(((widget.isCompletedRecord ? line['quantity'] : line['display_quantity'] ?? line['quantity']) as num).toDouble())} ${widget.isCompletedRecord ? line['uom_name_snapshot'] : line['display_uom_name_snapshot'] ?? line['uom_name_snapshot']}',
+                          'Текущее количество: ${((line['display_quantity'] ?? line['quantity']) == null || ((line['display_quantity'] ?? line['quantity']) as num) <= 0) ? '—' : _formatQuantity(((line['display_quantity'] ?? line['quantity']) as num).toDouble())} ${line['display_uom_name_snapshot'] ?? line['uom_name_snapshot']}',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        const SizedBox(height: 28),
+                        if (widget.isCompletedRecord && selectedCustomUnit != null)
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text('Основные единицы (${line['uom_name_snapshot']})'),
+                            value: useBaseUnit,
+                            onChanged: saving || leaving
+                                ? null
+                                : (value) => _toggleBaseUnit(value ?? false),
+                          ),
+                        const SizedBox(height: 12),
                         TextField(
                           controller: quantityController,
                           focusNode: quantityFocus,
