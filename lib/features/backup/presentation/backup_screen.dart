@@ -136,7 +136,7 @@ class _BackupScreenState extends State<BackupScreen> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ListTile(
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
           leading: const Icon(Icons.folder_outlined),
           title: const Text('Папка резервного копирования'),
           subtitle: Text(
@@ -144,7 +144,7 @@ class _BackupScreenState extends State<BackupScreen> {
                 ? 'Внутреннее хранилище приложения. Всего: $count'
                 : 'Выбрана внешняя папка. Всего: $count',
           ),
-        ),
+        )),
         OutlinedButton.icon(
           onPressed: busy
               ? null
@@ -157,7 +157,7 @@ class _BackupScreenState extends State<BackupScreen> {
         ),
         ListTile(
           leading: const Icon(Icons.history),
-          title: const Text('Последняя успешная копия'),
+   Padding(padding: const EdgeInsets.only(bottom: 8), child:        title: const Text('Последняя успешная копия')),
           subtitle: Text(last?.toLocal().toString() ?? 'Ещё не создавалась'),
         ),
         const SizedBox(height: 8),
@@ -186,9 +186,9 @@ class _BackupScreenState extends State<BackupScreen> {
             return ListTile(
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
-                vertical: 8,
+                vePadding(padding: const EdgeInsets.only(bottom: 8), child: rtical: 8,
               ),
-              leading: const Icon(Icons.insert_drive_file_outlined),
+              leading: const Icon(Icons.insert_drive_file_outlined)),
               title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(modified.toString()),
               trailing: IconButton(
@@ -266,10 +266,10 @@ class _BackupScreenState extends State<BackupScreen> {
           subtitle: Text(
             from?.toLocal().toString().split(' ').first ?? 'Без ограничения',
           ),
-          trailing: IconButton(
+   Padding(padding: const EdgeInsets.only(bottom: 8), child:        trailing: IconButton(
             onPressed: busy ? null : () => pickDate(true),
             icon: const Icon(Icons.calendar_today),
-          ),
+          )),
         ),
         ListTile(
           title: const Text('Конец периода'),
@@ -277,7 +277,7 @@ class _BackupScreenState extends State<BackupScreen> {
             to?.toLocal().toString().split(' ').first ?? 'Без ограничения',
           ),
           trailing: IconButton(
-            onPressed: busy ? null : () => pickDate(false),
+            onPressed: busy ? nulPadding(padding: const EdgeInsets.only(bottom: 8), child: l : ()) => pickDate(false),
             icon: const Icon(Icons.calendar_today),
           ),
         ),
