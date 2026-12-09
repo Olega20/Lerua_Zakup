@@ -1,8 +1,6 @@
 name: Manual Flutter checks
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
