@@ -117,7 +117,7 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: WeekStrip(
               now: widget.now,
               selectedDate: _selectedDate,
@@ -148,7 +148,7 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                       for (final label in _businessActions)
                         Expanded(
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            padding: const EdgeInsets.symmetric(vertical: 6),
                             child: AppMenuItem(
                               title: label,
                               fontSize: menuFontSize,
