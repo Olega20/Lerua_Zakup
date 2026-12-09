@@ -57,6 +57,7 @@ class OtherActionsScreen extends StatelessWidget {
           baseFontSize: AppTheme.secondaryMenuFontSize,
         );
         return ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           children: [
             _entry(
               c,
@@ -519,7 +520,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
           child: rows.isEmpty && !loading
               ? const Center(child: Text('Товаров нет'))
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                   children: widget.archived
                       ? rows
                             .map(
