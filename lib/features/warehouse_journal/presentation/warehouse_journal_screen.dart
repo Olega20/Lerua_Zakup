@@ -45,10 +45,12 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
             shrinkWrap: true,
             children: events
                 .map(
-                  (e) => ListTile(
+                  (e) => Card(
+                    child: ListTile(
                     title: Text(e['message'] as String),
                     subtitle: Text(
                       '${_journalEventLabel(e['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(e['created_at'] as int).toLocal()}',
+                    ),
                     ),
                   ),
                 )
@@ -79,7 +81,8 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             children: rows
                 .map(
-                  (r) => ListTile(
+                  (r) => Card(
+                  child: ListTile(
                     title: Text(r['summary'] as String),
                     subtitle: Text(
                       '${_entryTypeLabel(r['entry_type'])} • ${_journalStateLabel(r['state'])}',
@@ -87,6 +90,7 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => details(r),
                   ),
+                ),
                 )
                 .toList(),
           ),
