@@ -100,18 +100,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('10 кг'), findsOneWidget);
       expect(savedModes[42], isTrue);
-      expect(
-        tester.widget<Checkbox>(
-          find.byKey(const ValueKey('receiving-base-unit-1')),
-        ).value,
-        isFalse,
-      );
       await tester.scrollUntilVisible(
         find.text('Саморезы'),
         240,
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Саморезы'), findsOneWidget);
+      expect(find.text('10 шт'), findsOneWidget);
+      expect(
+        tester.widget<Checkbox>(
+          find.byKey(const ValueKey('receiving-base-unit-1')),
+        ).value,
+        isFalse,
+      );
       expect(find.text('40,00 ₽'), findsOneWidget);
       expect(find.text('Подтвердить приёмку записи'), findsOneWidget);
       expect(find.text('Назад'), findsOneWidget);
