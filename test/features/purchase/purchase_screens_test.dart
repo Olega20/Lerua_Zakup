@@ -9,7 +9,8 @@ class _MemoryPurchaseRepository extends PurchaseRepository {
   _MemoryPurchaseRepository() : super(database: AppDatabase());
 
   final Map<int, double> savedQuantities = {};
-  final Map<int, ({int? customUnitId, double? conversionFactor})> savedUnitSnapshots = {};
+  final Map<int, ({int? customUnitId, double? conversionFactor})>
+  savedUnitSnapshots = {};
   final List<Map<String, Object?>> testLines = [
     {
       'id': 101,
@@ -49,7 +50,6 @@ class _MemoryPurchaseRepository extends PurchaseRepository {
       conversionFactor: conversionFactor,
     );
   }
-
 }
 
 Future<void> _pumpSeveral(WidgetTester tester) async {
@@ -198,5 +198,4 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
-
 }

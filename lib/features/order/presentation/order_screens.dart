@@ -353,14 +353,14 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         'base_quantity': snapshotFactor,
       };
     } else if (productId != null) {
-      unit = await CustomUnitsRepository(
-        database: widget.repository.database,
-      ).favoriteForProduct(productId);
+      unit = await CustomUnitsRepository(database: widget.repository.database)
+          .favoriteForProduct(productId);
     }
     if (!mounted) return;
     final factor = (unit?['base_quantity'] as num?)?.toDouble() ?? 1;
     final savedDisplayUnit = line['display_uom_name_snapshot'] as String?;
-    final baseMode = widget.isCompletedRecord &&
+    final baseMode =
+        widget.isCompletedRecord &&
         savedUnitId != null &&
         savedDisplayUnit == baseUnit;
     final baseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
@@ -439,7 +439,9 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
     final oldFactor = useBaseUnit ? 1.0 : selectedConversionFactor;
     final baseQuantity = entered == null ? null : entered * oldFactor;
     final nextFactor = value ? 1.0 : selectedConversionFactor;
-    final nextQuantity = baseQuantity == null ? null : baseQuantity / nextFactor;
+    final nextQuantity = baseQuantity == null
+        ? null
+        : baseQuantity / nextFactor;
     final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
     final displayUnit = value
         ? baseUnit
@@ -744,9 +746,10 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, itemIndex) {
                         final item = lines[itemIndex];
-                        final quantity = item['display_quantity'] ??
-                            item['quantity'];
-                        final displayUnit = item['display_uom_name_snapshot'] ??
+                        final quantity =
+                            item['display_quantity'] ?? item['quantity'];
+                        final displayUnit =
+                            item['display_uom_name_snapshot'] ??
                             item['uom_name_snapshot'];
                         return ListTile(
                           selected: itemIndex == index,
@@ -783,12 +786,15 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        if (widget.isCompletedRecord && selectedCustomUnit != null)
+                        if (widget.isCompletedRecord &&
+                            selectedCustomUnit != null)
                           CheckboxListTile(
                             contentPadding: EdgeInsets.zero,
                             dense: true,
                             controlAffinity: ListTileControlAffinity.leading,
-                            title: Text('Основные единицы (${line['uom_name_snapshot']})'),
+                            title: Text(
+                              'Основные единицы (${line['uom_name_snapshot']})',
+                            ),
                             value: useBaseUnit,
                             onChanged: saving || leaving
                                 ? null
