@@ -353,6 +353,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
         if (loading || posting) const LinearProgressIndicator(),
         Expanded(
           child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             children: [
               ExpansionTile(
                 initiallyExpanded: negative.isNotEmpty,
