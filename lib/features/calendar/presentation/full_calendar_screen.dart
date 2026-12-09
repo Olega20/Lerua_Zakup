@@ -292,6 +292,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         builder: (_) => ReceiveGoodsScreen(
           lines: eligible,
           onConfirm: references.createSupplierReceipts,
+          onUnitModeChanged: references.updateReceiptUnitMode,
         ),
       ),
     );
@@ -1017,6 +1018,7 @@ class ReceiveGoodsScreen extends StatefulWidget {
     super.key,
     required this.lines,
     required this.onConfirm,
+    this.onUnitModeChanged,
   });
 
   final List<Map<String, Object?>> lines;
@@ -1024,6 +1026,10 @@ class ReceiveGoodsScreen extends StatefulWidget {
     required List<Map<String, Object?>> items,
   })
   onConfirm;
+  final Future<void> Function({
+    required int lineId,
+    required bool useBaseUnit,
+  })? onUnitModeChanged;
 
   @override
   State<ReceiveGoodsScreen> createState() => _ReceiveGoodsScreenState();
@@ -1033,6 +1039,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   late final List<TextEditingController> quantityControllers;
   late final List<TextEditingController> amountControllers;
   late final List<bool> amountManuallyEdited;
+  late final List<bool> useBaseUnitModes;
   late final List<GlobalKey> lineKeys;
   int activeIndex = 0;
   bool amountActive = false;
@@ -1045,33 +1052,46 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   @override
   void initState() {
     super.initState();
-    quantityControllers = widget.lines.map((line) {
+    useBaseUnitModes = widget.lines
+        .map(
+          (line) =>
+              line['receipt_use_base_unit'] == 1 ||
+              line['receipt_use_base_unit'] == true,
+        )
+        .toList();
+    quantityControllers = List.generate(widget.lines.length, (index) {
+      final line = widget.lines[index];
       final factor =
           (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
-      final saved = line['receipt_quantity'] as num?;
-      final display = saved == null
-          ? line['calendar_quantity'] ?? line['quantity']
-          : saved / factor;
-      return TextEditingController(text: _formatRequestQuantity(display));
-    }).toList();
-    amountControllers = widget.lines.map((line) {
-      final savedAmount = (line['receipt_amount'] as num?)?.toDouble();
-      final displayQuantity = line['receipt_quantity'] == null
+      final saved = (line['receipt_quantity'] as num?)?.toDouble();
+      final customQuantity = saved == null
           ? ((line['calendar_quantity'] ?? line['quantity']) as num?)
                     ?.toDouble() ??
                 0
-          : ((line['receipt_quantity'] as num).toDouble() /
-                ((line['conversion_factor_snapshot'] as num?)?.toDouble() ??
-                    1));
+          : saved / factor;
+      final display = useBaseUnitModes[index]
+          ? (saved ?? customQuantity * factor)
+          : customQuantity;
+      return TextEditingController(text: _formatRequestQuantity(display));
+    });
+    amountControllers = List.generate(widget.lines.length, (index) {
+      final line = widget.lines[index];
+      final savedAmount = (line['receipt_amount'] as num?)?.toDouble();
       final factor =
           (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      final savedQuantity = (line['receipt_quantity'] as num?)?.toDouble();
+      final baseQuantity = savedQuantity ??
+          (((line['calendar_quantity'] ?? line['quantity']) as num?)
+                      ?.toDouble() ??
+                  0) *
+              factor;
       final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
-      final calculatedAmount = displayQuantity * factor * price;
+      final calculatedAmount = baseQuantity * price;
       final initialAmount = savedAmount != null && savedAmount > 0
           ? savedAmount
           : calculatedAmount;
       return TextEditingController(text: _formatMoney(initialAmount));
-    }).toList();
+    });
     amountManuallyEdited = widget.lines
         .map((line) => ((line['receipt_amount'] as num?)?.toDouble() ?? 0) > 0)
         .toList();
@@ -1103,6 +1123,42 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     _selectField(next ~/ 2, next.isOdd);
   }
 
+  Future<void> _toggleUnitMode(int index, bool useBaseUnit) async {
+    if (saving || index < 0 || index >= widget.lines.length) return;
+    final oldMode = useBaseUnitModes[index];
+    if (oldMode == useBaseUnit) return;
+    final line = widget.lines[index];
+    final factor =
+        (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+    final oldFactor = oldMode ? 1.0 : factor;
+    final raw = quantityControllers[index].text.trim().replaceAll(',', '.');
+    final entered = double.tryParse(raw);
+    if (entered == null || !entered.isFinite || entered <= 0) return;
+    final baseQuantity = entered * oldFactor;
+    final nextFactor = useBaseUnit ? 1.0 : factor;
+    final nextQuantity = baseQuantity / nextFactor;
+    final lineId = (line['id'] ?? line['line_id']) as int?;
+    try {
+      if (lineId != null) {
+        await widget.onUnitModeChanged?.call(
+          lineId: lineId,
+          useBaseUnit: useBaseUnit,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        useBaseUnitModes[index] = useBaseUnit;
+        quantityControllers[index].text = _formatRequestQuantity(nextQuantity);
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось сохранить единицу приёмки: $error')),
+        );
+      }
+    }
+  }
+
   void _onKeyboardChanged() {
     if (amountActive) {
       amountManuallyEdited[activeIndex] = true;
@@ -1111,8 +1167,9 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         quantityControllers[activeIndex].text.trim().replaceAll(',', '.'),
       );
       final line = widget.lines[activeIndex];
-      final factor =
-          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      final factor = useBaseUnitModes[activeIndex]
+          ? 1.0
+          : (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
       final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
       if (quantity != null && quantity.isFinite) {
         amountControllers[activeIndex].text = _formatMoney(
@@ -1156,6 +1213,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         'line': widget.lines[index],
         'displayQuantity': quantity,
         'totalAmount': amount,
+        'useBaseUnit': useBaseUnitModes[index],
       });
     }
     setState(() => saving = true);
@@ -1242,11 +1300,13 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 itemCount: widget.lines.length,
                 itemBuilder: (context, index) {
                   final line = widget.lines[index];
-                  final unit =
-                      (line['calendar_uom_name_snapshot'] ??
-                              line['uom_name_snapshot'] ??
-                              '')
-                          .toString();
+                  final unit = (useBaseUnitModes[index]
+                          ? line['uom_name_snapshot']
+                          : line['calendar_uom_name_snapshot'] ??
+                                line['display_uom_name_snapshot'] ??
+                                line['uom_name_snapshot'] ??
+                                '')
+                      .toString();
                   final active = activeIndex == index;
                   return Card(
                     key: lineKeys[index],
@@ -1260,7 +1320,22 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                             line['product_name_snapshot']?.toString() ?? '',
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
-                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Expanded(child: Text('Основные единицы')),
+                              Checkbox(
+                                key: ValueKey('receiving-base-unit-$index'),
+                                value: useBaseUnitModes[index],
+                                onChanged: saving
+                                    ? null
+                                    : (value) => _toggleUnitMode(
+                                        index,
+                                        value ?? false,
+                                      ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
                           Text(
                             '${line['warehouse_name_snapshot'] ?? 'Без склада'} • ${_operationLabel(line['operation_type'])}',
                             style: Theme.of(context).textTheme.bodySmall,
