@@ -609,8 +609,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, itemIndex) {
                             final item = lines[itemIndex];
-                            final quantity =
-                                item['display_quantity'] ?? item['quantity'];
+                            final quantity = item['quantity'];
                             final displayUnit =
                                 item['uom_name_snapshot'];
                             return ListTile(
@@ -693,7 +692,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          '\u0422\u0435\u043a\u0443\u0449\u0435\u0435 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${(line['display_quantity'] ?? line['quantity']) == null || ((line['display_quantity'] ?? line['quantity']) as num) <= 0 ? '\u2014' : _formatQuantity(((line['display_quantity'] ?? line['quantity']) as num).toDouble())} ${line['uom_name_snapshot']}',
+                          '\u0422\u0435\u043a\u0443\u0449\u0435\u0435 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${line['quantity'] == null || (line['quantity'] as num) <= 0 ? '\u2014' : _formatQuantity((line['quantity'] as num).toDouble())} ${line['uom_name_snapshot']}',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
