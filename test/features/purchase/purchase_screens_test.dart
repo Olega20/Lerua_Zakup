@@ -181,6 +181,8 @@ void main() {
       await tester.tap(find.byType(Checkbox));
       await _pumpSeveral(tester);
       expect(find.textContaining('30 кг'), findsOneWidget);
+      await tester.tap(find.byTooltip('Поштучный режим'));
+      await _pumpSeveral(tester);
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller?.text,
         '30',
