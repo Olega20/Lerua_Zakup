@@ -174,12 +174,39 @@ class BackupService {
     final now = DateTime.now();
     final name =
         'lerua_zakup_${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}${now.millisecond.toString().padLeft(3, '0')}.db';
-    final uri = await _channel.invokeMethod<String>('writeBackupFileFromPath', {
-      'folderUri': folder,
-      'fileName': name,
-      'sourcePath': path,
-    });
-    if (uri == null) throw StateError('Не удалось сохранить резервную копию');
+    final sourceBytes = await source.length();
+    await _ensureAvailableBackupSpace(folder, sourceBytes);
+    String? uri;
+    while (uri == null) {
+      try {
+        uri = await _channel.invokeMethod<String>(
+          'writeBackupFileFromPath',
+          {
+            'folderUri': folder,
+            'fileName': name,
+            'sourcePath': path,
+          },
+        );
+      } catch (error) {
+        if (!_isNoSpaceError(error) || !await _deleteOldestBackup(folder)) {
+          rethrow;
+        }
+      }
+    }
+    try {
+      final verifiedBytes = await _channel.invokeMethod<int>(
+        'verifyBackupFile',
+        {'uri': uri},
+      );
+      if (verifiedBytes != sourceBytes) {
+        throw FormatException(
+          'Размер резервной копии не совпадает с размером базы данных',
+        );
+      }
+    } catch (_) {
+      await _channel.invokeMethod<bool>('deleteBackupFile', {'uri': uri});
+      rethrow;
+    }
     await db.insert('app_settings', {
       'key': 'backup_last_success_at',
       'value': '${now.millisecondsSinceEpoch}',
@@ -206,6 +233,46 @@ class BackupService {
         )
         .toList()
       ..sort((a, b) => (b['modified'] as int).compareTo(a['modified'] as int));
+  }
+
+  bool _isNoSpaceError(Object error) {
+    final details = error.toString().toLowerCase();
+    return details.contains('enospc') ||
+        details.contains('no space left on device') ||
+        details.contains('not enough space');
+  }
+
+  Future<void> _ensureAvailableBackupSpace(
+    String folder,
+    int requiredBytes,
+  ) async {
+    if (folder != _appBackupFolder) return;
+    const safetyMargin = 1024 * 1024;
+    var available = await _channel.invokeMethod<int>(
+      'getAvailableStorageBytes',
+    );
+    while (available != null && available < requiredBytes + safetyMargin) {
+      if (!await _deleteOldestBackup(folder)) {
+        throw FileSystemException(
+          'Недостаточно места для резервной копии. '
+          'Сохранены две последние успешные копии.',
+        );
+      }
+      available = await _channel.invokeMethod<int>(
+        'getAvailableStorageBytes',
+      );
+    }
+  }
+
+  Future<bool> _deleteOldestBackup(String folder) async {
+    final list = await backups();
+    if (list.length <= 2) return false;
+    final oldest = list.last;
+    final deleted = await _channel.invokeMethod<bool>(
+      'deleteBackupFile',
+      {'uri': oldest['uri']},
+    );
+    return deleted == true;
   }
 
   Future<void> _rotate(String folder) async {

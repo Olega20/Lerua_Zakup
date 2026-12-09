@@ -16,6 +16,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.StatFs
+import android.database.sqlite.SQLiteDatabase
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import java.io.File
@@ -49,7 +50,8 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getAvailableStorageBytes" -> {
                         try {
-                            result.success(StatFs(filesDir.absolutePath).availableBytes)
+                            val directory = File(filesDir, "backups").apply { mkdirs() }
+                            result.success(StatFs(directory.absolutePath).availableBytes)
                         } catch (error: Exception) {
                             result.error("storage_unavailable", error.message, null)
                         }
@@ -77,6 +79,8 @@ class MainActivity : FlutterActivity() {
                         val name = call.argument<String>("fileName")!!
                         val sourcePath = call.argument<String>("sourcePath")!!
                         Thread {
+                            var partialFile: File? = null
+                            var createdDocument: Uri? = null
                             try {
                                 val source = File(sourcePath)
                                 if (!source.isFile) throw IllegalStateException("Файл базы данных не найден")
@@ -84,10 +88,14 @@ class MainActivity : FlutterActivity() {
                                 if (folder == "app://backups") {
                                     val directory = File(filesDir, "backups").apply { mkdirs() }
                                     val file = File(directory, name)
+                                    partialFile = file
                                     FileInputStream(source).use { input ->
-                                        FileOutputStream(file).use { output -> input.copyTo(output, 64 * 1024) }
+                                        FileOutputStream(file).use { output ->
+                                            input.copyTo(output, 64 * 1024)
+                                            output.fd.sync()
+                                        }
                                     }
-                                    destination = file.absolutePath
+                                    destination = "app-backup:///" + Uri.encode(name)
                                 } else {
                                     val tree = Uri.parse(folder)
                                     val treeId = DocumentsContract.getTreeDocumentId(tree)
@@ -95,22 +103,36 @@ class MainActivity : FlutterActivity() {
                                     val file = DocumentsContract.createDocument(contentResolver, parent,
                                         "application/octet-stream", name)
                                         ?: throw IllegalStateException("Не удалось создать файл резервной копии")
-                                    try {
-                                        val output = contentResolver.openOutputStream(file, "w")
-                                            ?: throw IllegalStateException("Хранилище не открыло файл для записи")
-                                        FileInputStream(source).use { input ->
-                                            output.use { input.copyTo(it, 64 * 1024) }
-                                        }
-                                    } catch (error: Exception) {
-                                        DocumentsContract.deleteDocument(contentResolver, file)
-                                        throw error
+                                    createdDocument = file
+                                    val output = contentResolver.openOutputStream(file, "w")
+                                        ?: throw IllegalStateException("Хранилище не открыло файл для записи")
+                                    FileInputStream(source).use { input ->
+                                        output.use { input.copyTo(it, 64 * 1024) }
                                     }
                                     destination = file.toString()
                                 }
                                 runOnUiThread { result.success(destination) }
                             } catch (error: Exception) {
+                                partialFile?.delete()
+                                createdDocument?.let {
+                                    try { DocumentsContract.deleteDocument(contentResolver, it) }
+                                    catch (_: Exception) { }
+                                }
                                 runOnUiThread {
                                     result.error("backup_write_failed", "${error.javaClass.simpleName}: ${error.message ?: "без описания"}", null)
+                                }
+                            }
+                        }.start()
+                    }
+                    "verifyBackupFile" -> {
+                        val uri = Uri.parse(call.argument<String>("uri")!!)
+                        Thread {
+                            try {
+                                val size = verifyBackupDatabase(uri)
+                                runOnUiThread { result.success(size) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error("backup_verify_failed", "${error.javaClass.simpleName}: ${error.message ?: "без описания"}", null)
                                 }
                             }
                         }.start()
@@ -306,6 +328,62 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun verifyBackupDatabase(uri: Uri): Long {
+        if (uri.scheme == "app-backup") {
+            val name = uri.lastPathSegment
+                ?: throw IllegalArgumentException("Некорректное имя резервной копии")
+            val file = File(File(filesDir, "backups"), name)
+            if (!file.isFile || file.length() <= 0L) {
+                throw IllegalStateException("Файл резервной копии отсутствует или пуст")
+            }
+            val database = SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            )
+            try {
+                validateBackupDatabase(database)
+            } finally {
+                database.close()
+            }
+            return file.length()
+        }
+
+        val descriptor = contentResolver.openFileDescriptor(uri, "r")
+            ?: throw IllegalStateException("Не удалось открыть резервную копию для проверки")
+        descriptor.use { parcel ->
+            val database = SQLiteDatabase.openDatabase(
+                "/proc/self/fd/${parcel.fd}",
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            )
+            try {
+                validateBackupDatabase(database)
+            } finally {
+                database.close()
+            }
+        }
+        return contentResolver.openAssetFileDescriptor(uri, "r")?.use {
+            it.length
+        } ?: -1L
+    }
+
+    private fun validateBackupDatabase(database: SQLiteDatabase) {
+        database.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+            if (!cursor.moveToFirst() || cursor.getString(0) != "ok") {
+                throw IllegalStateException("Проверка целостности SQLite не пройдена")
+            }
+        }
+        database.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) {
+                throw IllegalStateException("Файл не является резервной копией Lerua Zakup")
+            }
+        }
     }
 
     @Deprecated("Deprecated in Android")
