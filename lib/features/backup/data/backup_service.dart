@@ -30,7 +30,7 @@ class BackupService {
             errorCode: 'BACKUP_OPERATION_FAILED',
             recommendedAction:
                 'Проверьте свободное место на устройстве и повторите операцию.',
-            technicalDetails: error.runtimeType.toString(),
+            technicalDetails: error.toString(),
           ),
         );
       }
