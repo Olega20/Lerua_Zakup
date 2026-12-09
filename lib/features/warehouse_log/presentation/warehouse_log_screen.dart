@@ -156,6 +156,7 @@ class _WarehouseLogScreenState extends State<WarehouseLogScreen> {
         : RefreshIndicator(
             onRefresh: _load,
             child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               physics: const AlwaysScrollableScrollPhysics(),
               itemCount: _entries.length,
               separatorBuilder: (_, _) => const Divider(height: 1),
