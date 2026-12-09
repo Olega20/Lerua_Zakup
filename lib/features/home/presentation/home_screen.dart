@@ -133,12 +133,12 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final menuFontSize = AppMenuItem.fitFontSize(
                     context,
-                    availableWidth: constraints.maxWidth - 20,
+                    availableWidth: constraints.maxWidth - 32,
                     titles: [..._businessActions, 'Настройки'],
                     baseFontSize: AppTheme.mainMenuFontSize,
                     minimumFontSize: 16,
@@ -154,7 +154,7 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                               fontSize: menuFontSize,
                               alignment: Alignment.center,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                                horizontal: 16,
                                 vertical: 4,
                               ),
                               onTap: () {
