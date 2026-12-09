@@ -210,7 +210,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
     body: loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
             children: [
               if (drafts.isNotEmpty) ...[
                 const Padding(
@@ -771,7 +771,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                       ],
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                       children: [
                         Text(
                           line['product_name_snapshot'] as String,
