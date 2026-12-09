@@ -157,7 +157,7 @@ void main() {
     final tile = tester.widget<ListTile>(
       find.byKey(const ValueKey('primary-color-setting')),
     );
-    expect(tile.contentPadding, const EdgeInsets.symmetric(horizontal: 14));
+    expect(tile.contentPadding, const EdgeInsets.symmetric(horizontal: 16));
   });
 
   testWidgets('shows the saved default SMS SIM in settings', (tester) async {
