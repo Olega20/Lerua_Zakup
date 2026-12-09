@@ -400,10 +400,15 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         savedUnitId != null &&
         savedDisplayUnit == baseUnit;
     final baseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
+    final savedDisplayQuantity =
+        (line['display_quantity'] as num?)?.toDouble();
+    final displayMatchesUnit =
+        line['display_uom_name_snapshot'] == unit?['name'];
     final displayQuantity = baseMode
         ? baseQuantity
-        : (line['display_quantity'] as num?)?.toDouble() ??
-              baseQuantity / factor;
+        : displayMatchesUnit && savedDisplayQuantity != null
+        ? savedDisplayQuantity
+        : baseQuantity / factor;
     setState(() {
       selectedCustomUnit = unit;
       selectedConversionFactor = factor;
