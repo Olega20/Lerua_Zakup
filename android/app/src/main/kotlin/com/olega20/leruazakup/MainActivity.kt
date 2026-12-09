@@ -73,42 +73,47 @@ class MainActivity : FlutterActivity() {
                         startActivityForResult(intent, backupFileRequestCode)
                     }
                     "writeBackupFileFromPath" -> {
-                        try {
-                            val folder = call.argument<String>("folderUri")!!
-                            val name = call.argument<String>("fileName")!!
-                            val source = File(call.argument<String>("sourcePath")!!)
-                            if (!source.isFile) throw IllegalStateException("Файл базы данных не найден")
-                            val destination: String
-                            if (folder == "app://backups") {
-                                val directory = File(filesDir, "backups").apply { mkdirs() }
-                                val file = File(directory, name)
-                                FileInputStream(source).use { input ->
-                                    FileOutputStream(file).use { output -> input.copyTo(output, 64 * 1024) }
-                                }
-                                destination = file.absolutePath
-                            } else {
-                                val tree = Uri.parse(folder)
-                                val treeId = DocumentsContract.getTreeDocumentId(tree)
-                                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
-                                val file = DocumentsContract.createDocument(contentResolver, parent,
-                                    "application/octet-stream", name)
-                                    ?: throw IllegalStateException("Не удалось создать файл резервной копии")
-                                val output = contentResolver.openOutputStream(file, "w")
-                                    ?: throw IllegalStateException("Хранилище не открыло файл для записи")
-                                try {
+                        val folder = call.argument<String>("folderUri")!!
+                        val name = call.argument<String>("fileName")!!
+                        val sourcePath = call.argument<String>("sourcePath")!!
+                        Thread {
+                            try {
+                                val source = File(sourcePath)
+                                if (!source.isFile) throw IllegalStateException("Файл базы данных не найден")
+                                val destination: String
+                                if (folder == "app://backups") {
+                                    val directory = File(filesDir, "backups").apply { mkdirs() }
+                                    val file = File(directory, name)
                                     FileInputStream(source).use { input ->
-                                        output.use { input.copyTo(it, 64 * 1024) }
+                                        FileOutputStream(file).use { output -> input.copyTo(output, 64 * 1024) }
                                     }
-                                } catch (error: Exception) {
-                                    DocumentsContract.deleteDocument(contentResolver, file)
-                                    throw error
+                                    destination = file.absolutePath
+                                } else {
+                                    val tree = Uri.parse(folder)
+                                    val treeId = DocumentsContract.getTreeDocumentId(tree)
+                                    val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
+                                    val file = DocumentsContract.createDocument(contentResolver, parent,
+                                        "application/octet-stream", name)
+                                        ?: throw IllegalStateException("Не удалось создать файл резервной копии")
+                                    try {
+                                        val output = contentResolver.openOutputStream(file, "w")
+                                            ?: throw IllegalStateException("Хранилище не открыло файл для записи")
+                                        FileInputStream(source).use { input ->
+                                            output.use { input.copyTo(it, 64 * 1024) }
+                                        }
+                                    } catch (error: Exception) {
+                                        DocumentsContract.deleteDocument(contentResolver, file)
+                                        throw error
+                                    }
+                                    destination = file.toString()
                                 }
-                                destination = file.toString()
+                                runOnUiThread { result.success(destination) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error("backup_write_failed", "${error.javaClass.simpleName}: ${error.message ?: "без описания"}", null)
+                                }
                             }
-                            result.success(destination)
-                        } catch (error: Exception) {
-                            result.error("backup_write_failed", "${error.javaClass.simpleName}: ${error.message ?: "без описания"}", null)
-                        }
+                        }.start()
                     }
                     "writeBackupFile" -> {
                         try {
@@ -217,19 +222,25 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "readBackupFileToPath" -> {
-                        try {
-                            val uri = Uri.parse(call.argument<String>("uri")!!)
-                            val destination = File(call.argument<String>("destinationPath")!!)
-                            destination.parentFile?.mkdirs()
-                            contentResolver.openInputStream(uri)?.use { input ->
-                                FileOutputStream(destination).use { output ->
-                                    input.copyTo(output, 64 * 1024)
+                        val uri = Uri.parse(call.argument<String>("uri")!!)
+                        val destinationPath = call.argument<String>("destinationPath")!!
+                        Thread {
+                            try {
+                                val destination = File(destinationPath)
+                                destination.parentFile?.mkdirs()
+                                contentResolver.openInputStream(uri)?.use { input ->
+                                    FileOutputStream(destination).use { output ->
+                                        input.copyTo(output, 64 * 1024)
+                                    }
+                                } ?: throw IllegalStateException("Не удалось открыть файл резервной копии")
+                                val length = destination.length()
+                                runOnUiThread { result.success(length) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error("backup_read_failed", "${error.javaClass.simpleName}: ${error.message ?: "без описания"}", null)
                                 }
-                            } ?: throw IllegalStateException("Не удалось открыть файл резервной копии")
-                            result.success(destination.length())
-                        } catch (error: Exception) {
-                            result.error("backup_read_failed", "${error.javaClass.simpleName}: ${error.message ?: "без описания"}", null)
-                        }
+                            }
+                        }.start()
                     }
                     "getActiveSmsSubscriptions" -> {
                         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) !=
