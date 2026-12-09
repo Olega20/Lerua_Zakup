@@ -9,7 +9,8 @@ class _MemoryOrderRepository extends OrderRepository {
   _MemoryOrderRepository() : super(database: AppDatabase());
 
   final Map<int, double> savedQuantities = {};
-  final Map<int, ({int? customUnitId, double? conversionFactor})> savedUnitSnapshots = {};
+  final Map<int, ({int? customUnitId, double? conversionFactor})>
+  savedUnitSnapshots = {};
   final List<Map<String, Object?>> testLines = [
     {
       'id': 101,

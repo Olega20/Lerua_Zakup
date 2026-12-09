@@ -359,7 +359,9 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         database: widget.repository.database,
       );
       if (savedUnitId != null && productId != null) {
-        final available = await customUnitsRepository.unitsForProduct(productId);
+        final available = await customUnitsRepository.unitsForProduct(
+          productId,
+        );
         for (final candidate in available) {
           if (candidate['id'] == savedUnitId) {
             unit = candidate;
@@ -514,9 +516,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         'Проверьте количество товара «${line['product_name_snapshot']}».',
       );
     }
-    final factor = widget.isCompletedRecord
-        ? 1.0
-        : selectedConversionFactor;
+    final factor = widget.isCompletedRecord ? 1.0 : selectedConversionFactor;
     final baseQuantity = quantity * factor;
     final displayUnit = widget.isCompletedRecord
         ? (line['uom_name_snapshot'] as String? ?? 'Не указано')
