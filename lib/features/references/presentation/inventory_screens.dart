@@ -878,7 +878,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                 ? ListView.separated(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                     itemCount: lines.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, itemIndex) {
                       final item = lines[itemIndex];
                       final actual = item['actual_quantity'];
@@ -1202,7 +1202,7 @@ class _MoySkladInventoryScreenState extends State<MoySkladInventoryScreen> {
                       ? const Center(child: Text('В документе нет позиций'))
                       : ListView.separated(
                           itemCount: positions.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final position = positions[index];
                             final assortment = position['assortment'];
