@@ -2133,6 +2133,7 @@ class ReferenceDataRepository {
                   'receipt_status': 'accepted',
                   'receipt_moysklad_id': msId,
                   'received_at': DateTime.now().millisecondsSinceEpoch,
+                  'receipt_use_base_unit': item['useBaseUnit'] == true ? 1 : 0,
                 },
                 where: 'id=?',
                 whereArgs: [item['lineId']],
