@@ -579,7 +579,12 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                     );
                   }
                   return ListView(
-                    padding: const EdgeInsets.fromLTRB(AppTheme.pageHorizontalPadding, 8, AppTheme.pageHorizontalPadding, 16),
+                    padding: const EdgeInsets.fromLTRB(
+                      AppTheme.pageHorizontalPadding,
+                      8,
+                      AppTheme.pageHorizontalPadding,
+                      16,
+                    ),
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
