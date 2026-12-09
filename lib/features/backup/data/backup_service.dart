@@ -29,8 +29,7 @@ class BackupService {
             description: 'Ошибка резервного копирования или экспорта данных.',
             component: component,
             errorCode: 'BACKUP_OPERATION_FAILED',
-            recommendedAction:
-                'Проверьте свободное место в выбранном хранилище. При нехватке места старые копии удаляются автоматически, две последние успешные копии сохраняются.',
+            recommendedAction: 'Проверьте свободное место в выбранном хранилище. При нехватке места старые копии удаляются автоматически, две последние успешные копии сохраняются.',
             technicalDetails: error.toString(),
           ),
         );
@@ -181,11 +180,7 @@ class BackupService {
       try {
         final writtenUri = await _channel.invokeMethod<String>(
           'writeBackupFileFromPath',
-          {
-            'folderUri': folder,
-            'fileName': name,
-            'sourcePath': path,
-          },
+          {'folderUri': folder, 'fileName': name, 'sourcePath': path},
         );
         if (writtenUri == null) {
           throw StateError('Не удалось сохранить резервную копию');
@@ -202,7 +197,9 @@ class BackupService {
         'verifyBackupFile',
         {'uri': uri},
       );
-      if (verifiedBytes != null && verifiedBytes >= 0 && verifiedBytes != sourceBytes) {
+      if (verifiedBytes != null &&
+          verifiedBytes >= 0 &&
+          verifiedBytes != sourceBytes) {
         throw FormatException(
           'Размер резервной копии не совпадает с размером базы данных',
         );
@@ -263,9 +260,7 @@ class BackupService {
           'Сохранены две последние успешные копии.',
         );
       }
-      available = await _channel.invokeMethod<int>(
-        'getAvailableStorageBytes',
-      );
+      available = await _channel.invokeMethod<int>('getAvailableStorageBytes');
     }
   }
 
@@ -273,10 +268,9 @@ class BackupService {
     final list = await backups();
     if (list.length <= 2) return false;
     final oldest = list.last;
-    final deleted = await _channel.invokeMethod<bool>(
-      'deleteBackupFile',
-      {'uri': oldest['uri']},
-    );
+    final deleted = await _channel.invokeMethod<bool>('deleteBackupFile', {
+      'uri': oldest['uri'],
+    });
     return deleted == true;
   }
 
