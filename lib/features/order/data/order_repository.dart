@@ -149,6 +149,8 @@ class OrderRepository {
     String? displayUomName,
     int? customUnitId,
     double? conversionFactor,
+    String? customUnitName,
+    bool? useBaseUnit,
   }) async {
     try {
       if (!quantity.isFinite || quantity < 0) {
@@ -166,15 +168,22 @@ class OrderRepository {
         if (operations.isEmpty) {
           throw StateError('Черновик заказа не найден или уже завершён.');
         }
+        final values = <String, Object?>{
+          'quantity': quantity,
+          'display_quantity': displayQuantity ?? quantity,
+          'display_uom_name_snapshot': displayUomName,
+          'custom_unit_id_snapshot': customUnitId,
+          'conversion_factor_snapshot': conversionFactor ?? 1,
+        };
+        if (customUnitName != null) {
+          values['custom_uom_name_snapshot'] = customUnitName;
+        }
+        if (useBaseUnit != null) {
+          values['use_base_unit_snapshot'] = useBaseUnit ? 1 : 0;
+        }
         final changed = await txn.update(
           'business_operation_lines',
-          {
-            'quantity': quantity,
-            'display_quantity': displayQuantity ?? quantity,
-            'display_uom_name_snapshot': displayUomName,
-            'custom_unit_id_snapshot': customUnitId,
-            'conversion_factor_snapshot': conversionFactor ?? 1,
-          },
+          values,
           where: 'id = ? AND operation_id = ?',
           whereArgs: [lineId, operationId],
         );
