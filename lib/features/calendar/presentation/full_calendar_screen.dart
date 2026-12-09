@@ -650,19 +650,19 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       ),
                                       children: [
                                         for (final line in source.value)
-                                          ListTile(
-                                            densePadding(padding: const EdgeInsets.only(bottom: 8), child: : true,
+                                          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
+                                            dense: true,
                                             title: Text(
                                               line['product_name_snapshot']
                                                   as String,
-                                            )),
+                                            ),
                                             subtitle: Text(
                                               _quantityLabel(
                                                 line['calendar_quantity'],
                                                 line['calendar_uom_name_snapshot'],
                                               ),
                                             ),
-                                          ),
+                                          )),
                                       ],
                                     ),
                                 ],
@@ -864,12 +864,12 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       ),
                                       children: [
                                         for (final line in warehouse.value)
-                                          ListTile(
+                                          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
                                             dense: true,
-                                            title: Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
+                                            title: Text(
                                               line['product_name_snapshot']
                                                   as String,
-                                            )),
+                                            ),
                                             subtitle: Text(
                                               '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
                                             ),
@@ -915,7 +915,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                 ),
                                               ],
                                             ),
-                                          ),
+                                          )),
                                       ],
                                     ),
                                 ],
@@ -960,22 +960,22 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                               ),
                               children: [
                                 for (final line in receivedGroup.value)
-                                  ListTile(
+                                  Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
                                     dense: true,
                                     leading: const Icon(
                                       Icons.check,
-          Padding(padding: const EdgeInsets.only(bottom: 8), child:                             color: Colors.green,
+                                      color: Colors.green,
                                       size: 18,
                                     ),
                                     title: Text(
                                       line['product_name_snapshot']
                                               as String? ??
                                           '',
-                                    )),
+                                    ),
                                     subtitle: Text(
                                       '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
                                     ),
-                                  ),
+                                  )),
                               ],
                             ),
                           ),
