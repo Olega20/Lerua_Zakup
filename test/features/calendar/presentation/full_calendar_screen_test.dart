@@ -40,9 +40,13 @@ void main() {
     'receiving screen shows all lines and submits the record in one action',
     (tester) async {
       List<Map<String, Object?>>? submitted;
+      final savedModes = <int, bool>{};
       await tester.pumpWidget(
         MaterialApp(
           home: ReceiveGoodsScreen(
+            onUnitModeChanged: ({required lineId, required useBaseUnit}) async {
+              savedModes[lineId] = useBaseUnit;
+            },
             onConfirm: ({required items}) async {
               submitted = items;
               return {
@@ -58,7 +62,8 @@ void main() {
                 'supplier_name_snapshot': 'Поставщик',
                 'product_name_snapshot': 'Крепёж',
                 'calendar_quantity': 5,
-                'calendar_uom_name_snapshot': 'шт',
+                'calendar_uom_name_snapshot': 'пак',
+                'uom_name_snapshot': 'кг',
                 'conversion_factor_snapshot': 2,
                 'purchase_price_snapshot': 10,
                 'receipt_amount': 0,
@@ -87,7 +92,20 @@ void main() {
       );
       expect(find.text('Приёмка записи'), findsOneWidget);
       expect(find.text('Крепёж'), findsOneWidget);
+      expect(find.text('5 пак'), findsOneWidget);
       expect(find.text('100,00 ₽'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('receiving-base-unit-0')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('10 кг'), findsOneWidget);
+      expect(savedModes[42], isTrue);
+      expect(
+        tester.widget<Checkbox>(
+          find.byKey(const ValueKey('receiving-base-unit-1')),
+        ).value,
+        isFalse,
+      );
       await tester.scrollUntilVisible(
         find.text('Саморезы'),
         240,
@@ -107,8 +125,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(submitted, hasLength(2));
-      expect(submitted!.first['displayQuantity'], 5);
+      expect(submitted!.first['displayQuantity'], 10);
+      expect(submitted!.first['useBaseUnit'], isTrue);
       expect(submitted!.last['displayQuantity'], 10);
+      expect(submitted!.last['useBaseUnit'], isFalse);
     },
   );
 
