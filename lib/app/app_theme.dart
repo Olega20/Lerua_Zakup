@@ -101,8 +101,15 @@ abstract final class AppTheme {
         collapsedTextColor: colors.onSurface,
         shape: roundedShape,
         collapsedShape: roundedShape,
-        tilePadding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding),
-        childrenPadding: const EdgeInsets.fromLTRB(cardHorizontalPadding, 0, cardHorizontalPadding, cardVerticalPadding),
+        tilePadding: const EdgeInsets.symmetric(
+          horizontal: cardHorizontalPadding,
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(
+          cardHorizontalPadding,
+          0,
+          cardHorizontalPadding,
+          cardVerticalPadding,
+        ),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: colors.surfaceContainer,
@@ -127,7 +134,10 @@ abstract final class AppTheme {
         selectedColor: colors.primary,
         textColor: colors.onSurface,
         shape: roundedShape,
-        contentPadding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding, vertical: itemSpacing),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: cardHorizontalPadding,
+          vertical: itemSpacing,
+        ),
         minVerticalPadding: cardVerticalPadding,
         dense: false,
         horizontalTitleGap: 12,
@@ -154,7 +164,10 @@ abstract final class AppTheme {
           disabledBackgroundColor: colors.surfaceContainerHighest,
           disabledForegroundColor: colors.onSurface.withOpacity(0.38),
           minimumSize: const Size(48, 46),
-          padding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding, vertical: cardVerticalPadding),
+          padding: const EdgeInsets.symmetric(
+            horizontal: cardHorizontalPadding,
+            vertical: cardVerticalPadding,
+          ),
           shape: roundedShape,
           side: controlBorderSide(colors),
           textStyle: const TextStyle(
@@ -168,7 +181,10 @@ abstract final class AppTheme {
           foregroundColor: colors.primary,
           side: controlBorderSide(colors),
           minimumSize: const Size(48, 44),
-          padding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding, vertical: cardVerticalPadding),
+          padding: const EdgeInsets.symmetric(
+            horizontal: cardHorizontalPadding,
+            vertical: cardVerticalPadding,
+          ),
           shape: roundedShape,
           textStyle: const TextStyle(
             fontSize: actionFontSize,
@@ -182,7 +198,10 @@ abstract final class AppTheme {
           backgroundColor: subtleFill,
           side: controlBorderSide(colors),
           minimumSize: const Size(44, 42),
-          padding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding, vertical: itemSpacing),
+          padding: const EdgeInsets.symmetric(
+            horizontal: cardHorizontalPadding,
+            vertical: itemSpacing,
+          ),
           shape: roundedShape,
           textStyle: const TextStyle(
             fontSize: actionFontSize,
