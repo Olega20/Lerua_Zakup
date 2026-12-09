@@ -28,23 +28,31 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           switch (call.method) {
+            case 'writeBackupFileFromPath':
+              final args = Map<Object?, Object?>.from(call.arguments as Map);
+              written.add(args['fileName'] as String);
+              targetFolders.add(args['folderUri'] as String);
+              final bytes = await File(args['sourcePath'] as String).readAsBytes();
+              backupBytes = Uint8List.fromList(bytes);
+              return 'content://test/${args['fileName']}';
             case 'writeBackupFile':
               final args = Map<Object?, Object?>.from(call.arguments as Map);
               written.add(args['fileName'] as String);
               targetFolders.add(args['folderUri'] as String);
               final bytes = args['bytes'];
-              if (args['fileName'].toString().endsWith('.db')) {
-                backupBytes = Uint8List.fromList(bytes as Uint8List);
-              } else {
-                exportBytes = Uint8List.fromList(bytes as Uint8List);
-              }
+              exportBytes = Uint8List.fromList(bytes as Uint8List);
               return 'content://test/${args['fileName']}';
             case 'listBackupFiles':
               return <Map<String, Object?>>[];
             case 'chooseBackupFile':
               return 'content://test/restore.db';
-            case 'readBackupFile':
-              return backupBytes;
+            case 'readBackupFileToPath':
+              final args = Map<Object?, Object?>.from(call.arguments as Map);
+              final bytes = backupBytes;
+              if (bytes == null) return 0;
+              final destination = File(args['destinationPath'] as String);
+              await destination.writeAsBytes(bytes, flush: true);
+              return bytes.length;
             case 'deleteBackupFile':
             case 'shareBackupFile':
               return true;
