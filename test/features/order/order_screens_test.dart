@@ -9,6 +9,7 @@ class _MemoryOrderRepository extends OrderRepository {
   _MemoryOrderRepository() : super(database: AppDatabase());
 
   final Map<int, double> savedQuantities = {};
+  final Map<int, ({int? customUnitId, double? conversionFactor})> savedUnitSnapshots = {};
   final List<Map<String, Object?>> testLines = [
     {
       'id': 101,
@@ -39,6 +40,10 @@ class _MemoryOrderRepository extends OrderRepository {
     double? conversionFactor,
   }) async {
     savedQuantities[lineId] = quantity;
+    savedUnitSnapshots[lineId] = (
+      customUnitId: customUnitId,
+      conversionFactor: conversionFactor,
+    );
   }
 }
 
@@ -117,6 +122,60 @@ void main() {
       await _pumpSeveral(tester);
       expect(find.text('Открыть операцию'), findsOneWidget);
       expect(repository.savedQuantities[101], 7.5);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
+    'completed order shows converted MySklad base quantity instead of custom purchase unit',
+    (tester) async {
+      final repository = _MemoryOrderRepository();
+      repository.testLines
+        ..removeAt(1)
+        ..[0].addAll({
+          'product_id': 33,
+          'quantity': 30.0,
+          'display_quantity': 3.0,
+          'display_uom_name_snapshot': 'пак',
+          'custom_unit_id_snapshot': 7,
+          'conversion_factor_snapshot': 10.0,
+        });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => OrderDraftScreen(
+                      repository: repository,
+                      operationId: 1,
+                      isCompletedRecord: true,
+                    ),
+                  ),
+                ),
+                child: const Text('Открыть приёмку'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Открыть приёмку'));
+      await _pumpSeveral(tester);
+
+      expect(find.textContaining('30 кг'), findsOneWidget);
+      expect(find.textContaining('3 пак'), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        '30',
+      );
+
+      await tester.tap(find.text('4'));
+      await _pumpSeveral(tester);
+      expect(repository.savedQuantities[101], 4);
+      expect(repository.savedUnitSnapshots[101]?.customUnitId, isNull);
+      expect(repository.savedUnitSnapshots[101]?.conversionFactor, 1);
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
