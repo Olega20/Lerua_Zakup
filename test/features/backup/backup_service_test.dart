@@ -32,7 +32,8 @@ void main() {
               final args = Map<Object?, Object?>.from(call.arguments as Map);
               written.add(args['fileName'] as String);
               targetFolders.add(args['folderUri'] as String);
-              final bytes = await File(args['sourcePath'] as String).readAsBytes();
+              final bytes = await File(args['sourcePath'] as String)
+                  .readAsBytes();
               backupBytes = Uint8List.fromList(bytes);
               return 'content://test/${args['fileName']}';
             case 'writeBackupFile':

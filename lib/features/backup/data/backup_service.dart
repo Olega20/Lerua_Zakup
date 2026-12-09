@@ -174,14 +174,11 @@ class BackupService {
     final now = DateTime.now();
     final name =
         'lerua_zakup_${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}${now.millisecond.toString().padLeft(3, '0')}.db';
-    final uri = await _channel.invokeMethod<String>(
-      'writeBackupFileFromPath',
-      {
-        'folderUri': folder,
-        'fileName': name,
-        'sourcePath': path,
-      },
-    );
+    final uri = await _channel.invokeMethod<String>('writeBackupFileFromPath', {
+      'folderUri': folder,
+      'fileName': name,
+      'sourcePath': path,
+    });
     if (uri == null) throw StateError('Не удалось сохранить резервную копию');
     await db.insert('app_settings', {
       'key': 'backup_last_success_at',
@@ -358,13 +355,12 @@ class BackupService {
     if (await temp.exists()) await temp.delete();
     final copiedBytes = await _channel.invokeMethod<int>(
       'readBackupFileToPath',
-      {
-        'uri': uri,
-        'destinationPath': temp.path,
-      },
+      {'uri': uri, 'destinationPath': temp.path},
     );
-    if (copiedBytes == null || copiedBytes <= 0 ||
-        !await temp.exists() || await temp.length() == 0) {
+    if (copiedBytes == null ||
+        copiedBytes <= 0 ||
+        !await temp.exists() ||
+        await temp.length() == 0) {
       throw const FormatException('Файл резервной копии пуст');
     }
     final candidate = database.atPath(temp.path);
