@@ -1980,6 +1980,7 @@ class ReferenceDataRepository {
         'kind': kind,
         'quantity': quantity,
         'totalAmount': totalAmount,
+        'useBaseUnit': useBaseUnit,
       });
     }
 
