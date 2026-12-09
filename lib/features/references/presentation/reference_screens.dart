@@ -187,7 +187,7 @@ class _ActionListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
       child: AppMenuItem(
         icon: icon,
         title: title,
@@ -904,7 +904,7 @@ class _StorageLocationsScreenState extends State<StorageLocationsScreen> {
         final r = rows[index];
         return Card(
           key: ValueKey(r['id']),
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           child: ListTile(
             leading: const Icon(Icons.drag_handle),
             title: Text(r['name'] as String),
@@ -1024,7 +1024,7 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
               ...methods.map(
                 (m) => Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
+                    horizontal: 8,
                     vertical: 5,
                   ),
                   child: Card(
@@ -1059,7 +1059,7 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
                 ),
               ),
               const Padding(
-                padding: EdgeInsets.fromLTRB(12, 18, 12, 4),
+                padding: EdgeInsets.fromLTRB(8, 18, 8, 4),
                 child: Text(
                   'Организации МойСклад',
                   style: TextStyle(fontWeight: FontWeight.bold),
