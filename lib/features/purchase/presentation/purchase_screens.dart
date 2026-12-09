@@ -326,10 +326,40 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
   Future<void> load() async {
     try {
       final rows = await widget.repository.lines(widget.operationId);
+      final unitsRepository = CustomUnitsRepository(
+        database: widget.repository.database,
+      );
+      final preparedRows = <Map<String, Object?>>[];
+      for (final row in rows) {
+        final line = Map<String, Object?>.from(row);
+        final savedUnitId = line['custom_unit_id_snapshot'] as int?;
+        Map<String, Object?>? unit;
+        if (savedUnitId != null) {
+          unit = {
+            'id': savedUnitId,
+            'name': line['display_uom_name_snapshot'] as String? ?? 'Ед.',
+            'base_quantity':
+                (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1,
+          };
+        } else if (line['product_id'] is int) {
+          unit = await unitsRepository.favoriteForProduct(
+            line['product_id'] as int,
+          );
+        }
+        final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
+        line['_resolved_custom_unit'] = unit;
+        line['_resolved_factor'] =
+            (unit?['base_quantity'] as num?)?.toDouble() ?? 1.0;
+        line['_use_base_unit'] = widget.isCompletedRecord &&
+            savedUnitId != null &&
+            line['display_uom_name_snapshot'] == baseUnit;
+        preparedRows.add(line);
+      }
       if (!mounted) return;
       setState(() {
-        lines = rows.map((row) => Map<String, Object?>.from(row)).toList();
+        lines = preparedRows;
         loading = false;
+        if (widget.isCompletedRecord) listMode = true;
       });
       _showCurrentValue();
     } catch (error) {
@@ -345,7 +375,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     final line = current;
     if (line == null) return;
     final productId = line['product_id'] as int?;
-    Map<String, Object?>? unit;
+    Map<String, Object?>? unit =
+        line['_resolved_custom_unit'] as Map<String, Object?>?;
     final savedUnitId = line['custom_unit_id_snapshot'] as int?;
     final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
     if (savedUnitId != null) {
@@ -356,7 +387,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         'name': line['display_uom_name_snapshot'] as String? ?? 'Ед.',
         'base_quantity': snapshotFactor,
       };
-    } else if (productId != null) {
+    } else if (productId != null && unit == null) {
       unit = await CustomUnitsRepository(database: widget.repository.database)
           .favoriteForProduct(productId);
     }
@@ -375,7 +406,9 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     setState(() {
       selectedCustomUnit = unit;
       selectedConversionFactor = factor;
-      useBaseUnit = baseMode || (widget.isCompletedRecord && unit == null);
+      useBaseUnit = line['_use_base_unit'] == true ||
+          baseMode ||
+          (widget.isCompletedRecord && unit == null);
       quantityController.text = displayQuantity <= 0
           ? ''
           : _formatQuantity(displayQuantity);
@@ -434,52 +467,61 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       });
   }
 
-  Future<void> _toggleBaseUnit(bool value) async {
-    await saveQueue;
-    final line = current;
-    if (line == null) return;
-    final raw = quantityController.text.trim().replaceAll(',', '.');
+  Future<void> _toggleLineBaseUnit(int lineIndex, bool value) async {
+    if (lineIndex < 0 || lineIndex >= lines.length) return;
+    final line = lines[lineIndex];
+    final unit = line['_resolved_custom_unit'] as Map<String, Object?>?;
+    if (unit == null) return;
+    final factor = (line['_resolved_factor'] as num?)?.toDouble() ?? 1.0;
+    final isCurrent = lineIndex == index;
+    final oldBaseMode = line['_use_base_unit'] == true;
+    final raw = isCurrent
+        ? quantityController.text.trim().replaceAll(',', '.')
+        : (line['display_quantity'] ?? line['quantity'] ?? '').toString();
     final entered = double.tryParse(raw);
-    final oldFactor = useBaseUnit ? 1.0 : selectedConversionFactor;
-    final baseQuantity = entered == null ? null : entered * oldFactor;
-    final nextFactor = value ? 1.0 : selectedConversionFactor;
-    final nextQuantity = baseQuantity == null
-        ? null
-        : baseQuantity / nextFactor;
+    final existingBase = (line['quantity'] as num?)?.toDouble() ?? 0;
+    final baseQuantity = entered == null
+        ? existingBase
+        : entered * (oldBaseMode ? 1.0 : factor);
+    final nextQuantity = baseQuantity / (value ? 1.0 : factor);
     final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
-    final displayUnit = value
-        ? baseUnit
-        : selectedCustomUnit?['name'] as String? ?? baseUnit;
-    if (!mounted) return;
-    setState(() {
-      useBaseUnit = value;
-      quantityController.text = nextQuantity == null || nextQuantity <= 0
-          ? ''
-          : _formatQuantity(nextQuantity);
-    });
-    if (baseQuantity == null || baseQuantity <= 0) return;
+    final displayUnit = value ? baseUnit : unit['name'] as String;
     await widget.repository.updateQuantity(
       operationId: widget.operationId,
       lineId: line['id'] as int,
       quantity: baseQuantity,
       displayQuantity: nextQuantity,
       displayUomName: displayUnit,
-      customUnitId: selectedCustomUnit?['id'] as int?,
-      conversionFactor: selectedConversionFactor,
+      customUnitId: unit['id'] as int?,
+      conversionFactor: factor,
     );
-    final lineIndex = lines.indexWhere((item) => item['id'] == line['id']);
-    if (mounted && lineIndex >= 0) {
-      setState(() {
-        lines[lineIndex] = {
-          ...lines[lineIndex],
-          'quantity': baseQuantity,
-          'display_quantity': nextQuantity,
-          'display_uom_name_snapshot': displayUnit,
-          'custom_unit_id_snapshot': selectedCustomUnit?['id'],
-          'conversion_factor_snapshot': selectedConversionFactor,
-        };
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      lines[lineIndex] = {
+        ...lines[lineIndex],
+        'quantity': baseQuantity,
+        'display_quantity': nextQuantity,
+        'display_uom_name_snapshot': displayUnit,
+        'custom_unit_id_snapshot': unit['id'],
+        'conversion_factor_snapshot': factor,
+        '_use_base_unit': value,
+      };
+      if (isCurrent) {
+        useBaseUnit = value;
+        selectedCustomUnit = unit;
+        selectedConversionFactor = factor;
+        if (raw.isNotEmpty) {
+          quantityController.text = baseQuantity <= 0
+              ? ''
+              : _formatQuantity(nextQuantity);
+        }
+      }
+    });
+  }
+
+  Future<void> _toggleBaseUnit(bool value) async {
+    await saveQueue;
+    await _toggleLineBaseUnit(index, value);
   }
 
   void quantityChanged(int lineId, String value) {
@@ -764,7 +806,18 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           subtitle: Text(
                             '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity == null || (quantity as num) <= 0 ? '\u2014' : _formatQuantity(quantity.toDouble())} $displayUnit',
                           ),
-                          trailing: itemIndex == index
+                          trailing: widget.isCompletedRecord &&
+                                  item['_resolved_custom_unit'] != null
+                              ? Checkbox(
+                                  value: item['_use_base_unit'] == true,
+                                  onChanged: saving || leaving
+                                      ? null
+                                      : (value) => _toggleLineBaseUnit(
+                                          itemIndex,
+                                          value ?? false,
+                                        ),
+                                )
+                              : itemIndex == index
                               ? const Icon(Icons.edit)
                               : quantity == null || (quantity as num) <= 0
                               ? const Icon(Icons.radio_button_unchecked)
