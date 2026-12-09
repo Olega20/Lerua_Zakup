@@ -214,6 +214,9 @@ void main() {
       expect(repository.savedUnitSnapshots[101]?.conversionFactor, 10);
       expect(repository.savedUnitSnapshots[101]?.customUnitName, 'пак');
       expect(repository.savedUnitSnapshots[101]?.useBaseUnit, isTrue);
+
+      await tester.tap(find.text('Открыть приёмку'));
+      await _pumpSeveral(tester);
       expect(find.textContaining('30 кг'), findsOneWidget);
     },
     timeout: const Timeout(Duration(seconds: 30)),
