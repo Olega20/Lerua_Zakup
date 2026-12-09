@@ -283,6 +283,15 @@ class AppDatabase {
             });
           }
           if (oldVersion < 17) {
+            await db.execute(
+              'ALTER TABLE business_operation_lines ADD COLUMN receipt_use_base_unit INTEGER NOT NULL DEFAULT 0',
+            );
+            await db.insert('schema_migrations', {
+              'version': 17,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
+          if (oldVersion < 17) {
             final lineTable = await db.rawQuery(
               "SELECT name FROM sqlite_master WHERE type='table' AND name='business_operation_lines'",
             );
@@ -380,7 +389,7 @@ class AppDatabase {
     '''CREATE TABLE inventory_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL REFERENCES inventory_sessions(id) ON DELETE CASCADE, product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT, product_moysklad_id_snapshot TEXT NOT NULL, product_kind_snapshot TEXT NOT NULL, product_name_snapshot TEXT NOT NULL, uom_name_snapshot TEXT NOT NULL, expected_stock REAL, actual_quantity REAL, include_in_inventory INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL, counted_at INTEGER, UNIQUE(session_id,product_id))''',
     'CREATE INDEX inventory_lines_session_order_idx ON inventory_lines(session_id,sort_order)',
     '''CREATE TABLE business_operations(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_uid TEXT NOT NULL UNIQUE, operation_type TEXT NOT NULL, business_status TEXT NOT NULL, supplier_id INTEGER REFERENCES suppliers(id) ON DELETE RESTRICT, organization_moysklad_id_snapshot TEXT, organization_name_snapshot TEXT, payment_method_id_snapshot INTEGER, payment_method_name_snapshot TEXT, payload_json TEXT NOT NULL DEFAULT '{}', calendar_date TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''',
-    '''CREATE TABLE business_operation_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, product_id INTEGER REFERENCES products(id) ON DELETE RESTRICT, product_moysklad_id_snapshot TEXT NOT NULL, product_name_snapshot TEXT NOT NULL, quantity REAL NOT NULL, uom_name_snapshot TEXT NOT NULL, warehouse_id INTEGER REFERENCES warehouses(id) ON DELETE SET NULL, warehouse_name_snapshot TEXT, storage_location_id INTEGER REFERENCES storage_locations(id) ON DELETE SET NULL, storage_location_name_snapshot TEXT, supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL, supplier_name_snapshot TEXT, received_at INTEGER, receipt_status TEXT NOT NULL DEFAULT 'not_accepted', receipt_moysklad_id TEXT, receipt_task_uid TEXT, receipt_quantity REAL, receipt_amount REAL, display_quantity REAL, display_uom_name_snapshot TEXT, custom_unit_id_snapshot INTEGER, conversion_factor_snapshot REAL, custom_uom_name_snapshot TEXT, use_base_unit_snapshot INTEGER NOT NULL DEFAULT 0)''',
+    '''CREATE TABLE business_operation_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, product_id INTEGER REFERENCES products(id) ON DELETE RESTRICT, product_moysklad_id_snapshot TEXT NOT NULL, product_name_snapshot TEXT NOT NULL, quantity REAL NOT NULL, uom_name_snapshot TEXT NOT NULL, warehouse_id INTEGER REFERENCES warehouses(id) ON DELETE SET NULL, warehouse_name_snapshot TEXT, storage_location_id INTEGER REFERENCES storage_locations(id) ON DELETE SET NULL, storage_location_name_snapshot TEXT, supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL, supplier_name_snapshot TEXT, received_at INTEGER, receipt_status TEXT NOT NULL DEFAULT 'not_accepted', receipt_moysklad_id TEXT, receipt_task_uid TEXT, receipt_quantity REAL, receipt_amount REAL, receipt_use_base_unit INTEGER NOT NULL DEFAULT 0, display_quantity REAL, display_uom_name_snapshot TEXT, custom_unit_id_snapshot INTEGER, conversion_factor_snapshot REAL, custom_uom_name_snapshot TEXT, use_base_unit_snapshot INTEGER NOT NULL DEFAULT 0)''',
     '''CREATE TABLE custom_units(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''',
     '''CREATE TABLE product_custom_units(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE, custom_unit_id INTEGER NOT NULL REFERENCES custom_units(id) ON DELETE RESTRICT, base_quantity REAL NOT NULL CHECK(base_quantity > 0), is_favorite INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, UNIQUE(product_id,custom_unit_id))''',
     'CREATE INDEX product_custom_units_product_idx ON product_custom_units(product_id,is_favorite)',
