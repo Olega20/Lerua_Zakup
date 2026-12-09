@@ -394,11 +394,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                     shrinkWrap: true,
                     children: candidates
                         .map(
-                          (supplier) => ListTile(
+                          (supplier) => Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
                             title: Text(supplier['name']?.toString() ?? ''),
                             subtitle: Text(supplier['phone']?.toString() ?? ''),
                             onTap: () => Navigator.pop(dialogContext, supplier),
-                          ),
+                          )),
                         )
                         .toList(),
                   ),
@@ -651,11 +651,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       children: [
                                         for (final line in source.value)
                                           ListTile(
-                                            dense: true,
+                                            densePadding(padding: const EdgeInsets.only(bottom: 8), child: : true,
                                             title: Text(
                                               line['product_name_snapshot']
                                                   as String,
-                                            ),
+                                            )),
                                             subtitle: Text(
                                               _quantityLabel(
                                                 line['calendar_quantity'],
@@ -866,10 +866,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         for (final line in warehouse.value)
                                           ListTile(
                                             dense: true,
-                                            title: Text(
+                                            title: Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
                                               line['product_name_snapshot']
                                                   as String,
-                                            ),
+                                            )),
                                             subtitle: Text(
                                               '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
                                             ),
@@ -964,14 +964,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     dense: true,
                                     leading: const Icon(
                                       Icons.check,
-                                      color: Colors.green,
+          Padding(padding: const EdgeInsets.only(bottom: 8), child:                             color: Colors.green,
                                       size: 18,
                                     ),
                                     title: Text(
                                       line['product_name_snapshot']
                                               as String? ??
                                           '',
-                                    ),
+                                    )),
                                     subtitle: Text(
                                       '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
                                     ),
