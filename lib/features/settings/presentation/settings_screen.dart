@@ -107,7 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
+                    horizontal: 8,
                     vertical: 10,
                   ),
                   textStyle: textStyle,
