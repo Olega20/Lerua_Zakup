@@ -465,14 +465,20 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
               : selectedCustomUnit?['name'] as String? ??
                     line['uom_name_snapshot'] as String? ??
                     'Не указано';
+          final savedCustomUnitId = widget.isCompletedRecord
+              ? null
+              : selectedCustomUnit?['id'] as int?;
+          final savedFactor = widget.isCompletedRecord
+              ? 1.0
+              : selectedConversionFactor;
           await widget.repository.updateQuantity(
             operationId: widget.operationId,
             lineId: lineId,
             quantity: baseQuantity,
             displayQuantity: quantity,
             displayUomName: displayUnit,
-            customUnitId: selectedCustomUnit?['id'] as int?,
-            conversionFactor: selectedConversionFactor,
+            customUnitId: savedCustomUnitId,
+            conversionFactor: savedFactor,
           );
           if (mounted)
             setState(() {
@@ -481,8 +487,8 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                 'quantity': baseQuantity,
                 'display_quantity': quantity,
                 'display_uom_name_snapshot': displayUnit,
-                'custom_unit_id_snapshot': selectedCustomUnit?['id'],
-                'conversion_factor_snapshot': selectedConversionFactor,
+                'custom_unit_id_snapshot': savedCustomUnitId,
+                'conversion_factor_snapshot': savedFactor,
               };
             });
         })
@@ -517,18 +523,20 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         : selectedCustomUnit?['name'] as String? ??
               line['uom_name_snapshot'] as String? ??
               'Не указано';
+    final savedCustomUnitId = widget.isCompletedRecord
+        ? null
+        : selectedCustomUnit?['id'] as int?;
+    final savedFactor = widget.isCompletedRecord
+        ? 1.0
+        : selectedConversionFactor;
     await widget.repository.updateQuantity(
       operationId: widget.operationId,
       lineId: line['id'] as int,
       quantity: baseQuantity,
       displayQuantity: quantity,
       displayUomName: displayUnit,
-      customUnitId: widget.isCompletedRecord
-          ? null
-          : selectedCustomUnit?['id'] as int?,
-      conversionFactor: widget.isCompletedRecord
-          ? 1
-          : selectedConversionFactor,
+      customUnitId: savedCustomUnitId,
+      conversionFactor: savedFactor,
     );
     final lineIndex = lines.indexWhere((item) => item['id'] == line['id']);
     if (mounted && lineIndex >= 0)
@@ -538,8 +546,8 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
           'quantity': baseQuantity,
           'display_quantity': quantity,
           'display_uom_name_snapshot': displayUnit,
-          'custom_unit_id_snapshot': selectedCustomUnit?['id'],
-          'conversion_factor_snapshot': selectedConversionFactor,
+          'custom_unit_id_snapshot': savedCustomUnitId,
+          'conversion_factor_snapshot': savedFactor,
         };
       });
   }
