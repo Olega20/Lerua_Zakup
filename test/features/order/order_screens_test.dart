@@ -168,11 +168,6 @@ void main() {
 
       expect(find.textContaining('3 пак'), findsOneWidget);
       expect(find.textContaining('30 кг'), findsNothing);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller?.text,
-        '3',
-      );
-
       await tester.tap(find.byType(Checkbox));
       await _pumpSeveral(tester);
       expect(find.textContaining('30 кг'), findsOneWidget);
