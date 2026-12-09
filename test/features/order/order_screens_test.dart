@@ -134,6 +134,7 @@ void main() {
         ..removeAt(1)
         ..[0].addAll({
           'product_id': 33,
+          'uom_name_snapshot': 'кг',
           'quantity': 30.0,
           'display_quantity': 3.0,
           'display_uom_name_snapshot': 'пак',
