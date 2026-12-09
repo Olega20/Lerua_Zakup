@@ -186,7 +186,10 @@ class _BackupScreenState extends State<BackupScreen> {
               backup['modified'] as int,
             ).toLocal();
             return ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 8,
+              ),
               leading: const Icon(Icons.insert_drive_file_outlined),
               title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(modified.toString()),
