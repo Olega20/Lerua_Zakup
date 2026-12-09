@@ -336,14 +336,16 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
         Map<String, Object?>? unit;
         if (savedUnitId != null) {
-          final savedUnit = await unitsRepository.unitById(savedUnitId);
-          final savedName =
-              line['custom_uom_name_snapshot'] as String? ??
-              savedUnit?['name'] as String? ??
-              (line['display_uom_name_snapshot'] != baseUnit
-                  ? line['display_uom_name_snapshot'] as String?
-                  : null) ??
-              'Ед.';
+          var savedName = line['custom_uom_name_snapshot'] as String?;
+          if (savedName == null) {
+            final savedUnit = await unitsRepository.unitById(savedUnitId);
+            savedName = savedUnit?['name'] as String?;
+          }
+          savedName ??=
+              line['display_uom_name_snapshot'] != baseUnit
+              ? line['display_uom_name_snapshot'] as String?
+              : null;
+          savedName ??= 'Ед.';
           unit = {
             'id': savedUnitId,
             'name': savedName,
@@ -477,6 +479,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           'display_uom_name_snapshot': displayUnit,
           'custom_unit_id_snapshot': unit?['id'],
           'conversion_factor_snapshot': nextFactor,
+          'custom_uom_name_snapshot': unit?['name'],
+          'use_base_unit_snapshot': 0,
         };
       });
   }
@@ -520,6 +524,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         'display_uom_name_snapshot': displayUnit,
         'custom_unit_id_snapshot': unit['id'],
         'conversion_factor_snapshot': factor,
+        'custom_uom_name_snapshot': unit['name'],
+        'use_base_unit_snapshot': value ? 1 : 0,
         '_use_base_unit': value,
       };
       if (isCurrent) {
