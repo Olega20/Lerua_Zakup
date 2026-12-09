@@ -94,7 +94,12 @@ void main() {
       expect(find.text('Крепёж'), findsOneWidget);
       expect(find.text('5 пак'), findsOneWidget);
       expect(find.text('100,00 ₽'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('receiving-base-unit-0')));
+      final firstModeCheckbox = find.byKey(
+        const ValueKey('receiving-base-unit-0'),
+      );
+      await tester.ensureVisible(firstModeCheckbox);
+      await tester.pumpAndSettle();
+      await tester.tap(firstModeCheckbox);
       await tester.pumpAndSettle();
       expect(find.text('10 кг'), findsOneWidget);
       expect(savedModes[42], isTrue);
