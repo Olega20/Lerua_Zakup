@@ -846,46 +846,47 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                             right: 0,
                             bottom: 0,
                             child: Material(
-                            color: Theme.of(context).scaffoldBackgroundColor,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    6,
-                                    12,
-                                    2,
-                                  ),
-                                  child: TextField(
-                                    controller: quantityController,
-                                    focusNode: quantityFocus,
-                                    readOnly: true,
-                                    showCursor: true,
-                                    maxLines: 1,
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Количество выбранного товара',
-                                      border: OutlineInputBorder(),
-                                      isDense: true,
+                              color: Theme.of(context).scaffoldBackgroundColor,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      12,
+                                      6,
+                                      12,
+                                      2,
+                                    ),
+                                    child: TextField(
+                                      controller: quantityController,
+                                      focusNode: quantityFocus,
+                                      readOnly: true,
+                                      showCursor: true,
+                                      maxLines: 1,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge,
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'Количество выбранного товара',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                QuantityKeyboard(
-                                  controller: quantityController,
-                                  enabled: !saving && !leaving,
-                                  onChanged: () => quantityChanged(
-                                    current!['id'] as int,
-                                    quantityController.text,
+                                  QuantityKeyboard(
+                                    controller: quantityController,
+                                    enabled: !saving && !leaving,
+                                    onChanged: () => quantityChanged(
+                                      current!['id'] as int,
+                                      quantityController.text,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     )
                   : ListView(
@@ -958,10 +959,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
               QuantityKeyboard(
                 controller: quantityController,
                 enabled: !saving && !leaving,
-                onChanged: () => quantityChanged(
-                  line['id'] as int,
-                  quantityController.text,
-                ),
+                onChanged: () =>
+                    quantityChanged(line['id'] as int, quantityController.text),
               ),
             SafeArea(
               top: false,
