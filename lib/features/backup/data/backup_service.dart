@@ -239,6 +239,7 @@ class BackupService {
       ..sort((a, b) => (b['modified'] as int).compareTo(a['modified'] as int));
   }
 
+  // SAF providers and internal storage can report the same ENOSPC condition.
   bool _isNoSpaceError(Object error) {
     final details = error.toString().toLowerCase();
     return details.contains('enospc') ||
