@@ -341,8 +341,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             final savedUnit = await unitsRepository.unitById(savedUnitId);
             savedName = savedUnit?['name'] as String?;
           }
-          savedName ??=
-              line['display_uom_name_snapshot'] != baseUnit
+          savedName ??= line['display_uom_name_snapshot'] != baseUnit
               ? line['display_uom_name_snapshot'] as String?
               : null;
           savedName ??= 'Ед.';

@@ -1026,10 +1026,8 @@ class ReceiveGoodsScreen extends StatefulWidget {
     required List<Map<String, Object?>> items,
   })
   onConfirm;
-  final Future<void> Function({
-    required int lineId,
-    required bool useBaseUnit,
-  })? onUnitModeChanged;
+  final Future<void> Function({required int lineId, required bool useBaseUnit})?
+  onUnitModeChanged;
 
   @override
   State<ReceiveGoodsScreen> createState() => _ReceiveGoodsScreenState();
@@ -1080,7 +1078,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       final factor =
           (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
       final savedQuantity = (line['receipt_quantity'] as num?)?.toDouble();
-      final baseQuantity = savedQuantity ??
+      final baseQuantity =
+          savedQuantity ??
           (((line['calendar_quantity'] ?? line['quantity']) as num?)
                       ?.toDouble() ??
                   0) *
@@ -1153,7 +1152,9 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось сохранить единицу приёмки: $error')),
+          SnackBar(
+            content: Text('Не удалось сохранить единицу приёмки: $error'),
+          ),
         );
       }
     }
@@ -1300,13 +1301,14 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 itemCount: widget.lines.length,
                 itemBuilder: (context, index) {
                   final line = widget.lines[index];
-                  final unit = (useBaseUnitModes[index]
-                          ? line['uom_name_snapshot']
-                          : line['calendar_uom_name_snapshot'] ??
-                                line['display_uom_name_snapshot'] ??
-                                line['uom_name_snapshot'] ??
-                                '')
-                      .toString();
+                  final unit =
+                      (useBaseUnitModes[index]
+                              ? line['uom_name_snapshot']
+                              : line['calendar_uom_name_snapshot'] ??
+                                    line['display_uom_name_snapshot'] ??
+                                    line['uom_name_snapshot'] ??
+                                    '')
+                          .toString();
                   final active = activeIndex == index;
                   return Card(
                     key: lineKeys[index],

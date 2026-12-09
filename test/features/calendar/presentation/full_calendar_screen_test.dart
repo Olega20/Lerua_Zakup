@@ -94,9 +94,7 @@ void main() {
       expect(find.text('Крепёж'), findsOneWidget);
       expect(find.text('5 пак'), findsOneWidget);
       expect(find.text('100,00 ₽'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey('receiving-base-unit-0')),
-      );
+      await tester.tap(find.byKey(const ValueKey('receiving-base-unit-0')));
       await tester.pumpAndSettle();
       expect(find.text('10 кг'), findsOneWidget);
       expect(savedModes[42], isTrue);
@@ -108,9 +106,11 @@ void main() {
       expect(find.text('Саморезы'), findsOneWidget);
       expect(find.text('10 шт'), findsOneWidget);
       expect(
-        tester.widget<Checkbox>(
-          find.byKey(const ValueKey('receiving-base-unit-1')),
-        ).value,
+        tester
+            .widget<Checkbox>(
+              find.byKey(const ValueKey('receiving-base-unit-1')),
+            )
+            .value,
         isFalse,
       );
       expect(find.text('40,00 ₽'), findsOneWidget);
