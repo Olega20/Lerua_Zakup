@@ -391,8 +391,9 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
         ),
         if (loading) const LinearProgressIndicator(),
         Expanded(
-          child: ListView.builder(
+          child: ListView.separated(
             itemCount: products.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final p = products[index], id = p['id'] as int;
               final isSelected = selected.contains(id);
@@ -1364,8 +1365,9 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
                       '\u041f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a\u0438 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u044b',
                     ),
                   )
-                : ListView.builder(
+                : ListView.separated(
                     itemCount: results.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final supplier = results[index];
                       return ListTile(
