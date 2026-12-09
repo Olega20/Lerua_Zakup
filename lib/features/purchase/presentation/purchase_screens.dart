@@ -350,7 +350,6 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     });
   }
 
-
   void quantityChanged(int lineId, String value) {
     final raw = value.trim().replaceAll(',', '.');
     final quantity = double.tryParse(raw);
@@ -610,8 +609,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           itemBuilder: (context, itemIndex) {
                             final item = lines[itemIndex];
                             final quantity = item['quantity'];
-                            final displayUnit =
-                                item['uom_name_snapshot'];
+                            final displayUnit = item['uom_name_snapshot'];
                             return ListTile(
                               selected: itemIndex == index,
                               leading: CircleAvatar(
