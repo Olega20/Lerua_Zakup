@@ -346,7 +346,8 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
       initiallyExpanded: status == 'unassigned',
       children: items.map((r) {
         final id = r['id'] as int;
-        return ListTile(
+        return Card(
+          child: ListTile(
           leading: selected.isEmpty
               ? null
               : Checkbox(
@@ -405,6 +406,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
               );
             }
           },
+          ),
         );
       }).toList(),
     );
@@ -524,9 +526,11 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                   children: widget.archived
                       ? rows
                             .map(
-                              (r) => ListTile(
-                                title: Text(r['name'] as String),
-                                subtitle: Text('Архив • ${r['uom_name']}'),
+                              (r) => Card(
+                                child: ListTile(
+                                  title: Text(r['name'] as String),
+                                  subtitle: Text('Архив • ${r['uom_name']}'),
+                                ),
                               ),
                             )
                             .toList()
@@ -1993,8 +1997,9 @@ class _ApiTasksScreenState extends State<ApiTasksScreen> {
                 ),
               ),
               Expanded(
-                child: ListView.builder(
+                child: ListView.separated(
                   itemCount: tasks.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final t = tasks[index];
                     return ListTile(
