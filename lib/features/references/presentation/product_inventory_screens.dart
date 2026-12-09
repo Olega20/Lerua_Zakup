@@ -363,6 +363,7 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
             },
           ),
         ),
+        const SizedBox(height: 8),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: DropdownButtonFormField<String?>(
@@ -390,8 +391,10 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
           ),
         ),
         if (loading) const LinearProgressIndicator(),
+        const SizedBox(height: 8),
         Expanded(
           child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             itemCount: products.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
