@@ -87,11 +87,16 @@ class MainActivity : FlutterActivity() {
                                 val file = DocumentsContract.createDocument(contentResolver, parent,
                                     "application/octet-stream", name)
                                     ?: throw IllegalStateException("Не удалось создать файл резервной копии")
-                                contentResolver.openOutputStream(file, "wt")!!.use { it.write(bytes) }
+                                val output = contentResolver.openOutputStream(file, "w")
+                                    ?: throw IllegalStateException("Хранилище не открыло файл для записи")
+                                output.use {
+                                    it.write(bytes)
+                                    it.flush()
+                                }
                                 result.success(file.toString())
                             }
                         } catch (error: Exception) {
-                            result.error("backup_write_failed", error.javaClass.simpleName, null)
+                            result.error("backup_write_failed", ${error.javaClass.simpleName}: ${error.message ?: "без описания"}, null)
                         }
                     }
                     "listBackupFiles" -> {
@@ -128,7 +133,7 @@ class MainActivity : FlutterActivity() {
                             }
                             result.success(files)
                         } catch (error: Exception) {
-                            result.error("backup_list_failed", error.javaClass.simpleName, null)
+                            result.error("backup_list_failed", ${error.javaClass.simpleName}: ${error.message ?: "без описания"}, null)
                         }
                     }
                     "deleteBackupFile" -> {
@@ -142,7 +147,7 @@ class MainActivity : FlutterActivity() {
                                 result.success(DocumentsContract.deleteDocument(contentResolver, uri))
                             }
                         } catch (error: Exception) {
-                            result.error("backup_delete_failed", error.javaClass.simpleName, null)
+                            result.error("backup_delete_failed", ${error.javaClass.simpleName}: ${error.message ?: "без описания"}, null)
                         }
                     }
                     "shareBackupFile" -> {
@@ -168,7 +173,7 @@ class MainActivity : FlutterActivity() {
                             startActivity(Intent.createChooser(sendIntent, "Отправить резервную копию"))
                             result.success(true)
                         } catch (error: Exception) {
-                            result.error("backup_share_failed", error.javaClass.simpleName, null)
+                            result.error("backup_share_failed", ${error.javaClass.simpleName}: ${error.message ?: "без описания"}, null)
                         }
                     }
                     "readBackupFile" -> {
@@ -177,7 +182,7 @@ class MainActivity : FlutterActivity() {
                             val bytes = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                             result.success(bytes)
                         } catch (error: Exception) {
-                            result.error("backup_read_failed", error.javaClass.simpleName, null)
+                            result.error("backup_read_failed", ${error.javaClass.simpleName}: ${error.message ?: "без описания"}, null)
                         }
                     }
                     "getActiveSmsSubscriptions" -> {
