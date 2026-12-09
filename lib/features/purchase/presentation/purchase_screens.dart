@@ -350,7 +350,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         line['_resolved_custom_unit'] = unit;
         line['_resolved_factor'] =
             (unit?['base_quantity'] as num?)?.toDouble() ?? 1.0;
-        line['_use_base_unit'] = widget.isCompletedRecord &&
+        line['_use_base_unit'] =
+            widget.isCompletedRecord &&
             savedUnitId != null &&
             line['display_uom_name_snapshot'] == baseUnit;
         preparedRows.add(line);
@@ -406,7 +407,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     setState(() {
       selectedCustomUnit = unit;
       selectedConversionFactor = factor;
-      useBaseUnit = line['_use_base_unit'] == true ||
+      useBaseUnit =
+          line['_use_base_unit'] == true ||
           baseMode ||
           (widget.isCompletedRecord && unit == null);
       quantityController.text = displayQuantity <= 0
@@ -806,7 +808,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           subtitle: Text(
                             '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity == null || (quantity as num) <= 0 ? '\u2014' : _formatQuantity(quantity.toDouble())} $displayUnit',
                           ),
-                          trailing: widget.isCompletedRecord &&
+                          trailing:
+                              widget.isCompletedRecord &&
                                   item['_resolved_custom_unit'] != null
                               ? Checkbox(
                                   value: item['_use_base_unit'] == true,
