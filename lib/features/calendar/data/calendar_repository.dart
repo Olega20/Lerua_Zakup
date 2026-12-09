@@ -48,12 +48,34 @@ class CalendarRepository {
       SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
-             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.product_id,l.product_moysklad_id_snapshot,
+             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
-             COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
-             COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
+             CASE
+               WHEN l.use_base_unit_snapshot=1 OR
+                    (l.custom_unit_id_snapshot IS NOT NULL AND
+                     l.display_uom_name_snapshot=l.uom_name_snapshot)
+               THEN l.quantity / CASE
+                 WHEN l.conversion_factor_snapshot > 0
+                 THEN l.conversion_factor_snapshot ELSE 1 END
+               ELSE COALESCE(
+                 l.display_quantity,
+                 l.quantity / CASE
+                   WHEN l.conversion_factor_snapshot > 0
+                   THEN l.conversion_factor_snapshot ELSE 1 END
+               )
+             END AS calendar_quantity,
+             COALESCE(
+               l.custom_uom_name_snapshot,
+               cu.name,
+               CASE
+                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
+                      l.display_uom_name_snapshot != l.uom_name_snapshot
+                 THEN l.display_uom_name_snapshot
+                 ELSE l.uom_name_snapshot
+               END
+             ) AS calendar_uom_name_snapshot,
              l.supplier_id,l.supplier_name_snapshot,
              l.warehouse_id,l.warehouse_name_snapshot,
              s.phone AS supplier_phone,s.preferred_contact_method,
@@ -66,6 +88,7 @@ class CalendarRepository {
       JOIN business_operations o ON o.id=c.operation_id
       JOIN business_operation_lines l
         ON l.operation_id=o.id AND l.supplier_id=c.supplier_id AND l.quantity > 0
+      LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot
       LEFT JOIN products p ON p.id=l.product_id
       LEFT JOIN warehouses w ON w.id=l.warehouse_id
       LEFT JOIN suppliers s ON s.id=c.supplier_id
@@ -78,12 +101,34 @@ class CalendarRepository {
       SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
-             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.product_id,l.product_moysklad_id_snapshot,
+             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
-             COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
-             COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
+             CASE
+               WHEN l.use_base_unit_snapshot=1 OR
+                    (l.custom_unit_id_snapshot IS NOT NULL AND
+                     l.display_uom_name_snapshot=l.uom_name_snapshot)
+               THEN l.quantity / CASE
+                 WHEN l.conversion_factor_snapshot > 0
+                 THEN l.conversion_factor_snapshot ELSE 1 END
+               ELSE COALESCE(
+                 l.display_quantity,
+                 l.quantity / CASE
+                   WHEN l.conversion_factor_snapshot > 0
+                   THEN l.conversion_factor_snapshot ELSE 1 END
+               )
+             END AS calendar_quantity,
+             COALESCE(
+               l.custom_uom_name_snapshot,
+               cu.name,
+               CASE
+                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
+                      l.display_uom_name_snapshot != l.uom_name_snapshot
+                 THEN l.display_uom_name_snapshot
+                 ELSE l.uom_name_snapshot
+               END
+             ) AS calendar_uom_name_snapshot,
              NULL AS supplier_id,NULL AS supplier_name_snapshot,
              l.warehouse_id,l.warehouse_name_snapshot,
              NULL AS supplier_phone,NULL AS preferred_contact_method,
@@ -95,6 +140,7 @@ class CalendarRepository {
              o.payload_json AS operation_payload_json
       FROM business_operations o
       JOIN business_operation_lines l ON l.operation_id=o.id
+      LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot
       LEFT JOIN products p ON p.id=l.product_id
       LEFT JOIN warehouses w ON w.id=l.warehouse_id
       WHERE o.business_status='completed'
@@ -107,12 +153,34 @@ class CalendarRepository {
       SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
-             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.product_id,l.product_moysklad_id_snapshot,
+             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
-             COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
-             COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
+             CASE
+               WHEN l.use_base_unit_snapshot=1 OR
+                    (l.custom_unit_id_snapshot IS NOT NULL AND
+                     l.display_uom_name_snapshot=l.uom_name_snapshot)
+               THEN l.quantity / CASE
+                 WHEN l.conversion_factor_snapshot > 0
+                 THEN l.conversion_factor_snapshot ELSE 1 END
+               ELSE COALESCE(
+                 l.display_quantity,
+                 l.quantity / CASE
+                   WHEN l.conversion_factor_snapshot > 0
+                   THEN l.conversion_factor_snapshot ELSE 1 END
+               )
+             END AS calendar_quantity,
+             COALESCE(
+               l.custom_uom_name_snapshot,
+               cu.name,
+               CASE
+                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
+                      l.display_uom_name_snapshot != l.uom_name_snapshot
+                 THEN l.display_uom_name_snapshot
+                 ELSE l.uom_name_snapshot
+               END
+             ) AS calendar_uom_name_snapshot,
              NULL AS supplier_id,l.supplier_name_snapshot,
              l.warehouse_id,l.warehouse_name_snapshot,
              NULL AS supplier_phone,NULL AS preferred_contact_method,
@@ -124,6 +192,7 @@ class CalendarRepository {
              o.payload_json AS operation_payload_json
       FROM business_operations o
       JOIN business_operation_lines l ON l.operation_id=o.id
+      LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot
       LEFT JOIN products p ON p.id=l.product_id
       LEFT JOIN warehouses w ON w.id=l.warehouse_id
       WHERE o.business_status='completed'
