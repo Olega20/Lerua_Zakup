@@ -302,9 +302,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               mainAxisSize: MainAxisSize.min,
               children: numbers
                   .map(
-                    (number) => ListTile(
-                      title: Text(number),
-                      onTap: () => Navigator.pop(dialogContext, number),
+                    (number) => Card(
+                      child: ListTile(
+                        title: Text(number),
+                        onTap: () => Navigator.pop(dialogContext, number),
+                      ),
                     ),
                   )
                   .toList(),
