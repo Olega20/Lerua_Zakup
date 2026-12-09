@@ -208,7 +208,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
     body: loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+            padding: const EdgeInsets.fromLTRB(8, 12, 8, 88),
             children: [
               if (drafts.isNotEmpty) ...[
                 const Padding(
