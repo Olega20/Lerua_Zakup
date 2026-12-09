@@ -17,7 +17,8 @@ class _MemoryPurchaseRepository extends PurchaseRepository {
       String? customUnitName,
       bool? useBaseUnit,
     })
-  > savedUnitSnapshots = {};
+  >
+  savedUnitSnapshots = {};
   final List<Map<String, Object?>> testLines = [
     {
       'id': 101,
