@@ -9,8 +9,15 @@ class _MemoryPurchaseRepository extends PurchaseRepository {
   _MemoryPurchaseRepository() : super(database: AppDatabase());
 
   final Map<int, double> savedQuantities = {};
-  final Map<int, ({int? customUnitId, double? conversionFactor})>
-  savedUnitSnapshots = {};
+  final Map<
+    int,
+    ({
+      int? customUnitId,
+      double? conversionFactor,
+      String? customUnitName,
+      bool? useBaseUnit,
+    })
+  > savedUnitSnapshots = {};
   final List<Map<String, Object?>> testLines = [
     {
       'id': 101,
@@ -39,12 +46,31 @@ class _MemoryPurchaseRepository extends PurchaseRepository {
     String? displayUomName,
     int? customUnitId,
     double? conversionFactor,
+    String? customUnitName,
+    bool? useBaseUnit,
   }) async {
     savedQuantities[lineId] = quantity;
     savedUnitSnapshots[lineId] = (
       customUnitId: customUnitId,
       conversionFactor: conversionFactor,
+      customUnitName: customUnitName,
+      useBaseUnit: useBaseUnit,
     );
+    final index = testLines.indexWhere((line) => line['id'] == lineId);
+    if (index >= 0) {
+      final line = testLines[index];
+      line['quantity'] = quantity;
+      line['display_quantity'] = displayQuantity ?? quantity;
+      line['display_uom_name_snapshot'] = displayUomName;
+      line['custom_unit_id_snapshot'] = customUnitId;
+      line['conversion_factor_snapshot'] = conversionFactor;
+      if (customUnitName != null) {
+        line['custom_uom_name_snapshot'] = customUnitName;
+      }
+      if (useBaseUnit != null) {
+        line['use_base_unit_snapshot'] = useBaseUnit ? 1 : 0;
+      }
+    }
   }
 }
 
@@ -148,10 +174,13 @@ void main() {
           'product_id': 33,
           'uom_name_snapshot': 'кг',
           'quantity': 30.0,
-          'display_quantity': 3.0,
-          'display_uom_name_snapshot': 'пак',
+          'display_quantity': 30.0,
+          'display_uom_name_snapshot': 'кг',
           'custom_unit_id_snapshot': 7,
           'conversion_factor_snapshot': 10.0,
+          'custom_uom_name_snapshot': 'пак',
+          // Existing records from the old receiving screen have no explicit
+          // mode flag; after migration they must default to custom units.
         });
 
       await tester.pumpWidget(
@@ -193,6 +222,9 @@ void main() {
       expect(repository.savedQuantities[101], 30);
       expect(repository.savedUnitSnapshots[101]?.customUnitId, 7);
       expect(repository.savedUnitSnapshots[101]?.conversionFactor, 10);
+      expect(repository.savedUnitSnapshots[101]?.customUnitName, 'пак');
+      expect(repository.savedUnitSnapshots[101]?.useBaseUnit, isTrue);
+      expect(find.textContaining('30 кг'), findsOneWidget);
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
