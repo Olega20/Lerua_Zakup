@@ -772,6 +772,24 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       );
     }
     final line = current!;
+    final currentBaseQuantity =
+        (line['quantity'] as num?)?.toDouble() ?? 0;
+    final currentSavedDisplayQuantity =
+        (line['display_quantity'] as num?)?.toDouble();
+    final currentDisplayMatchesCustom =
+        line['display_uom_name_snapshot'] == selectedCustomUnit?['name'];
+    final currentDisplayQuantity = useBaseUnit
+        ? currentBaseQuantity
+        : selectedCustomUnit != null
+        ? currentDisplayMatchesCustom && currentSavedDisplayQuantity != null
+              ? currentSavedDisplayQuantity
+              : currentBaseQuantity / selectedConversionFactor
+        : currentSavedDisplayQuantity ?? currentBaseQuantity;
+    final currentDisplayUnit = useBaseUnit
+        ? line['uom_name_snapshot']
+        : selectedCustomUnit?['name'] ??
+              line['display_uom_name_snapshot'] ??
+              line['uom_name_snapshot'];
     return PopScope(
       canPop: allowPop,
       onPopInvokedWithResult: (didPop, result) {
@@ -891,7 +909,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Текущее количество: ${((line['display_quantity'] ?? line['quantity']) == null || ((line['display_quantity'] ?? line['quantity']) as num) <= 0) ? '—' : _formatQuantity(((line['display_quantity'] ?? line['quantity']) as num).toDouble())} ${line['display_uom_name_snapshot'] ?? line['uom_name_snapshot']}',
+                          'Текущее количество: ${currentDisplayQuantity <= 0 ? '—' : _formatQuantity(currentDisplayQuantity)} $currentDisplayUnit',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
