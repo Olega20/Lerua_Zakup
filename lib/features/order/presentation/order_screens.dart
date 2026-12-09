@@ -686,7 +686,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                   ? ListView.separated(
                       padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                       itemCount: lines.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, itemIndex) {
                         final item = lines[itemIndex];
                         final quantity =
@@ -843,7 +843,7 @@ class OrderRecordDialog extends StatelessWidget {
           }
           return ListView.separated(
             itemCount: rows.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final line = rows[index];
               final quantity = (line['quantity'] as num).toString();
