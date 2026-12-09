@@ -6,6 +6,15 @@ abstract final class AppTheme {
   static const double surfaceOpacity = 0.10;
   static const double controlRadius = 13;
   static const double borderWidth = 1;
+
+  // Shared layout scale. Use these values for all screens instead of
+  // introducing one-off spacing values.
+  static const double pageHorizontalPadding = 16;
+  static const double cardHorizontalPadding = 16;
+  static const double cardVerticalPadding = 12;
+  static const double sectionSpacing = 12;
+  static const double itemSpacing = 8;
+  static const double compactSpacing = 4;
   static const double mainMenuFontSize = 20;
   static const double secondaryMenuFontSize = 16;
   static const double actionFontSize = 14;
@@ -80,7 +89,7 @@ abstract final class AppTheme {
         color: colors.surfaceContainerLow,
         surfaceTintColor: colors.surface,
         elevation: 0,
-        margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         shape: roundedShape,
       ),
       expansionTileTheme: ExpansionTileThemeData(
@@ -92,8 +101,8 @@ abstract final class AppTheme {
         collapsedTextColor: colors.onSurface,
         shape: roundedShape,
         collapsedShape: roundedShape,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        tilePadding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding),
+        childrenPadding: const EdgeInsets.fromLTRB(cardHorizontalPadding, 0, cardHorizontalPadding, cardVerticalPadding),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: colors.surfaceContainer,
@@ -118,8 +127,8 @@ abstract final class AppTheme {
         selectedColor: colors.primary,
         textColor: colors.onSurface,
         shape: roundedShape,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        minVerticalPadding: 10,
+        contentPadding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding, vertical: itemSpacing),
+        minVerticalPadding: cardVerticalPadding,
         dense: false,
         horizontalTitleGap: 12,
         minLeadingWidth: 28,
@@ -145,7 +154,7 @@ abstract final class AppTheme {
           disabledBackgroundColor: colors.surfaceContainerHighest,
           disabledForegroundColor: colors.onSurface.withOpacity(0.38),
           minimumSize: const Size(48, 46),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding, vertical: cardVerticalPadding),
           shape: roundedShape,
           side: controlBorderSide(colors),
           textStyle: const TextStyle(
@@ -159,7 +168,7 @@ abstract final class AppTheme {
           foregroundColor: colors.primary,
           side: controlBorderSide(colors),
           minimumSize: const Size(48, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding, vertical: cardVerticalPadding),
           shape: roundedShape,
           textStyle: const TextStyle(
             fontSize: actionFontSize,
@@ -173,7 +182,7 @@ abstract final class AppTheme {
           backgroundColor: subtleFill,
           side: controlBorderSide(colors),
           minimumSize: const Size(44, 42),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: cardHorizontalPadding, vertical: itemSpacing),
           shape: roundedShape,
           textStyle: const TextStyle(
             fontSize: actionFontSize,
@@ -285,8 +294,8 @@ abstract final class AppTheme {
         filled: true,
         fillColor: colors.surfaceContainerLow,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 13,
+          horizontal: cardHorizontalPadding,
+          vertical: cardVerticalPadding,
         ),
         border: OutlineInputBorder(
           borderRadius: radius,
