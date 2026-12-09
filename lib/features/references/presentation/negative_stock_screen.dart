@@ -296,6 +296,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
                 }
               }),
       ),
+      ),
     );
   }
 
