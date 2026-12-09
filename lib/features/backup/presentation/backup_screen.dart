@@ -63,7 +63,9 @@ class _BackupScreenState extends State<BackupScreen> {
       }
     } catch (error) {
       if (mounted) {
-        message('Не удалось прочитать настройки резервного копирования: $error');
+        message(
+          'Не удалось прочитать настройки резервного копирования: $error',
+        );
       }
     }
   }
@@ -136,15 +138,18 @@ class _BackupScreenState extends State<BackupScreen> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-          leading: const Icon(Icons.folder_outlined),
-          title: const Text('Папка резервного копирования'),
-          subtitle: Text(
-            folder == 'app://backups'
-                ? 'Внутреннее хранилище приложения. Всего: $count'
-                : 'Выбрана внешняя папка. Всего: $count',
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: const Text('Папка резервного копирования'),
+            subtitle: Text(
+              folder == 'app://backups'
+                  ? 'Внутреннее хранилище приложения. Всего: $count'
+                  : 'Выбрана внешняя папка. Всего: $count',
+            ),
           ),
-        )),
+        ),
         OutlinedButton.icon(
           onPressed: busy
               ? null
@@ -155,11 +160,14 @@ class _BackupScreenState extends State<BackupScreen> {
           icon: const Icon(Icons.folder_open),
           label: const Text('Выбрать папку'),
         ),
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-          leading: const Icon(Icons.history),
-          title: const Text('Последняя успешная копия'),
-          subtitle: Text(last?.toLocal().toString() ?? 'Ещё не создавалась'),
-        )),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: const Icon(Icons.history),
+            title: const Text('Последняя успешная копия'),
+            subtitle: Text(last?.toLocal().toString() ?? 'Ещё не создавалась'),
+          ),
+        ),
         const SizedBox(height: 8),
         FilledButton.icon(
           onPressed: busy || folder == null
@@ -183,28 +191,31 @@ class _BackupScreenState extends State<BackupScreen> {
             final modified = DateTime.fromMillisecondsSinceEpoch(
               backup['modified'] as int,
             ).toLocal();
-            return Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 8,
-              ),
-              leading: const Icon(Icons.insert_drive_file_outlined),
-              title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(modified.toString()),
-              trailing: IconButton(
-                tooltip: 'Поделиться',
-                onPressed: busy
-                    ? null
-                    : () => run(
-                        () => widget.service.shareBackup(
-                          name,
-                          uri: backup['uri'] as String?,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                leading: const Icon(Icons.insert_drive_file_outlined),
+                title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(modified.toString()),
+                trailing: IconButton(
+                  tooltip: 'Поделиться',
+                  onPressed: busy
+                      ? null
+                      : () => run(
+                          () => widget.service.shareBackup(
+                            name,
+                            uri: backup['uri'] as String?,
+                          ),
+                          'Открыто меню отправки резервной копии',
                         ),
-                        'Открыто меню отправки резервной копии',
-                      ),
-                icon: const Icon(Icons.share_outlined),
+                  icon: const Icon(Icons.share_outlined),
+                ),
               ),
-            ));
+            );
           }),
         ],
         const Divider(height: 32),
@@ -261,26 +272,32 @@ class _BackupScreenState extends State<BackupScreen> {
           ],
           onChanged: (v) => setState(() => table = v ?? 'products'),
         ),
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-          title: const Text('Начало периода'),
-          subtitle: Text(
-            from?.toLocal().toString().split(' ').first ?? 'Без ограничения',
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            title: const Text('Начало периода'),
+            subtitle: Text(
+              from?.toLocal().toString().split(' ').first ?? 'Без ограничения',
+            ),
+            trailing: IconButton(
+              onPressed: busy ? null : () => pickDate(true),
+              icon: const Icon(Icons.calendar_today),
+            ),
           ),
-          trailing: IconButton(
-            onPressed: busy ? null : () => pickDate(true),
-            icon: const Icon(Icons.calendar_today),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            title: const Text('Конец периода'),
+            subtitle: Text(
+              to?.toLocal().toString().split(' ').first ?? 'Без ограничения',
+            ),
+            trailing: IconButton(
+              onPressed: busy ? null : () => pickDate(false),
+              icon: const Icon(Icons.calendar_today),
+            ),
           ),
-        )),
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-          title: const Text('Конец периода'),
-          subtitle: Text(
-            to?.toLocal().toString().split(' ').first ?? 'Без ограничения',
-          ),
-          trailing: IconButton(
-            onPressed: busy ? null : () => pickDate(false),
-            icon: const Icon(Icons.calendar_today),
-          ),
-        )),
+        ),
         const SizedBox(height: 8),
         SegmentedButton<String>(
           segments: const [

@@ -394,11 +394,17 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                     shrinkWrap: true,
                     children: candidates
                         .map(
-                          (supplier) => Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-                            title: Text(supplier['name']?.toString() ?? ''),
-                            subtitle: Text(supplier['phone']?.toString() ?? ''),
-                            onTap: () => Navigator.pop(dialogContext, supplier),
-                          )),
+                          (supplier) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: ListTile(
+                              title: Text(supplier['name']?.toString() ?? ''),
+                              subtitle: Text(
+                                supplier['phone']?.toString() ?? '',
+                              ),
+                              onTap: () =>
+                                  Navigator.pop(dialogContext, supplier),
+                            ),
+                          ),
                         )
                         .toList(),
                   ),
@@ -650,19 +656,24 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       ),
                                       children: [
                                         for (final line in source.value)
-                                          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-                                            dense: true,
-                                            title: Text(
-                                              line['product_name_snapshot']
-                                                  as String,
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 8,
                                             ),
-                                            subtitle: Text(
-                                              _quantityLabel(
-                                                line['calendar_quantity'],
-                                                line['calendar_uom_name_snapshot'],
+                                            child: ListTile(
+                                              dense: true,
+                                              title: Text(
+                                                line['product_name_snapshot']
+                                                    as String,
+                                              ),
+                                              subtitle: Text(
+                                                _quantityLabel(
+                                                  line['calendar_quantity'],
+                                                  line['calendar_uom_name_snapshot'],
+                                                ),
                                               ),
                                             ),
-                                          )),
+                                          ),
                                       ],
                                     ),
                                 ],
@@ -864,58 +875,64 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       ),
                                       children: [
                                         for (final line in warehouse.value)
-                                          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-                                            dense: true,
-                                            title: Text(
-                                              line['product_name_snapshot']
-                                                  as String,
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 8,
                                             ),
-                                            subtitle: Text(
-                                              '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
-                                            ),
-                                            trailing: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                if (line['receipt_status'] ==
-                                                    'accepted')
-                                                  const Icon(
-                                                    Icons.check_circle,
-                                                    color: Colors.green,
-                                                    size: 20,
-                                                  ),
-                                                if (line['receipt_status'] ==
-                                                    'uncertain')
-                                                  const Icon(
-                                                    Icons.help_outline,
-                                                    color: Colors.orange,
-                                                    size: 20,
-                                                  ),
-                                                PopupMenuButton<String>(
-                                                  tooltip: 'Действия с товаром',
-                                                  onSelected: (value) =>
-                                                      _editProductLine(
-                                                        line,
-                                                        value,
-                                                      ),
-                                                  itemBuilder: (context) =>
-                                                      const [
-                                                        PopupMenuItem(
-                                                          value: 'supplier',
-                                                          child: Text(
-                                                            'Сменить поставщика',
-                                                          ),
+                                            child: ListTile(
+                                              dense: true,
+                                              title: Text(
+                                                line['product_name_snapshot']
+                                                    as String,
+                                              ),
+                                              subtitle: Text(
+                                                '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
+                                              ),
+                                              trailing: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  if (line['receipt_status'] ==
+                                                      'accepted')
+                                                    const Icon(
+                                                      Icons.check_circle,
+                                                      color: Colors.green,
+                                                      size: 20,
+                                                    ),
+                                                  if (line['receipt_status'] ==
+                                                      'uncertain')
+                                                    const Icon(
+                                                      Icons.help_outline,
+                                                      color: Colors.orange,
+                                                      size: 20,
+                                                    ),
+                                                  PopupMenuButton<String>(
+                                                    tooltip:
+                                                        'Действия с товаром',
+                                                    onSelected: (value) =>
+                                                        _editProductLine(
+                                                          line,
+                                                          value,
                                                         ),
-                                                        PopupMenuItem(
-                                                          value: 'delete',
-                                                          child: Text(
-                                                            'Удалить товар из записи',
+                                                    itemBuilder: (context) =>
+                                                        const [
+                                                          PopupMenuItem(
+                                                            value: 'supplier',
+                                                            child: Text(
+                                                              'Сменить поставщика',
+                                                            ),
                                                           ),
-                                                        ),
-                                                      ],
-                                                ),
-                                              ],
+                                                          PopupMenuItem(
+                                                            value: 'delete',
+                                                            child: Text(
+                                                              'Удалить товар из записи',
+                                                            ),
+                                                          ),
+                                                        ],
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                          )),
+                                          ),
                                       ],
                                     ),
                                 ],
@@ -960,22 +977,25 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                               ),
                               children: [
                                 for (final line in receivedGroup.value)
-                                  Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(
-                                    dense: true,
-                                    leading: const Icon(
-                                      Icons.check,
-                                      color: Colors.green,
-                                      size: 18,
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: ListTile(
+                                      dense: true,
+                                      leading: const Icon(
+                                        Icons.check,
+                                        color: Colors.green,
+                                        size: 18,
+                                      ),
+                                      title: Text(
+                                        line['product_name_snapshot']
+                                                as String? ??
+                                            '',
+                                      ),
+                                      subtitle: Text(
+                                        '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
+                                      ),
                                     ),
-                                    title: Text(
-                                      line['product_name_snapshot']
-                                              as String? ??
-                                          '',
-                                    ),
-                                    subtitle: Text(
-                                      '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
-                                    ),
-                                  )),
+                                  ),
                               ],
                             ),
                           ),

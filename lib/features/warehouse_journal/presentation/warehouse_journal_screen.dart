@@ -47,10 +47,10 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
                 .map(
                   (e) => Card(
                     child: ListTile(
-                    title: Text(e['message'] as String),
-                    subtitle: Text(
-                      '${_journalEventLabel(e['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(e['created_at'] as int).toLocal()}',
-                    ),
+                      title: Text(e['message'] as String),
+                      subtitle: Text(
+                        '${_journalEventLabel(e['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(e['created_at'] as int).toLocal()}',
+                      ),
                     ),
                   ),
                 )
@@ -82,15 +82,15 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
             children: rows
                 .map(
                   (r) => Card(
-                  child: ListTile(
-                    title: Text(r['summary'] as String),
-                    subtitle: Text(
-                      '${_entryTypeLabel(r['entry_type'])} • ${_journalStateLabel(r['state'])}',
+                    child: ListTile(
+                      title: Text(r['summary'] as String),
+                      subtitle: Text(
+                        '${_entryTypeLabel(r['entry_type'])} • ${_journalStateLabel(r['state'])}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => details(r),
                     ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => details(r),
                   ),
-                ),
                 )
                 .toList(),
           ),

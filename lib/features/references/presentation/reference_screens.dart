@@ -348,64 +348,65 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
         final id = r['id'] as int;
         return Card(
           child: ListTile(
-          leading: selected.isEmpty
-              ? null
-              : Checkbox(
-                  value: selected.contains(id),
-                  onChanged: (v) => setState(
-                    () => v == true ? selected.add(id) : selected.remove(id),
-                  ),
-                ),
-          title: Text(r['name'] as String),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  _catalogStatusChip(
-                    _catalogStatusLabel(
-                      r['relevance_status']?.toString() ?? 'unassigned',
+            leading: selected.isEmpty
+                ? null
+                : Checkbox(
+                    value: selected.contains(id),
+                    onChanged: (v) => setState(
+                      () => v == true ? selected.add(id) : selected.remove(id),
                     ),
                   ),
-                  if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
-                  if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
-                  if (r['is_transfer'] == 1) _catalogStatusChip('Перемещение'),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text('Поставщик: ${r['supplier_name'] ?? 'Не назначен'}'),
-              const SizedBox(height: 4),
-              ProductWarehouseOverview(
-                rows: warehouseOverview[id] ?? const [],
-                unit: r['uom_name']?.toString() ?? '',
-              ),
-            ],
-          ),
-          onLongPress: () => setState(() => selected.add(id)),
-          onTap: () {
-            if (selected.isNotEmpty) {
-              setState(
-                () => selected.contains(id)
-                    ? selected.remove(id)
-                    : selected.add(id),
-              );
-            } else {
-              Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => ProductReviewScreen(
-                    repository: widget.repository,
-                    items: rows,
-                    warehouseOverview: warehouseOverview,
-                    index: rows.indexOf(r),
-                  ),
+            title: Text(r['name'] as String),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    _catalogStatusChip(
+                      _catalogStatusLabel(
+                        r['relevance_status']?.toString() ?? 'unassigned',
+                      ),
+                    ),
+                    if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
+                    if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
+                    if (r['is_transfer'] == 1)
+                      _catalogStatusChip('Перемещение'),
+                  ],
                 ),
-              );
-            }
-          },
+                const SizedBox(height: 6),
+                Text('Поставщик: ${r['supplier_name'] ?? 'Не назначен'}'),
+                const SizedBox(height: 4),
+                ProductWarehouseOverview(
+                  rows: warehouseOverview[id] ?? const [],
+                  unit: r['uom_name']?.toString() ?? '',
+                ),
+              ],
+            ),
+            onLongPress: () => setState(() => selected.add(id)),
+            onTap: () {
+              if (selected.isNotEmpty) {
+                setState(
+                  () => selected.contains(id)
+                      ? selected.remove(id)
+                      : selected.add(id),
+                );
+              } else {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProductReviewScreen(
+                      repository: widget.repository,
+                      items: rows,
+                      warehouseOverview: warehouseOverview,
+                      index: rows.indexOf(r),
+                    ),
+                  ),
+                );
+              }
+            },
           ),
         );
       }).toList(),
