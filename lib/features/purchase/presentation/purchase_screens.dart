@@ -788,8 +788,10 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           children: [
             Expanded(
               child: listMode
-                  ? ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                  ? Stack(
+                      children: [
+                        ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 350),
                       itemCount: lines.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, itemIndex) {
@@ -831,6 +833,46 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           onTap: () => _selectListItem(itemIndex),
                         );
                       },
+                    ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: Material(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                                  child: TextField(
+                                    controller: quantityController,
+                                    focusNode: quantityFocus,
+                                    readOnly: true,
+                                    showCursor: true,
+                                    maxLines: 1,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.titleLarge,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Количество выбранного товара',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                QuantityKeyboard(
+                                  controller: quantityController,
+                                  enabled: !saving && !leaving,
+                                  onChanged: () => quantityChanged(
+                                    current!['id'] as int,
+                                    quantityController.text,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
