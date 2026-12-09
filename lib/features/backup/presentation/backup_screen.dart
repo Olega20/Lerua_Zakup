@@ -61,9 +61,9 @@ class _BackupScreenState extends State<BackupScreen> {
           retentionDays = retention;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        message('Не удалось прочитать настройки резервного копирования');
+        message('Не удалось прочитать настройки резервного копирования: $error');
       }
     }
   }
@@ -80,10 +80,8 @@ class _BackupScreenState extends State<BackupScreen> {
       await action();
       await load();
       message(success);
-    } catch (_) {
-      message(
-        'Операция не выполнена. Проверьте доступ к папке и свободное место.',
-      );
+    } catch (error) {
+      message('Операция не выполнена: $error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
