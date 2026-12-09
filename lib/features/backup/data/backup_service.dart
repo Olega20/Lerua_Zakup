@@ -30,7 +30,7 @@ class BackupService {
             component: component,
             errorCode: 'BACKUP_OPERATION_FAILED',
             recommendedAction:
-                'Проверьте свободное место на устройстве и повторите операцию.',
+                'Проверьте свободное место в выбранном хранилище. При нехватке места старые копии удаляются автоматически, две последние успешные копии сохраняются.',
             technicalDetails: error.toString(),
           ),
         );
