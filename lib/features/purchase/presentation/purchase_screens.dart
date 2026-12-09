@@ -386,7 +386,6 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     Map<String, Object?>? unit =
         line['_resolved_custom_unit'] as Map<String, Object?>?;
     final savedUnitId = line['custom_unit_id_snapshot'] as int?;
-    final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
     if (savedUnitId != null) {
       final snapshotFactor =
           (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
@@ -882,7 +881,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                                 item['product_name_snapshot'] as String,
                               ),
                               subtitle: Text(
-                                '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity == null || (quantity as num) <= 0 ? '\u2014' : _formatQuantity(quantity.toDouble())} $displayUnit',
+                                '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity <= 0 ? '\u2014' : _formatQuantity(quantity)} $displayUnit',
                               ),
                               trailing:
                                   widget.isCompletedRecord &&
@@ -898,7 +897,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                                     )
                                   : itemIndex == index
                                   ? const Icon(Icons.edit)
-                                  : quantity == null || (quantity as num) <= 0
+                                  : quantity <= 0
                                   ? const Icon(Icons.radio_button_unchecked)
                                   : const Icon(
                                       Icons.check_circle_outline,
