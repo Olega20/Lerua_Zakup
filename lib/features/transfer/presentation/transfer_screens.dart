@@ -850,7 +850,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                 Expanded(
                   child: ListView.separated(
                     itemCount: positiveLines.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, itemIndex) {
                       final item = positiveLines[itemIndex];
                       final quantity =
@@ -967,7 +967,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                   ? ListView.separated(
                       padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                       itemCount: lines.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, itemIndex) {
                         final item = lines[itemIndex];
                         final quantity =
@@ -1173,7 +1173,7 @@ class TransferRecordDialog extends StatelessWidget {
           }
           return ListView.separated(
             itemCount: rows.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final line = rows[index];
               final quantity = (line['quantity'] as num).toString();
