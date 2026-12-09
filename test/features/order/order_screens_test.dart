@@ -166,8 +166,16 @@ void main() {
       await tester.tap(find.text('Открыть приёмку'));
       await _pumpSeveral(tester);
 
+      expect(find.textContaining('3 пак'), findsOneWidget);
+      expect(find.textContaining('30 кг'), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        '3',
+      );
+
+      await tester.tap(find.text('Основные единицы (кг)'));
+      await _pumpSeveral(tester);
       expect(find.textContaining('30 кг'), findsOneWidget);
-      expect(find.textContaining('3 пак'), findsNothing);
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller?.text,
         '30',
@@ -176,8 +184,8 @@ void main() {
       await tester.tap(find.byTooltip('Сохранить и выйти'));
       await _pumpSeveral(tester);
       expect(repository.savedQuantities[101], 30);
-      expect(repository.savedUnitSnapshots[101]?.customUnitId, isNull);
-      expect(repository.savedUnitSnapshots[101]?.conversionFactor, 1);
+      expect(repository.savedUnitSnapshots[101]?.customUnitId, 7);
+      expect(repository.savedUnitSnapshots[101]?.conversionFactor, 10);
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
