@@ -31,6 +31,17 @@ class CustomUnitsRepository {
     return rows.isEmpty ? null : rows.first;
   }
 
+  Future<Map<String, Object?>?> unitById(int customUnitId) async {
+    final rows = await (await database.database).query(
+      'custom_units',
+      columns: ['id', 'name'],
+      where: 'id = ?',
+      whereArgs: [customUnitId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
   Future<Map<String, Object?>> saveForProduct({
     required int productId,
     required String name,
