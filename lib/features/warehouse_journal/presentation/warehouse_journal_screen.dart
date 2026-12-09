@@ -76,6 +76,7 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
         : rows.isEmpty
         ? const Center(child: Text('Операций пока нет'))
         : ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             children: rows
                 .map(
                   (r) => ListTile(
