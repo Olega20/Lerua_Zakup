@@ -15,6 +15,10 @@ class _MemoryPurchaseRepository extends PurchaseRepository {
       'product_name_snapshot': 'Шуруп UI',
       'uom_name_snapshot': 'шт',
       'quantity': 0.0,
+      'display_quantity': 4.0,
+      'display_uom_name_snapshot': 'упак',
+      'custom_unit_id_snapshot': 7,
+      'conversion_factor_snapshot': 10.0,
     },
     {
       'id': 102,
@@ -80,6 +84,8 @@ void main() {
 
       expect(find.text('1 из 2'), findsOneWidget);
       expect(find.text('Шуруп UI'), findsOneWidget);
+      expect(find.text('шт'), findsOneWidget);
+      expect(find.text('упак'), findsNothing);
       expect(find.byType(QuantityKeyboard), findsOneWidget);
       expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
       expect(
