@@ -772,10 +772,9 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       );
     }
     final line = current!;
-    final currentBaseQuantity =
-        (line['quantity'] as num?)?.toDouble() ?? 0;
-    final currentSavedDisplayQuantity =
-        (line['display_quantity'] as num?)?.toDouble();
+    final currentBaseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
+    final currentSavedDisplayQuantity = (line['display_quantity'] as num?)
+        ?.toDouble();
     final currentDisplayMatchesCustom =
         line['display_uom_name_snapshot'] == selectedCustomUnit?['name'];
     final currentDisplayQuantity = useBaseUnit
