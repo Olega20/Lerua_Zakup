@@ -343,11 +343,12 @@ void main() {
                   'product_moysklad_id_snapshot': 'product-receipt',
                   'product_kind_snapshot': 'product',
                   'warehouse_moysklad_id_snapshot': 'w-1',
-                  'conversion_factor_snapshot': 1.0,
+                  'conversion_factor_snapshot': index == 0 ? 12.0 : 10.0,
                   'product_name_snapshot': 'Товар приёмки $index',
                 },
                 'displayQuantity': 2.0,
                 'totalAmount': 125.0,
+                'useBaseUnit': index == 0,
               },
           ],
         );
@@ -370,6 +371,9 @@ void main() {
           ),
         );
         expect(body['positions'], hasLength(2));
+        final positions = body['positions'] as List;
+        expect(positions[0]['quantity'], 2.0);
+        expect(positions[1]['quantity'], 20.0);
         final saved = await sql.query(
           'business_operation_lines',
           where: 'id IN (?,?)',
@@ -382,6 +386,9 @@ void main() {
         expect(saved.map((line) => line['receipt_moysklad_id']).toSet(), {
           'supply-1',
         });
+        final savedById = {for (final line in saved) line['id']: line};
+        expect(savedById[lineIds[0]]?['receipt_use_base_unit'], 1);
+        expect(savedById[lineIds[1]]?['receipt_use_base_unit'], 0);
       } finally {
         await dispatcher.dispose();
       }
