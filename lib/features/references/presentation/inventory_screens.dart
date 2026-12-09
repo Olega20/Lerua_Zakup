@@ -527,7 +527,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
             else ...[
               CheckboxListTile(
                 dense: true,
-                contentPadding: EdgeInsets.zero,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 value: selectedLocations.length == locations.length,
                 title: const Text('Все места хранения'),
                 onChanged: (value) => setState(() {
@@ -544,7 +544,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
                 final id = row['id'] as int;
                 return CheckboxListTile(
                   dense: true,
-                  contentPadding: const EdgeInsets.only(left: 12),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   value: selectedLocations.contains(id),
                   title: Text(row['name'] as String),
                   onChanged: (value) => setState(() {
