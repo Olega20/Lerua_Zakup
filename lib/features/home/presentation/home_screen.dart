@@ -116,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                   const Stream<ApiConnectionState>.empty(),
             ),
           ),
+          const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: WeekStrip(
