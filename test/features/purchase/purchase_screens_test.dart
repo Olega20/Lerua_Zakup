@@ -17,10 +17,6 @@ class _MemoryPurchaseRepository extends PurchaseRepository {
       'product_name_snapshot': 'Шуруп UI',
       'uom_name_snapshot': 'шт',
       'quantity': 0.0,
-      'display_quantity': 4.0,
-      'display_uom_name_snapshot': 'упак',
-      'custom_unit_id_snapshot': 7,
-      'conversion_factor_snapshot': 10.0,
     },
     {
       'id': 102,
