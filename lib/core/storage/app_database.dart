@@ -283,15 +283,6 @@ class AppDatabase {
             });
           }
           if (oldVersion < 17) {
-            await db.execute(
-              'ALTER TABLE business_operation_lines ADD COLUMN receipt_use_base_unit INTEGER NOT NULL DEFAULT 0',
-            );
-            await db.insert('schema_migrations', {
-              'version': 17,
-              'applied_at': DateTime.now().millisecondsSinceEpoch,
-            });
-          }
-          if (oldVersion < 17) {
             final lineTable = await db.rawQuery(
               "SELECT name FROM sqlite_master WHERE type='table' AND name='business_operation_lines'",
             );
@@ -301,6 +292,9 @@ class AppDatabase {
               );
               await db.execute(
                 'ALTER TABLE business_operation_lines ADD COLUMN use_base_unit_snapshot INTEGER NOT NULL DEFAULT 0',
+              );
+              await db.execute(
+                'ALTER TABLE business_operation_lines ADD COLUMN receipt_use_base_unit INTEGER NOT NULL DEFAULT 0',
               );
             }
             await db.insert('schema_migrations', {
