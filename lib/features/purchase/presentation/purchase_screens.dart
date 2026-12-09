@@ -840,11 +840,12 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                             );
                           },
                         ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: Material(
+                        if (!widget.isCompletedRecord)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: Material(
                             color: Theme.of(context).scaffoldBackgroundColor,
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
