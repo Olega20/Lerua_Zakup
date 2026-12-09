@@ -171,9 +171,9 @@ void main() {
         '30',
       );
 
-      await tester.tap(find.text('4'));
+      await tester.tap(find.byTooltip('Сохранить и выйти'));
       await _pumpSeveral(tester);
-      expect(repository.savedQuantities[101], 4);
+      expect(repository.savedQuantities[101], 30);
       expect(repository.savedUnitSnapshots[101]?.customUnitId, isNull);
       expect(repository.savedUnitSnapshots[101]?.conversionFactor, 1);
     },
