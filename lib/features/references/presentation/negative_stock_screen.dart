@@ -177,7 +177,8 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
     final key = keyOf(row);
     final checked = selected.contains(key);
     final location = row['location_name']?.toString();
-    return ListTile(
+    return Card(
+      child: ListTile(
       selected: checked,
       leading: selected.isEmpty && selectedMisplaced.isEmpty
           ? const Icon(Icons.inventory_2_outlined)
@@ -228,13 +229,15 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
                 correct([row]);
               }
             },
+      ),
     );
   }
 
   Widget misplacedTile(Map<String, Object?> row) {
     final key = keyOf(row);
     final checked = selectedMisplaced.contains(key);
-    return Container(
+    return Card(
+      child: Container(
       color: Theme.of(context).colorScheme.errorContainer
           .withValues(alpha: 0.35),
       child: ListTile(
