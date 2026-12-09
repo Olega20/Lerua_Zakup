@@ -1072,7 +1072,7 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
                 final assigned = matches.isEmpty ? null : matches.first;
                 return Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
+                    horizontal: 8,
                     vertical: 5,
                   ),
                   child: Card(
@@ -1579,7 +1579,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                     clipBehavior: Clip.antiAlias,
                     child: CheckboxListTile(
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 16,
                       ),
                       title: const Text('Организация'),
                       value: includeRequestOrganization,
@@ -1596,7 +1596,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                     clipBehavior: Clip.antiAlias,
                     child: CheckboxListTile(
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 16,
                       ),
                       title: const Text('Склад'),
                       value: includeRequestWarehouse,
