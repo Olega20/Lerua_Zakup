@@ -771,11 +771,12 @@ class _WarehousesScreenState extends State<WarehousesScreen> {
     body: loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             children: rows
                 .map(
                   (r) => Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: 8,
                       vertical: 5,
                     ),
                     child: Card(
@@ -1011,9 +1012,10 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
     body: loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             children: [
               const Padding(
-                padding: EdgeInsets.fromLTRB(12, 12, 12, 4),
+                padding: EdgeInsets.fromLTRB(8, 8, 8, 4),
                 child: Text(
                   'Способы оплаты',
                   style: TextStyle(fontWeight: FontWeight.bold),
@@ -1278,11 +1280,12 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
             child: busy
                 ? const Center(child: CircularProgressIndicator())
                 : ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                     children: remote
                         .map(
                           (r) => Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
+                              horizontal: 8,
                               vertical: 5,
                             ),
                             child: Card(
@@ -1314,11 +1317,12 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
           ),
           Expanded(
             child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               children: local
                   .map(
                     (r) => Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 8,
                         vertical: 5,
                       ),
                       child: Card(
