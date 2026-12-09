@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/quantity_keyboard.dart';
-import '../../../core/widgets/custom_units.dart';
 
 import '../data/purchase_repository.dart';
 import '../../business_operations/presentation/operation_scope_picker.dart';
@@ -299,10 +298,6 @@ class PurchaseDraftScreen extends StatefulWidget {
 class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
   final TextEditingController quantityController = TextEditingController();
   final FocusNode quantityFocus = FocusNode();
-  late final CustomUnitsRepository customUnitsRepository =
-      CustomUnitsRepository(database: widget.repository.database);
-  Map<String, Object?>? selectedCustomUnit;
-  double selectedConversionFactor = 1;
   List<Map<String, Object?>> lines = [];
   Future<void> saveQueue = Future<void>.value();
   bool loading = true;
@@ -348,8 +343,6 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     if (!mounted) return;
     final quantity = (line['quantity'] as num?)?.toDouble() ?? 0;
     setState(() {
-      selectedCustomUnit = null;
-      selectedConversionFactor = 1;
       quantityController.text = quantity <= 0 ? '' : _formatQuantity(quantity);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -369,7 +362,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           final lineIndex = lines.indexWhere((line) => line['id'] == lineId);
           if (lineIndex < 0) return;
           final line = lines[lineIndex];
-          final baseQuantity = quantity * selectedConversionFactor;
+          final baseQuantity = quantity;
           final displayUnit =
               line['uom_name_snapshot'] as String? ??
               '\u041d\u0435 \u0443\u043a\u0430\u0437\u0430\u043d\u043e';
@@ -416,7 +409,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
         'Проверьте количество товара «${line['product_name_snapshot']}».',
       );
     }
-    final baseQuantity = quantity * selectedConversionFactor;
+    final baseQuantity = quantity;
     final displayUnit =
         line['uom_name_snapshot'] as String? ??
         '\u041d\u0435 \u0443\u043a\u0430\u0437\u0430\u043d\u043e';
@@ -426,8 +419,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       quantity: baseQuantity,
       displayQuantity: quantity,
       displayUomName: displayUnit,
-      customUnitId: selectedCustomUnit?['id'] as int?,
-      conversionFactor: selectedConversionFactor,
+      customUnitId: null,
+      conversionFactor: 1,
     );
     final lineIndex = lines.indexWhere((item) => item['id'] == line['id']);
     if (mounted && lineIndex >= 0)
@@ -437,8 +430,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           'quantity': baseQuantity,
           'display_quantity': quantity,
           'display_uom_name_snapshot': displayUnit,
-          'custom_unit_id_snapshot': selectedCustomUnit?['id'],
-          'conversion_factor_snapshot': selectedConversionFactor,
+          'custom_unit_id_snapshot': null,
+          'conversion_factor_snapshot': 1,
         };
       });
   }
