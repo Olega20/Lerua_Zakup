@@ -677,7 +677,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             title: Text(
               supplier?['name'] as String? ?? 'Не назначен',
               style: !loading && supplier == null
