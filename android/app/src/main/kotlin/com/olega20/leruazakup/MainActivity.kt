@@ -110,6 +110,35 @@ class MainActivity : FlutterActivity() {
                             result.error("backup_write_failed", "${error.javaClass.simpleName}: ${error.message ?: "без описания"}", null)
                         }
                     }
+                    "writeBackupFile" -> {
+                        try {
+                            val folder = call.argument<String>("folderUri")!!
+                            val name = call.argument<String>("fileName")!!
+                            val bytes = call.argument<ByteArray>("bytes")!!
+                            if (folder == "app://backups") {
+                                val directory = File(filesDir, "backups").apply { mkdirs() }
+                                val file = File(directory, name)
+                                file.writeBytes(bytes)
+                                result.success(file.absolutePath)
+                            } else {
+                                val tree = Uri.parse(folder)
+                                val treeId = DocumentsContract.getTreeDocumentId(tree)
+                                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
+                                val file = DocumentsContract.createDocument(contentResolver, parent,
+                                    "application/octet-stream", name)
+                                    ?: throw IllegalStateException("Не удалось создать файл резервной копии")
+                                val output = contentResolver.openOutputStream(file, "w")
+                                    ?: throw IllegalStateException("Хранилище не открыло файл для записи")
+                                output.use {
+                                    it.write(bytes)
+                                    it.flush()
+                                }
+                                result.success(file.toString())
+                            }
+                        } catch (error: Exception) {
+                            result.error("backup_write_failed", "${error.javaClass.simpleName}: ${error.message ?: "без описания"}", null)
+                        }
+                    }
                     "listBackupFiles" -> {
                         try {
                             val folder = call.argument<String>("folderUri")!!
