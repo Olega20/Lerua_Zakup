@@ -333,11 +333,20 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       for (final row in rows) {
         final line = Map<String, Object?>.from(row);
         final savedUnitId = line['custom_unit_id_snapshot'] as int?;
+        final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
         Map<String, Object?>? unit;
         if (savedUnitId != null) {
+          final savedUnit = await unitsRepository.unitById(savedUnitId);
+          final savedName =
+              line['custom_uom_name_snapshot'] as String? ??
+              savedUnit?['name'] as String? ??
+              (line['display_uom_name_snapshot'] != baseUnit
+                  ? line['display_uom_name_snapshot'] as String?
+                  : null) ??
+              'Ед.';
           unit = {
             'id': savedUnitId,
-            'name': line['display_uom_name_snapshot'] as String? ?? 'Ед.',
+            'name': savedName,
             'base_quantity':
                 (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1,
           };
@@ -346,14 +355,11 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             line['product_id'] as int,
           );
         }
-        final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
         line['_resolved_custom_unit'] = unit;
         line['_resolved_factor'] =
             (unit?['base_quantity'] as num?)?.toDouble() ?? 1.0;
         line['_use_base_unit'] =
-            widget.isCompletedRecord &&
-            savedUnitId != null &&
-            line['display_uom_name_snapshot'] == baseUnit;
+            widget.isCompletedRecord && line['use_base_unit_snapshot'] == 1;
         preparedRows.add(line);
       }
       if (!mounted) return;
@@ -385,7 +391,10 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
       unit = {
         'id': savedUnitId,
-        'name': line['display_uom_name_snapshot'] as String? ?? 'Ед.',
+        'name':
+            line['custom_uom_name_snapshot'] as String? ??
+            unit?['name'] as String? ??
+            'Ед.',
         'base_quantity': snapshotFactor,
       };
     } else if (productId != null && unit == null) {
@@ -394,11 +403,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     }
     if (!mounted) return;
     final factor = (unit?['base_quantity'] as num?)?.toDouble() ?? 1;
-    final savedDisplayUnit = line['display_uom_name_snapshot'] as String?;
     final baseMode =
-        widget.isCompletedRecord &&
-        savedUnitId != null &&
-        savedDisplayUnit == baseUnit;
+        widget.isCompletedRecord && line['use_base_unit_snapshot'] == 1;
     final baseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
     final savedDisplayQuantity = (line['display_quantity'] as num?)?.toDouble();
     final displayMatchesUnit =
@@ -458,6 +464,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       displayUomName: displayUnit,
       customUnitId: unit?['id'] as int?,
       conversionFactor: nextFactor,
+      customUnitName: unit?['name'] as String?,
+      useBaseUnit: false,
     );
     final lineIndex = lines.indexWhere((item) => item['id'] == line['id']);
     if (mounted && lineIndex >= 0)
@@ -500,6 +508,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       displayUomName: displayUnit,
       customUnitId: unit['id'] as int?,
       conversionFactor: factor,
+      customUnitName: unit['name'] as String?,
+      useBaseUnit: value,
     );
     if (!mounted) return;
     setState(() {
@@ -559,6 +569,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             displayUomName: displayUnit,
             customUnitId: savedCustomUnitId,
             conversionFactor: savedFactor,
+            customUnitName: selectedCustomUnit?['name'] as String?,
+            useBaseUnit: useBaseUnit,
           );
           if (mounted)
             setState(() {
@@ -612,6 +624,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       displayUomName: displayUnit,
       customUnitId: savedCustomUnitId,
       conversionFactor: savedFactor,
+      customUnitName: selectedCustomUnit?['name'] as String?,
+      useBaseUnit: useBaseUnit,
     );
     final lineIndex = lines.indexWhere((item) => item['id'] == line['id']);
     if (mounted && lineIndex >= 0)
