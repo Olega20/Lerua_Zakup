@@ -1280,7 +1280,10 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
             child: busy
                 ? const Center(child: CircularProgressIndicator())
                 : ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
                     children: remote
                         .map(
                           (r) => Padding(
