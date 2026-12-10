@@ -6,6 +6,7 @@ import '../../../app/app_theme.dart';
 import '../../../core/feedback/snackbar_service.dart';
 import '../data/settings_repository.dart';
 import 'color_picker_dialog.dart';
+import 'storage_usage_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -646,6 +647,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: _loadingSmsSubscriptions ? null : _pickDefaultSmsSim,
                   ),
                   const SizedBox(height: 20),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    key: const ValueKey('storage-usage-setting'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    leading: const Icon(Icons.storage_outlined),
+                    title: const Text('Занимаемое место'),
+                    subtitle: const Text('Подробно о размере данных приложения'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const StorageUsageScreen(),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   OutlinedButton(
                     onPressed: _resetSettings,
