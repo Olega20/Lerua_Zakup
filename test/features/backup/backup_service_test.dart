@@ -91,6 +91,17 @@ void main() {
         'updated_at': 2,
       });
       final taskId = (await db.query('api_tasks')).single['id'] as int;
+      await db.insert('api_tasks', {
+        'task_uid': 'queue-pending',
+        'task_type': 'products',
+        'logical_queue': 'catalog',
+        'status': 'pending',
+        'fifo_sequence': 2,
+        'request_json': '{"method":"GET","path":"/entity/product"}',
+        'attempts_count': 0,
+        'created_at': 3,
+        'updated_at': 3,
+      });
       await db.insert('api_task_attempts', {
         'task_id': taskId,
         'attempt_number': 1,
@@ -145,8 +156,11 @@ void main() {
         0,
       );
       await filtered.close();
-      expect(await db.query('api_tasks'), hasLength(1));
-      expect(await db.query('api_task_attempts'), hasLength(1));
+      final compactedDb = await database.database;
+      final retainedTasks = await compactedDb.query('api_tasks');
+      expect(retainedTasks, hasLength(1));
+      expect(retainedTasks.single['task_uid'], 'queue-pending');
+      expect(await compactedDb.query('api_task_attempts'), isEmpty);
       expect(await service.lastBackupAt(), isNotNull);
       await service.shareBackup(backupName);
 
@@ -155,7 +169,7 @@ void main() {
       expect(exportBytes, isNotNull);
       expect(jsonDecode(utf8.decode(exportBytes!)) is List, isTrue);
 
-      await db.update('products', {'name': 'Изменённое имя'});
+      await compactedDb.update('products', {'name': 'Изменённое имя'});
       await service.restoreSelectedBackup();
       final restored = await (await database.database).query('products');
       expect(restored.single['name'], 'Тестовый товар');
