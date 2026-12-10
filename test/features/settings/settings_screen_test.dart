@@ -143,6 +143,22 @@ void main() {
     expect(find.text('Занимаемое место'), findsOneWidget);
     expect(find.text('1.00 ГБ'), findsNWidgets(2));
     expect(find.text('База данных'), findsOneWidget);
+
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    await tester.tap(find.text('Скопировать отчёт'));
+    await tester.pumpAndSettle();
+    expect(copiedText, contains('ОТЧЁТ ПО ЗАНИМАЕМОМУ МЕСТУ'));
+    expect(copiedText, contains('Общий объём: 1.00 ГБ'));
+    expect(copiedText, contains('База данных: 1.00 ГБ'));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
