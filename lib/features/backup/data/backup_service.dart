@@ -595,7 +595,7 @@ class BackupService {
       final missingTables = _requiredBackupTables.difference(tableNames);
       if (missingTables.isNotEmpty) {
         throw FormatException(
-          'В резервной копии отсутствуют обязательные таблицы: \${missingTables.join(', ')}',
+          'В резервной копии отсутствуют обязательные таблицы: ${missingTables.join(', ')}',
         );
       }
       final migrations = await check.rawQuery(
@@ -605,15 +605,15 @@ class BackupService {
       final migrationCount = (migrations.single['count'] as num?)?.toInt() ?? 0;
       if (schemaVersion != 17 || migrationCount == 0) {
         throw FormatException(
-          'Неподдерживаемая версия структуры базы данных: \${schemaVersion ?? 'не определена'}',
+          'Неподдерживаемая версия структуры базы данных: ${schemaVersion ?? 'не определена'}',
         );
       }
       final foreignKeyErrors = await check.rawQuery('PRAGMA foreign_key_check');
       if (foreignKeyErrors.isNotEmpty) {
         final first = foreignKeyErrors.first;
         throw FormatException(
-          'В резервной копии нарушены связи SQLite: таблица \${first['table']}, '
-          'родитель \${first['parent']}, строка \${first['rowid']}',
+          'В резервной копии нарушены связи SQLite: таблица ${first['table']}, '
+          'родитель ${first['parent']}, строка ${first['rowid']}',
         );
       }
     } finally {
@@ -646,7 +646,7 @@ class BackupService {
       }
       for (final table in sourceNames) {
         if (!includeQueueData && _filteredQueueTables.contains(table)) continue;
-        final quoted = '"\${table.replaceAll('"', '""')}"';
+        final quoted = '"${table.replaceAll('"', '""')}"';
         final sourceColumns = await check.rawQuery('PRAGMA source.table_info($quoted)');
         final targetColumns = await check.rawQuery('PRAGMA main.table_info($quoted)');
         final sourceColumnNames = sourceColumns.map((r) => r['name'] as String).toList();
@@ -656,13 +656,13 @@ class BackupService {
             sourceColumnNames.asMap().entries.any((e) => targetColumnNames[e.key] != e.value)) {
           throw FormatException('Структура таблицы $table не совпадает с исходной базой');
         }
-        final columns = sourceColumnNames.map((n) => '"\${n.replaceAll('"', '""')}"').join(',');
+        final columns = sourceColumnNames.map((n) => '"${n.replaceAll('"', '""')}"').join(',');
         final sourceCount = await check.rawQuery('SELECT COUNT(*) AS count FROM source.$quoted');
         final targetCount = await check.rawQuery('SELECT COUNT(*) AS count FROM main.$quoted');
         if (sourceCount.single['count'] != targetCount.single['count']) {
           throw FormatException(
-            'Потеряны записи таблицы $table: исходно \${sourceCount.single['count']}, '
-            'в копии \${targetCount.single['count']}',
+            'Потеряны записи таблицы $table: исходно ${sourceCount.single['count']}, '
+            'в копии ${targetCount.single['count']}',
           );
         }
         final missingRows = await check.rawQuery(
@@ -710,7 +710,7 @@ class BackupService {
     final uri = await _channel.invokeMethod<String>('chooseBackupFile');
     if (uri == null) return;
     final temp = File(
-      '\${Directory.systemTemp.path}\${Platform.pathSeparator}lerua_restore_\${DateTime.now().microsecondsSinceEpoch}.db',
+      '${Directory.systemTemp.path}${Platform.pathSeparator}lerua_restore_${DateTime.now().microsecondsSinceEpoch}.db',
     );
     final copiedBytes = await _channel.invokeMethod<int>(
       'readBackupFileToPath',
