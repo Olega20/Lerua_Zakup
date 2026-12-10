@@ -711,6 +711,16 @@ class ApiTaskDispatcher {
     _subscription = null;
     _online = false;
     _hasConnectivityState = false;
+    // Do not let native SQLite maintenance race an in-flight API request.
+    final deadline = _clock().add(const Duration(seconds: 30));
+    while (_pumping && _clock().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    if (_pumping) {
+      throw StateError(
+        'Не удалось дождаться завершения текущего запроса к МойСклад',
+      );
+    }
   }
 
   Future<void> resumeAfterDatabaseMaintenance() async {
