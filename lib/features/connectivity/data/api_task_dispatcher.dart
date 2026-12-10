@@ -41,6 +41,11 @@ class ApiTaskDispatcher {
   int _tokenGeneration = 0;
   ApiTaskClaim? _activeClaim;
   final Map<String, Completer<Map<String, Object?>>> _requestResults = {};
+  final Map<String, Map<String, Object?>> _completedResults = {};
+
+  /// Takes a successful payload without persisting it in SQLite.
+  Map<String, Object?>? takeCompletedResponse(String uid) =>
+      _completedResults.remove(uid);
 
   void _deliverRequestResult(String uid, Map<String, Object?> data) {
     final completer = _requestResults[uid];
@@ -270,10 +275,12 @@ class ApiTaskDispatcher {
           break;
         }
         if (result.isSuccess) {
-          _deliverRequestResult(
-            claim.task.uid,
-            result.data ?? <String, Object?>{},
-          );
+          final response = result.data ?? <String, Object?>{};
+          _completedResults[claim.task.uid] = response;
+          while (_completedResults.length > 100) {
+            _completedResults.remove(_completedResults.keys.first);
+          }
+          _deliverRequestResult(claim.task.uid, response);
           await repository.finishAttempt(
             taskId: claim.task.id,
             attemptNumber: claim.attemptNumber,
