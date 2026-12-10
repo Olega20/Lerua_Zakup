@@ -56,6 +56,60 @@ class MainActivity : FlutterActivity() {
                             result.error("storage_unavailable", error.message, null)
                         }
                     }
+                    "cleanSuccessfulApiTasks" -> {
+                        Thread {
+                            var deletedTasks = 0
+                            var compacted = false
+                            try {
+                                val databaseFile = getDatabasePath("lerua_zakup.db")
+                                val db = SQLiteDatabase.openDatabase(
+                                    databaseFile.absolutePath,
+                                    null,
+                                    SQLiteDatabase.OPEN_READWRITE
+                                )
+                                try {
+                                    db.execSQL("PRAGMA foreign_keys = ON")
+                                    db.beginTransaction()
+                                    try {
+                                        deletedTasks = db.delete(
+                                            "api_tasks",
+                                            "status = ?",
+                                            arrayOf("succeeded")
+                                        )
+                                        db.setTransactionSuccessful()
+                                    } finally {
+                                        db.endTransaction()
+                                    }
+                                    try {
+                                        db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                                            if (cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                                                db.execSQL("VACUUM")
+                                                compacted = true
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                        // Rows are already deleted; a later backup/maintenance
+                                        // pass can compact the database when no other connection is active.
+                                    }
+                                } finally {
+                                    db.close()
+                                }
+                                val resultMap = mapOf(
+                                    "deletedTasks" to deletedTasks,
+                                    "compacted" to compacted
+                                )
+                                runOnUiThread { result.success(resultMap) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "storage_cleanup_failed",
+                                        error.message ?: error.javaClass.simpleName,
+                                        null
+                                    )
+                                }
+                            }
+                        }.start()
+                    }
                     "getStorageBreakdown" -> {
                         Thread {
                             try {
