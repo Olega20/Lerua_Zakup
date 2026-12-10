@@ -258,11 +258,32 @@ class BackupService {
           final table = row['name'] as String;
           if (excluded.contains(table)) continue;
           final quoted = '"${table.replaceAll('"', '""')}"';
+          // Source backups may have been created by an older app schema.
+          // Copy only columns present in both databases so columns introduced
+          // by later migrations receive their declared SQLite defaults.
+          final sourceInfo = await txn.rawQuery(
+            'PRAGMA source.table_info($quoted)',
+          );
+          final targetInfo = await txn.rawQuery(
+            'PRAGMA main.table_info($quoted)',
+          );
+          final sourceColumns = sourceInfo
+              .map((column) => column['name'] as String)
+              .toSet();
+          final commonColumns = targetInfo
+              .map((column) => column['name'] as String)
+              .where(sourceColumns.contains)
+              .toList();
+          if (commonColumns.isEmpty) continue;
+          final columnList = commonColumns
+              .map((column) => '"${column.replaceAll('"', '""')}"')
+              .join(',');
           final insertMode = table == 'schema_migrations'
               ? 'INSERT OR REPLACE'
               : 'INSERT';
           await txn.execute(
-            '$insertMode INTO main.$quoted SELECT * FROM source.$quoted',
+            '$insertMode INTO main.$quoted ($columnList) '
+            'SELECT $columnList FROM source.$quoted',
           );
         }
         if (includeQueueData) {
