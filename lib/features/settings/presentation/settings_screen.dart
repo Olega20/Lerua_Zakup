@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../app/app_theme.dart';
 import '../../../core/feedback/snackbar_service.dart';
 import '../data/settings_repository.dart';
+import '../../connectivity/data/api_task_dispatcher.dart';
 import 'color_picker_dialog.dart';
 import 'storage_usage_screen.dart';
 
