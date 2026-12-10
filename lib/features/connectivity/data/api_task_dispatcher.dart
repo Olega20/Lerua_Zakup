@@ -421,6 +421,10 @@ class ApiTaskDispatcher {
         if (task.status == ApiTaskStatus.succeeded) {
           final storedResponse = task.response;
           if (storedResponse != null) return storedResponse;
+          if (!resultCompleter.isCompleted) {
+            _requestResults.remove(uid);
+            return <String, Object?>{};
+          }
           final response = await resultCompleter.future;
           _requestResults.remove(uid);
           return response;
@@ -431,7 +435,9 @@ class ApiTaskDispatcher {
           final history = await repository.taskHistory(task.id);
           final attempts = history['attempts'] ?? const [];
           final lastAttempt = attempts.isEmpty ? null : attempts.last;
-          throw ApiTaskExecutionException(
+          _requestResults.remove(uid);
+          _requestResults.remove(uid);
+        throw ApiTaskExecutionException(
             task.status,
             task.response,
             taskId: task.id,
@@ -444,6 +450,7 @@ class ApiTaskDispatcher {
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+    _requestResults.remove(uid);
     throw TimeoutException('API task did not complete in time');
   }
 
@@ -473,6 +480,10 @@ class ApiTaskDispatcher {
         if (task.status == ApiTaskStatus.succeeded) {
           final storedResponse = task.response;
           if (storedResponse != null) return storedResponse;
+          if (!resultCompleter.isCompleted) {
+            _requestResults.remove(uid);
+            return <String, Object?>{};
+          }
           final response = await resultCompleter.future;
           _requestResults.remove(uid);
           return response;
@@ -483,7 +494,9 @@ class ApiTaskDispatcher {
           final history = await repository.taskHistory(task.id);
           final attempts = history['attempts'] ?? const [];
           final lastAttempt = attempts.isEmpty ? null : attempts.last;
-          throw ApiTaskExecutionException(
+          _requestResults.remove(uid);
+          _requestResults.remove(uid);
+        throw ApiTaskExecutionException(
             task.status,
             task.response,
             taskId: task.id,
@@ -496,6 +509,7 @@ class ApiTaskDispatcher {
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+    _requestResults.remove(uid);
     throw TimeoutException('API write task did not complete in time');
   }
 
@@ -525,6 +539,10 @@ class ApiTaskDispatcher {
       if (task.status == ApiTaskStatus.succeeded) {
         final storedResponse = task.response;
         if (storedResponse != null) return storedResponse;
+        if (!resultCompleter.isCompleted) {
+          _requestResults.remove(uid);
+          return <String, Object?>{};
+        }
         final response = await resultCompleter.future;
         _requestResults.remove(uid);
         return response;
@@ -532,6 +550,7 @@ class ApiTaskDispatcher {
       if (task.status == ApiTaskStatus.failed ||
           task.status == ApiTaskStatus.uncertain ||
           task.status == ApiTaskStatus.cancelled) {
+        _requestResults.remove(uid);
         throw ApiTaskExecutionException(
           task.status,
           task.response,
@@ -546,6 +565,7 @@ class ApiTaskDispatcher {
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+    _requestResults.remove(uid);
     throw TimeoutException('Истекло время ожидания ответа МойСклад для PUT');
   }
 
