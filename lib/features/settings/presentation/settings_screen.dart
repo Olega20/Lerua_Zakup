@@ -14,6 +14,7 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.appVersion,
+    this.api,
     required this.onThemeChanged,
     this.onSeedColorChanged,
     this.onTokenSaved,
