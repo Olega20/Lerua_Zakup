@@ -169,10 +169,48 @@ void main() {
       expect(exportBytes, isNotNull);
       expect(jsonDecode(utf8.decode(exportBytes!)) is List, isTrue);
 
+      final validBackupBytes = Uint8List.fromList(backupBytes!);
       await compactedDb.update('products', {'name': 'Изменённое имя'});
       await service.restoreSelectedBackup();
       final restored = await (await database.database).query('products');
       expect(restored.single['name'], 'Тестовый товар');
+
+      // A structurally incomplete SQLite file must not be "repaired" by
+      // AppDatabase migrations and must never replace the working database.
+      final missingTablePath = '${directory.path}/missing-table.db';
+      await File(missingTablePath).writeAsBytes(validBackupBytes, flush: true);
+      final missingTableDb = await databaseFactoryFfi.openDatabase(missingTablePath);
+      await missingTableDb.execute('DROP TABLE business_operation_lines');
+      await missingTableDb.close();
+      backupBytes = await File(missingTablePath).readAsBytes();
+      await (await database.database).update(
+        'products',
+        {'name': 'Оригинальная база сохранена'},
+      );
+      await expectLater(
+        service.restoreSelectedBackup(),
+        throwsA(isA<FormatException>()),
+      );
+      final afterMissingTable = await (await database.database).query('products');
+      expect(afterMissingTable.single['name'], 'Оригинальная база сохранена');
+
+      // SQLite integrity_check alone does not detect orphaned foreign keys.
+      final brokenLinksPath = '${directory.path}/broken-links.db';
+      await File(brokenLinksPath).writeAsBytes(validBackupBytes, flush: true);
+      final brokenLinksDb = await databaseFactoryFfi.openDatabase(brokenLinksPath);
+      await brokenLinksDb.execute(
+        'INSERT INTO product_storage_assignments '
+        '(product_id, warehouse_id, storage_location_id, assigned_at) '
+        'VALUES (999, 999, 999, 1)',
+      );
+      await brokenLinksDb.close();
+      backupBytes = await File(brokenLinksPath).readAsBytes();
+      await expectLater(
+        service.restoreSelectedBackup(),
+        throwsA(isA<FormatException>()),
+      );
+      final afterBrokenLinks = await (await database.database).query('products');
+      expect(afterBrokenLinks.single['name'], 'Оригинальная база сохранена');
     } finally {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
