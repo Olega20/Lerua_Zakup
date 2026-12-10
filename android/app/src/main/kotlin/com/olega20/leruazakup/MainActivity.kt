@@ -81,11 +81,15 @@ class MainActivity : FlutterActivity() {
                                         db.endTransaction()
                                     }
                                     try {
-                                        db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
-                                            if (cursor.moveToFirst() && cursor.getInt(0) == 0) {
-                                                db.execSQL("VACUUM")
-                                                compacted = true
-                                            }
+                                        val checkpointSucceeded = db.rawQuery(
+                                            "PRAGMA wal_checkpoint(TRUNCATE)",
+                                            null
+                                        ).use { cursor ->
+                                            cursor.moveToFirst() && cursor.getInt(0) == 0
+                                        }
+                                        if (checkpointSucceeded) {
+                                            db.execSQL("VACUUM")
+                                            compacted = true
                                         }
                                     } catch (_: Exception) {
                                         // Rows are already deleted; a later backup/maintenance
