@@ -366,6 +366,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       builder: (_) => SettingsScreen(
         repository: dependencies.repository,
         appVersion: dependencies.appVersion,
+        api: dependencies.apiTaskDispatcher,
         onThemeChanged: dependencies.onThemeChanged,
         onSeedColorChanged: dependencies.onSeedColorChanged,
         onTokenSaved: dependencies.onTokenSaved,
