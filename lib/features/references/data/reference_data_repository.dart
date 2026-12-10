@@ -1991,6 +1991,7 @@ class ReferenceDataRepository {
       groups.putIfAbsent(key, () => []).add(item);
     }
     final tasks = <String, List<Map<String, Object?>>>{};
+    final requests = <String, Future<Map<String, Object?>>>{};
     for (final group in groups.values) {
       final ids = group.map((item) => item['lineId'] as int).toList();
       final placeholders = List.filled(ids.length, '?').join(',');
@@ -2083,7 +2084,7 @@ class ReferenceDataRepository {
         }
       });
       tasks[uid] = group;
-      await api.enqueuePost(
+      requests[uid] = api.requestPost(
         uid: uid,
         type: 'supplyReceipt',
         logicalQueue: 'documents:supply',
@@ -2093,62 +2094,12 @@ class ReferenceDataRepository {
     }
 
     final results = <String, Object?>{};
-    for (var attempt = 0; attempt < 400; attempt++) {
-      var allFinished = true;
-      for (final entry in tasks.entries) {
-        if (results.containsKey(entry.key)) continue;
-        final rows = await db.query(
-          'api_tasks',
-          columns: ['status', 'response_json'],
-          where: 'task_uid=?',
-          whereArgs: [entry.key],
-          limit: 1,
-        );
-        if (rows.isEmpty) {
-          allFinished = false;
-          continue;
-        }
-        final taskStatus = rows.single['status'] as String;
-        if (taskStatus == 'succeeded') {
-          final response = api.takeCompletedResponse(entry.key);
-          final msId = response?['id']?.toString();
-          if (msId == null || msId.isEmpty) {
-            for (final item in entry.value) {
-              await db.update(
-                'business_operation_lines',
-                {'receipt_status': 'uncertain'},
-                where: 'id=?',
-                whereArgs: [item['lineId']],
-              );
-            }
-            results[entry.key] = 'uncertain';
-          } else {
-            for (final item in entry.value) {
-              await db.update(
-                'business_operation_lines',
-                {
-                  'receipt_status': 'accepted',
-                  'receipt_moysklad_id': msId,
-                  'received_at': DateTime.now().millisecondsSinceEpoch,
-                  'receipt_use_base_unit': item['useBaseUnit'] == true ? 1 : 0,
-                },
-                where: 'id=?',
-                whereArgs: [item['lineId']],
-              );
-            }
-            results[entry.key] = 'accepted';
-          }
-        } else if (taskStatus == 'failed' || taskStatus == 'cancelled') {
-          for (final item in entry.value) {
-            await db.update(
-              'business_operation_lines',
-              {'receipt_status': 'not_accepted', 'receipt_task_uid': null},
-              where: 'id=?',
-              whereArgs: [item['lineId']],
-            );
-          }
-          results[entry.key] = 'not_accepted';
-        } else if (taskStatus == 'uncertain') {
+    for (final entry in tasks.entries) {
+      final uid = entry.key;
+      try {
+        final response = await requests[uid]!;
+        final msId = response['id']?.toString();
+        if (msId == null || msId.isEmpty) {
           for (final item in entry.value) {
             await db.update(
               'business_operation_lines',
@@ -2157,13 +2108,49 @@ class ReferenceDataRepository {
               whereArgs: [item['lineId']],
             );
           }
-          results[entry.key] = 'uncertain';
+          results[uid] = 'uncertain';
         } else {
-          allFinished = false;
+          for (final item in entry.value) {
+            await db.update(
+              'business_operation_lines',
+              {
+                'receipt_status': 'accepted',
+                'receipt_moysklad_id': msId,
+                'received_at': DateTime.now().millisecondsSinceEpoch,
+                'receipt_use_base_unit': item['useBaseUnit'] == true ? 1 : 0,
+              },
+              where: 'id=?',
+              whereArgs: [item['lineId']],
+            );
+          }
+          results[uid] = 'accepted';
         }
+      } on ApiTaskExecutionException catch (error) {
+        final uncertain = error.status == ApiTaskStatus.uncertain;
+        for (final item in entry.value) {
+          await db.update(
+            'business_operation_lines',
+            uncertain
+                ? {'receipt_status': 'uncertain'}
+                : {'receipt_status': 'not_accepted', 'receipt_task_uid': null},
+            where: 'id=?',
+            whereArgs: [item['lineId']],
+          );
+        }
+        results[uid] = uncertain ? 'uncertain' : 'not_accepted';
+      } catch (_) {
+        // A timeout or lost local result must never make a write look rejected:
+        // MoySklad may already have accepted the supply.
+        for (final item in entry.value) {
+          await db.update(
+            'business_operation_lines',
+            {'receipt_status': 'uncertain'},
+            where: 'id=?',
+            whereArgs: [item['lineId']],
+          );
+        }
+        results[uid] = 'uncertain';
       }
-      if (allFinished && results.length == tasks.length) break;
-      await Future<void>.delayed(const Duration(milliseconds: 300));
     }
     final statuses = results.values.toSet();
     final overall = statuses.contains('uncertain')
