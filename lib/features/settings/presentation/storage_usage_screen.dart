@@ -52,6 +52,17 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
         '${item['name']}: ${_formatBytes(item['bytes'])}'
         '${(item['description'] as String?)?.isNotEmpty == true ? ' — ${item['description']}' : ''}',
       );
+      final tables = (item['tables'] as List<dynamic>?) ?? const [];
+      if (tables.isNotEmpty) {
+        buffer.writeln('  Состав базы по таблицам:');
+        for (final table in tables) {
+          final accuracy = table['isExact'] == true ? 'точный размер' : 'оценка данных';
+          buffer.writeln(
+            '  • ${table['name']}: ${_formatBytes(table['bytes'])}; '
+            'записей: ${table['rows']}; $accuracy',
+          );
+        }
+      }
     }
     buffer
       ..writeln()
@@ -174,6 +185,7 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
                     name: item['name'] as String? ?? 'Другое',
                     description: item['description'] as String? ?? '',
                     bytes: item['bytes'],
+                    tables: (item['tables'] as List<dynamic>?) ?? const [],
                     formatBytes: _formatBytes,
                   ),
                 const SizedBox(height: 16),
@@ -197,23 +209,67 @@ class _StorageCategoryTile extends StatelessWidget {
     required this.name,
     required this.description,
     required this.bytes,
+    required this.tables,
     required this.formatBytes,
   });
 
   final String name;
   final String description;
   final Object? bytes;
+  final List<dynamic> tables;
   final String Function(Object?) formatBytes;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-    leading: const Icon(Icons.folder_outlined),
-    title: Text(name),
-    subtitle: description.isEmpty ? null : Text(description),
-    trailing: Text(
-      formatBytes(bytes),
-      style: Theme.of(context).textTheme.titleSmall,
-    ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        leading: const Icon(Icons.folder_outlined),
+        title: Text(name),
+        subtitle: description.isEmpty ? null : Text(description),
+        trailing: Text(
+          formatBytes(bytes),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+      ),
+      if (tables.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(left: 44, right: 8, bottom: 8),
+          child: Column(
+            children: [
+              for (final table in tables)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              table['name'] as String? ?? 'Таблица',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            Text(
+                              'Записей: ${table['rows'] ?? 0}'
+                              ' · ${table['isExact'] == true ? 'размер с индексами' : 'оценка объёма данных'}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        formatBytes(table['bytes']),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+    ],
   );
 }
