@@ -40,6 +40,14 @@ class ApiTaskDispatcher {
   Future<void> _connectivityUpdate = Future<void>.value();
   int _tokenGeneration = 0;
   ApiTaskClaim? _activeClaim;
+  final Map<String, Completer<Map<String, Object?>>> _requestResults = {};
+
+  void _deliverRequestResult(String uid, Map<String, Object?> data) {
+    final completer = _requestResults[uid];
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(data);
+    }
+  }
 
   Future<void> start() {
     if (_disposed) return Future<void>.value();
@@ -262,11 +270,11 @@ class ApiTaskDispatcher {
           break;
         }
         if (result.isSuccess) {
+          _deliverRequestResult(claim.task.uid, result.data);
           await repository.finishAttempt(
             taskId: claim.task.id,
             attemptNumber: claim.attemptNumber,
             status: ApiTaskStatus.succeeded,
-            response: result.data,
             httpStatusCode: result.statusCode,
             clock: _clock,
           );
