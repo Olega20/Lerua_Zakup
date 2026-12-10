@@ -423,7 +423,10 @@ class ApiTaskDispatcher {
       if (task != null) {
         if (task.status == ApiTaskStatus.succeeded) {
           final storedResponse = task.response;
-          if (storedResponse != null) return storedResponse;
+          if (storedResponse != null) {
+            _requestResults.remove(uid);
+            return storedResponse;
+          }
           if (!resultCompleter.isCompleted) {
             _requestResults.remove(uid);
             return <String, Object?>{};
@@ -438,7 +441,6 @@ class ApiTaskDispatcher {
           final history = await repository.taskHistory(task.id);
           final attempts = history['attempts'] ?? const [];
           final lastAttempt = attempts.isEmpty ? null : attempts.last;
-          _requestResults.remove(uid);
           _requestResults.remove(uid);
           throw ApiTaskExecutionException(
             task.status,
@@ -482,7 +484,10 @@ class ApiTaskDispatcher {
       if (task != null) {
         if (task.status == ApiTaskStatus.succeeded) {
           final storedResponse = task.response;
-          if (storedResponse != null) return storedResponse;
+          if (storedResponse != null) {
+            _requestResults.remove(uid);
+            return storedResponse;
+          }
           if (!resultCompleter.isCompleted) {
             _requestResults.remove(uid);
             return <String, Object?>{};
@@ -497,7 +502,6 @@ class ApiTaskDispatcher {
           final history = await repository.taskHistory(task.id);
           final attempts = history['attempts'] ?? const [];
           final lastAttempt = attempts.isEmpty ? null : attempts.last;
-          _requestResults.remove(uid);
           _requestResults.remove(uid);
           throw ApiTaskExecutionException(
             task.status,
