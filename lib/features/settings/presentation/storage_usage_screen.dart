@@ -74,9 +74,7 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
     try {
       final api = widget.api;
       if (api != null) {
-        final running = await api.listTasks(
-          statuses: {ApiTaskStatus.running},
-        );
+        final running = await api.listTasks(statuses: {ApiTaskStatus.running});
         if (running.isNotEmpty) {
           throw StateError(
             'Сейчас выполняется запрос к МойСклад. Дождись его завершения и повтори очистку.',
