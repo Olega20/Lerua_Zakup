@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:lerua_zakup/core/storage/preferences_store.dart';
 import 'package:lerua_zakup/core/storage/secure_token_store.dart';
@@ -110,6 +111,41 @@ void main() {
       onSeedColorChanged: (_) {},
     ),
   );
+
+  testWidgets('opens storage usage report from settings', (tester) async {
+    const channel = MethodChannel('lerua_zakup/platform');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getStorageBreakdown') {
+            return {
+              'totalBytes': 1024 * 1024 * 1024,
+              'categories': [
+                {
+                  'name': 'База данных',
+                  'description': 'SQLite',
+                  'bytes': 1024 * 1024 * 1024,
+                },
+              ],
+            };
+          }
+          return null;
+        });
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const ValueKey('storage-usage-setting'));
+    await tester.scrollUntilVisible(
+      tile,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.text('Занимаемое место'), findsOneWidget);
+    expect(find.text('1.00 ГБ'), findsOneWidget);
+    expect(find.text('База данных'), findsOneWidget);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
 
   testWidgets('shows three separate theme buttons and applies selection', (
     tester,
