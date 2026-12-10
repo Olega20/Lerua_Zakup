@@ -173,8 +173,14 @@ void main() {
     expect(copiedText, contains('ОТЧЁТ ПО ЗАНИМАЕМОМУ МЕСТУ'));
     expect(copiedText, contains('Общий объём: 1.00 ГБ'));
     expect(copiedText, contains('База данных: 1.00 ГБ'));
-    expect(copiedText, contains('products: 1.00 МБ; записей: 250; точный размер'));
-    expect(copiedText, contains('warehouse_log: 2.0 КБ; записей: 12; оценка данных'));
+    expect(
+      copiedText,
+      contains('products: 1.00 МБ; записей: 250; точный размер'),
+    );
+    expect(
+      copiedText,
+      contains('warehouse_log: 2.0 КБ; записей: 12; оценка данных'),
+    );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

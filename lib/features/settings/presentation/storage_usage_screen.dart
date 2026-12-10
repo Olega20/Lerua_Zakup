@@ -56,7 +56,9 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
       if (tables.isNotEmpty) {
         buffer.writeln('  Состав базы по таблицам:');
         for (final table in tables) {
-          final accuracy = table['isExact'] == true ? 'точный размер' : 'оценка данных';
+          final accuracy = table['isExact'] == true
+              ? 'точный размер'
+              : 'оценка данных';
           buffer.writeln(
             '  • ${table['name']}: ${_formatBytes(table['bytes'])}; '
             'записей: ${table['rows']}; $accuracy',
