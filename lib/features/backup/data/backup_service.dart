@@ -660,10 +660,9 @@ class BackupService {
       }
 
       if (expectedSchemaPath != null && expectedSchemaPath != path) {
-        await check.execute(
-          'ATTACH DATABASE ? AS expected_schema',
-          [expectedSchemaPath],
-        );
+        await check.execute('ATTACH DATABASE ? AS expected_schema', [
+          expectedSchemaPath,
+        ]);
         try {
           final expectedObjects = await check.rawQuery(
             "SELECT type,name,sql FROM expected_schema.sqlite_master "
