@@ -129,8 +129,10 @@ void main() {
     await repository.finishAttempt(
       taskId: claim!.task.id,
       attemptNumber: claim.attemptNumber,
-      status: ApiTaskStatus.succeeded,
+      status: ApiTaskStatus.failed,
       response: {'token': 'hidden-value', 'result': 'ok'},
+      safeErrorCode: 'TEST_FAILURE',
+      safeErrorMessage: 'Request failed',
     );
     final saved = (await repository.listTasks()).single;
     expect(saved.response, {'result': 'ok'});
@@ -363,7 +365,14 @@ void main() {
       expect(summary.response, isNull);
       final full = await repository.getTaskById(summary.id);
       expect(full!.request['path'], '/entity/product');
-      expect((full.response!['rows'] as List), hasLength(1000));
+      expect(full.response, isNull);
+      final stored = await (await database.database).rawQuery(
+        'SELECT response_json FROM api_tasks WHERE task_uid = ?',
+        ['large-response'],
+      );
+      expect(stored.single['response_json'], isNull);
+      final attempts = await repository.taskHistory(summary.id);
+      expect(attempts['attempts']!.single['response_excerpt'], isNull);
     },
   );
 
