@@ -13,6 +13,7 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
   Map<String, dynamic>? _report;
   Object? _error;
   bool _loading = false;
+  bool _cleaning = false;
 
   @override
   void initState() {
@@ -36,6 +37,58 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
       setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+
+  Future<void> _cleanSuccessfulTasks() async {
+    if (_cleaning || _loading) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Удалить успешные задачи?'),
+        content: const Text(
+          'Будут удалены только завершённые успешные запросы к МойСклад и их история. '
+          'Незавершённые задачи, ошибки, товары, документы и складской журнал останутся. '
+          'Операцию нельзя отменить.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _cleaning = true);
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>(
+        'cleanSuccessfulApiTasks',
+      );
+      if (!mounted) return;
+      final deleted = (result?['deletedTasks'] as num?)?.toInt() ?? 0;
+      final compacted = result?['compacted'] == true;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Удалено успешных задач: $deleted. '
+            '${compacted ? 'База уплотнена.' : 'Записи удалены; уплотнение будет выполнено позже.'}',
+          ),
+        ),
+      );
+      await _refresh();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось очистить данные: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _cleaning = false);
     }
   }
 
@@ -175,6 +228,29 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
                   onPressed: _report == null || _loading ? null : _copyReport,
                   icon: const Icon(Icons.copy),
                   label: const Text('Скопировать отчёт'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _report == null || _loading || _cleaning
+                      ? null
+                      : _cleanSuccessfulTasks,
+                  icon: _cleaning
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cleaning_services_outlined),
+                  label: Text(
+                    _cleaning
+                        ? 'Очистка базы данных…'
+                        : 'Удалить историю успешных запросов',
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Удаляются только успешно завершённые технические запросы. Ошибки и незавершённые операции сохраняются.',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 16),
                 Text(
