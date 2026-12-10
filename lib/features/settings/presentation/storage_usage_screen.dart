@@ -40,7 +40,6 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
     }
   }
 
-
   Future<void> _cleanSuccessfulTasks() async {
     if (_cleaning || _loading) return;
     final confirmed = await showDialog<bool>(
