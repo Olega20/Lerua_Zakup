@@ -68,6 +68,12 @@ class MainActivity : FlutterActivity() {
                                     SQLiteDatabase.OPEN_READWRITE
                                 )
                                 try {
+                                    // The Flutter sqflite connection and the API dispatcher may
+                                    // briefly hold read/write locks while this native maintenance
+                                    // connection is waiting to clean the large cascading history.
+                                    // Wait for those short transactions instead of failing instantly
+                                    // with SQLITE_BUSY.
+                                    db.execSQL("PRAGMA busy_timeout = 60000")
                                     db.execSQL("PRAGMA foreign_keys = ON")
                                     db.beginTransaction()
                                     try {
