@@ -2110,11 +2110,8 @@ class ReferenceDataRepository {
         }
         final taskStatus = rows.single['status'] as String;
         if (taskStatus == 'succeeded') {
-          final raw = rows.single['response_json'] as String?;
-          final response = raw == null
-              ? <String, dynamic>{}
-              : jsonDecode(raw) as Map<String, dynamic>;
-          final msId = response['id']?.toString();
+          final response = api.takeCompletedResponse(entry.key);
+          final msId = response?['id']?.toString();
           if (msId == null || msId.isEmpty) {
             for (final item in entry.value) {
               await db.update(
