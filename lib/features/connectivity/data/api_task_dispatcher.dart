@@ -270,7 +270,10 @@ class ApiTaskDispatcher {
           break;
         }
         if (result.isSuccess) {
-          _deliverRequestResult(claim.task.uid, result.data ?? <String, Object?>{});
+          _deliverRequestResult(
+            claim.task.uid,
+            result.data ?? <String, Object?>{},
+          );
           await repository.finishAttempt(
             taskId: claim.task.id,
             attemptNumber: claim.attemptNumber,
@@ -437,7 +440,7 @@ class ApiTaskDispatcher {
           final lastAttempt = attempts.isEmpty ? null : attempts.last;
           _requestResults.remove(uid);
           _requestResults.remove(uid);
-        throw ApiTaskExecutionException(
+          throw ApiTaskExecutionException(
             task.status,
             task.response,
             taskId: task.id,
@@ -496,7 +499,7 @@ class ApiTaskDispatcher {
           final lastAttempt = attempts.isEmpty ? null : attempts.last;
           _requestResults.remove(uid);
           _requestResults.remove(uid);
-        throw ApiTaskExecutionException(
+          throw ApiTaskExecutionException(
             task.status,
             task.response,
             taskId: task.id,
