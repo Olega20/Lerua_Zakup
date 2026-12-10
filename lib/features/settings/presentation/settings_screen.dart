@@ -662,7 +662,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const StorageUsageScreen(),
+                        builder: (_) => StorageUsageScreen(api: widget.api),
                       ),
                     ),
                   ),
