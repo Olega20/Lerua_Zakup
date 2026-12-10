@@ -10,6 +10,18 @@ import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../../warehouse_log/data/warehouse_log_repository.dart';
 import '../../warehouse_log/domain/warehouse_log_entry.dart';
 
+class _QueueStateRestoreException implements Exception {
+  const _QueueStateRestoreException(this.cause, this.restoreError);
+
+  final Object cause;
+  final Object restoreError;
+
+  @override
+  String toString() =>
+      'Не удалось восстановить состояние очереди после оптимизации базы: '
+      '$restoreError (исходная ошибка: $cause)';
+}
+
 class BackupService {
   BackupService({required this.database, this.warehouseLog});
   final AppDatabase database;
@@ -164,6 +176,7 @@ class BackupService {
       await _compactDatabasePreservingIncompleteTasks();
     } catch (error) {
       await _recordError('Оптимизация локальной базы данных', error);
+      if (error is _QueueStateRestoreException) rethrow;
     }
     final snapshotPath = await _createFilteredBackupSnapshot();
     String? uri;
@@ -341,7 +354,6 @@ class BackupService {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
 
     String? snapshotPath;
-    var replaced = false;
     try {
       final running = await db.rawQuery(
         "SELECT COUNT(*) AS count FROM api_tasks WHERE status='running'",
@@ -355,7 +367,6 @@ class BackupService {
         includeQueueData: true,
       );
       await database.replaceWithSnapshot(snapshotPath);
-      replaced = true;
       final compactDb = await _db;
       await compactDb.transaction((txn) async {
         await txn.delete('api_queue_state');
@@ -363,17 +374,24 @@ class BackupService {
           await txn.insert('api_queue_state', row);
         }
       });
-    } catch (_) {
-      if (!replaced) {
-        try {
-          final currentDb = await _db;
-          await currentDb.transaction((txn) async {
-            await txn.delete('api_queue_state');
-            for (final row in previousQueueState) {
-              await txn.insert('api_queue_state', row);
-            }
-          });
-        } catch (_) {}
+    } catch (error) {
+      try {
+        // Restore the exact previous queue state even if the database swap
+        // already happened. Otherwise a failed post-swap write can leave the
+        // global queue permanently paused under the maintenance reason.
+        final currentDb = await _db;
+        await currentDb.transaction((txn) async {
+          await txn.delete('api_queue_state');
+          for (final row in previousQueueState) {
+            await txn.insert('api_queue_state', row);
+          }
+        });
+      } catch (restoreError) {
+        await _recordError(
+          'Восстановление состояния очереди после оптимизации',
+          restoreError,
+        );
+        throw _QueueStateRestoreException(error, restoreError);
       }
       rethrow;
     } finally {
