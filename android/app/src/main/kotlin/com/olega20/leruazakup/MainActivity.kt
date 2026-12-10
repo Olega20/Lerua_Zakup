@@ -61,8 +61,11 @@ class MainActivity : FlutterActivity() {
                             try {
                                 val backupDirectory = File(filesDir, "backups")
                                 val databaseDirectory = getDatabasePath("lerua_zakup.db").parentFile
+                                val databaseFile = getDatabasePath("lerua_zakup.db")
+                                val databaseBytes = directorySize(databaseDirectory)
+                                val tableBreakdown = databaseTableBreakdown(databaseFile)
                                 val categories = listOf(
-                                    mapOf("name" to "База данных", "description" to "SQLite, включая файлы WAL и SHM", "bytes" to directorySize(databaseDirectory)),
+                                    mapOf("name" to "База данных", "description" to "SQLite, включая файлы WAL и SHM", "bytes" to databaseBytes, "tables" to tableBreakdown),
                                     mapOf("name" to "Резервные копии", "description" to "Локальные копии внутри приложения", "bytes" to directorySize(backupDirectory)),
                                     mapOf("name" to "Файлы приложения", "description" to "Внутренние документы и служебные файлы", "bytes" to directorySize(filesDir, setOf(backupDirectory.absolutePath))),
                                     mapOf("name" to "Настройки", "description" to "Shared Preferences", "bytes" to directorySize(File(applicationInfo.dataDir, "shared_prefs"))),
@@ -352,6 +355,79 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun databaseTableBreakdown(databaseFile: File): List<Map<String, Any>> {
+        if (!databaseFile.isFile) return emptyList()
+        val database = SQLiteDatabase.openDatabase(
+            databaseFile.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        )
+        try {
+            val tableNames = mutableListOf<String>()
+            database.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) tableNames.add(cursor.getString(0))
+            }
+
+            val allocatedBytes = mutableMapOf<String, Long>()
+            var hasDbstat = false
+            try {
+                database.rawQuery(
+                    "SELECT s.tbl_name, SUM(d.pgsize) FROM dbstat d JOIN sqlite_master s ON s.name = d.name GROUP BY s.tbl_name",
+                    null
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        allocatedBytes[cursor.getString(0)] = cursor.getLong(1)
+                    }
+                }
+                hasDbstat = true
+            } catch (_: Exception) {
+                // Some Android SQLite builds do not include the optional dbstat module.
+            }
+
+            return tableNames.map { tableName ->
+                val quotedTable = "\"" + tableName.replace("\"", "\"\"") + "\""
+                var rowCount = 0L
+                var payloadBytes = 0L
+                database.rawQuery("SELECT COUNT(*) FROM $quotedTable", null).use { cursor ->
+                    if (cursor.moveToFirst()) rowCount = cursor.getLong(0)
+                }
+                if (hasDbstat) {
+                    payloadBytes = allocatedBytes[tableName] ?: 0L
+                } else {
+                    val columns = mutableListOf<String>()
+                    database.rawQuery("PRAGMA table_info($quotedTable)", null).use { cursor ->
+                        val nameIndex = cursor.getColumnIndex("name")
+                        while (cursor.moveToNext()) {
+                            if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                        }
+                    }
+                    if (columns.isNotEmpty()) {
+                        val expression = columns.joinToString(" + ") { column ->
+                            "COALESCE(length(CAST(\"" + column.replace("\"", "\"\"") + "\" AS BLOB)), 0)"
+                        }
+                        database.rawQuery(
+                            "SELECT COALESCE(SUM($expression), 0) FROM $quotedTable",
+                            null
+                        ).use { cursor ->
+                            if (cursor.moveToFirst()) payloadBytes = cursor.getLong(0)
+                        }
+                    }
+                }
+                mapOf(
+                    "name" to tableName,
+                    "rows" to rowCount,
+                    "bytes" to payloadBytes,
+                    "isExact" to hasDbstat
+                )
+            }.sortedByDescending { (it["bytes"] as Number).toLong() }
+        } finally {
+            database.close()
+        }
     }
 
     private fun directorySize(directory: File?, excludedPaths: Set<String> = emptySet()): Long {
