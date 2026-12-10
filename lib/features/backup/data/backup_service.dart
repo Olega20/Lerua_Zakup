@@ -607,7 +607,6 @@ class BackupService {
   }
 }
 
-
 /// Copies a table from the attached source database while tolerating columns
 /// introduced by newer app migrations. Missing destination columns are left
 /// to SQLite defaults (for example receipt_use_base_unit DEFAULT 0).
