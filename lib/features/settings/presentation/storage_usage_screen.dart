@@ -82,8 +82,8 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
             'Сейчас выполняется запрос к МойСклад. Дождись его завершения и повтори очистку.',
           );
         }
-        await api.suspendForDatabaseMaintenance();
         dispatcherSuspended = true;
+        await api.suspendForDatabaseMaintenance();
       }
       final result = await _channel.invokeMapMethod<String, dynamic>(
         'cleanSuccessfulApiTasks',
