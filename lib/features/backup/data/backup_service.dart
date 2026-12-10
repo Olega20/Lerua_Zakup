@@ -207,12 +207,19 @@ class BackupService {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     await _rotate(folder);
     await _pruneAfterBackup(now);
+    // The filtered backup is already safe. Compact the live database as well
+    // so old multi-gigabyte successful responses are physically reclaimed.
+    try {
+      await _compactDatabasePreservingIncompleteTasks();
+    } catch (error) {
+      await _recordError('Оптимизация локальной базы данных', error);
+    }
     return name;
   }
 
   /// Builds a small, consistent SQLite snapshot instead of copying the live
   /// database (which can contain gigabytes of disposable API queue payloads).
-  Future<String> _createFilteredBackupSnapshot() async {
+  Future<String> _createFilteredBackupSnapshot({bool includeQueueData = false}) async {
     final sourceDb = await _db;
     final checkpoint = await sourceDb.rawQuery('PRAGMA wal_checkpoint(FULL)');
     final busy = checkpoint.isEmpty
@@ -253,6 +260,22 @@ class BackupService {
             'INSERT INTO main.$quoted SELECT * FROM source.$quoted',
           );
         }
+        if (includeQueueData) {
+          const retainedStatuses = "'pending','running','retry_wait','uncertain','failed'";
+          await txn.execute(
+            "INSERT INTO main.api_tasks SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,CASE WHEN length(response_json)>2000 THEN substr(response_json,1,2000) ELSE response_json END,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM source.api_tasks WHERE status IN ($retainedStatuses)",
+          );
+          await txn.execute(
+            "INSERT INTO main.api_task_attempts SELECT a.id,a.task_id,a.attempt_number,a.started_at,a.finished_at,a.http_status_code,a.outcome,a.safe_error_code,a.safe_error_message,CASE WHEN length(a.response_excerpt)>2000 THEN substr(a.response_excerpt,1,2000) ELSE a.response_excerpt END FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retainedStatuses) AND a.outcome <> 'succeeded'",
+          );
+          await txn.execute(
+            "INSERT INTO main.api_task_events SELECT e.* FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retainedStatuses)",
+          );
+          await txn.execute('INSERT INTO main.api_queue_state SELECT * FROM source.api_queue_state');
+          await txn.execute(
+            "INSERT INTO main.journal_api_task_links SELECT l.* FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retainedStatuses)",
+          );
+        }
       });
       await targetDb.execute('DETACH DATABASE source');
       await targetDb.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -263,6 +286,64 @@ class BackupService {
       await snapshotDatabase.close();
       await _deleteSnapshotFiles(snapshotPath);
       rethrow;
+    }
+  }
+
+  /// Rebuilds the live database without successful API task payloads.
+  /// A filtered snapshot is created first; the live file is swapped only after
+  /// all user tables and every unfinished/failed task have been copied.
+  Future<void> _compactDatabasePreservingIncompleteTasks() async {
+    final db = await _db;
+    final previousQueueState = await db.query('api_queue_state');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('api_queue_state', {
+      'logical_queue': '__all__',
+      'is_paused': 1,
+      'pause_reason': 'Оптимизация базы данных',
+      'requires_resume_confirmation': 0,
+      'updated_at': now,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+    String? snapshotPath;
+    var replaced = false;
+    try {
+      final running = await db.rawQuery(
+        "SELECT COUNT(*) AS count FROM api_tasks WHERE status='running'",
+      );
+      if ((running.single['count'] as int) > 0) {
+        throw StateError(
+          'Оптимизация отложена: сейчас выполняется запрос к МойСклад',
+        );
+      }
+      snapshotPath = await _createFilteredBackupSnapshot(
+        includeQueueData: true,
+      );
+      await database.replaceWithSnapshot(snapshotPath);
+      replaced = true;
+      final compactDb = await _db;
+      await compactDb.transaction((txn) async {
+        await txn.delete('api_queue_state');
+        for (final row in previousQueueState) {
+          await txn.insert('api_queue_state', row);
+        }
+      });
+    } catch (_) {
+      if (!replaced) {
+        try {
+          final currentDb = await _db;
+          await currentDb.transaction((txn) async {
+            await txn.delete('api_queue_state');
+            for (final row in previousQueueState) {
+              await txn.insert('api_queue_state', row);
+            }
+          });
+        } catch (_) {}
+      }
+      rethrow;
+    } finally {
+      if (snapshotPath != null) {
+        await _deleteSnapshotFiles(snapshotPath);
+      }
     }
   }
 
