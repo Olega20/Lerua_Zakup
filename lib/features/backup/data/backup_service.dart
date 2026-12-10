@@ -199,6 +199,31 @@ class BackupService {
             'Размер резервной копии не совпадает с размером базы данных',
           );
         }
+        final roundTripPath = '$snapshotPath.roundtrip';
+        try {
+          final copiedBytes = await _channel.invokeMethod<int>(
+            'readBackupFileToPath',
+            {'uri': uri, 'destinationPath': roundTripPath},
+          );
+          final roundTripFile = File(roundTripPath);
+          if (copiedBytes == null ||
+              copiedBytes != snapshotBytes ||
+              !await roundTripFile.exists() ||
+              await roundTripFile.length() != snapshotBytes) {
+            throw const FormatException(
+              'Сохранённая копия не прошла проверку полного чтения',
+            );
+          }
+          await _validateSnapshotAgainstSource(
+            roundTripPath,
+            snapshotPath,
+            includeQueueData: false,
+          );
+        } finally {
+          await _deleteDatabaseSidecars(roundTripPath);
+          final roundTripFile = File(roundTripPath);
+          if (await roundTripFile.exists()) await roundTripFile.delete();
+        }
       } catch (_) {
         await _channel.invokeMethod<bool>('deleteBackupFile', {'uri': uri});
         rethrow;
@@ -645,7 +670,7 @@ class BackupService {
         );
       }
       for (final table in sourceNames) {
-        if (!includeQueueData && _filteredQueueTables.contains(table)) continue;
+        if (_filteredQueueTables.contains(table)) continue;
         final quoted = '"${table.replaceAll('"', '""')}"';
         final sourceColumns = await check.rawQuery('PRAGMA source.table_info($quoted)');
         final targetColumns = await check.rawQuery('PRAGMA main.table_info($quoted)');
@@ -674,6 +699,28 @@ class BackupService {
         if ((missingRows.single['count'] as num).toInt() != 0 ||
             (extraRows.single['count'] as num).toInt() != 0) {
           throw FormatException('Содержимое таблицы $table не совпадает с исходной базой');
+        }
+      }
+
+      if (includeQueueData) {
+        const retained = "'pending','running','retry_wait','uncertain','failed'";
+        final checks = <String, String>{
+          'api_tasks': "SELECT COUNT(*) AS count FROM source.api_tasks WHERE status IN ($retained)",
+          'api_task_attempts': "SELECT COUNT(*) AS count FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retained) AND a.outcome <> 'succeeded'",
+          'api_task_events': "SELECT COUNT(*) AS count FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retained)",
+          'api_queue_state': 'SELECT COUNT(*) AS count FROM source.api_queue_state',
+          'journal_api_task_links': "SELECT COUNT(*) AS count FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retained)",
+        };
+        for (final entry in checks.entries) {
+          final sourceCount = await check.rawQuery(entry.value);
+          final targetCount = await check.rawQuery(
+            'SELECT COUNT(*) AS count FROM main."\${entry.key}"',
+          );
+          if (sourceCount.single['count'] != targetCount.single['count']) {
+            throw FormatException(
+              'Потеряны записи очереди API в таблице \${entry.key}',
+            );
+          }
         }
       }
       final sourceForeignKeys = await check.rawQuery('PRAGMA source.foreign_key_check');
