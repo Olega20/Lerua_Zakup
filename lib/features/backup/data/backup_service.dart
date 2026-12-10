@@ -168,11 +168,7 @@ class BackupService {
         try {
           final writtenUri = await _channel.invokeMethod<String>(
             'writeBackupFileFromPath',
-            {
-              'folderUri': folder,
-              'fileName': name,
-              'sourcePath': snapshotPath,
-            },
+            {'folderUri': folder, 'fileName': name, 'sourcePath': snapshotPath},
           );
           if (writtenUri == null) {
             throw StateError('Не удалось сохранить резервную копию');

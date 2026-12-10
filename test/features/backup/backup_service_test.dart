@@ -126,12 +126,24 @@ void main() {
       await File(filteredPath).writeAsBytes(backupBytes!, flush: true);
       final filtered = await databaseFactoryFfi.openDatabase(filteredPath);
       expect(await filtered.query('products'), hasLength(1));
-      expect(await filtered.rawQuery('SELECT COUNT(*) AS c FROM api_tasks')
-          .then((rows) => rows.single['c']), 0);
-      expect(await filtered.rawQuery('SELECT COUNT(*) AS c FROM api_task_attempts')
-          .then((rows) => rows.single['c']), 0);
-      expect(await filtered.rawQuery('SELECT COUNT(*) AS c FROM api_task_events')
-          .then((rows) => rows.single['c']), 0);
+      expect(
+        await filtered
+            .rawQuery('SELECT COUNT(*) AS c FROM api_tasks')
+            .then((rows) => rows.single['c']),
+        0,
+      );
+      expect(
+        await filtered
+            .rawQuery('SELECT COUNT(*) AS c FROM api_task_attempts')
+            .then((rows) => rows.single['c']),
+        0,
+      );
+      expect(
+        await filtered
+            .rawQuery('SELECT COUNT(*) AS c FROM api_task_events')
+            .then((rows) => rows.single['c']),
+        0,
+      );
       await filtered.close();
       expect(await db.query('api_tasks'), hasLength(1));
       expect(await db.query('api_task_attempts'), hasLength(1));
