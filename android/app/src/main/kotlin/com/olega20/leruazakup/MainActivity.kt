@@ -197,8 +197,7 @@ class MainActivity : FlutterActivity() {
                                     createdDocument = file
                                     val output = contentResolver.openOutputStream(file, "w")
                                         ?: throw IllegalStateException("Хранилище не открыло файл для записи")
-                                    FileInputStream(source).use { input ->
-                                        output.use { input.copyTo(it, 64 * 1024) }
+                                    FileInputStream(source).use { input ->                                        output.use { input.copyTo(it, 64 * 1024) }
                                     }
                                     destination = file.toString()
                                 }
@@ -397,8 +396,7 @@ class MainActivity : FlutterActivity() {
                                 }
                                 if (method == "share") startActivity(Intent.createChooser(intent, "Поделиться заявкой"))
                                 else try { startActivity(intent) } catch (_: Exception) {
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+$phone?text=${Uri.encode(message)}")))
-                                }
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+$phone?text=${Uri.encode(message)}")))                                }
                                 result.success(true)
                             }
                         } catch (error: Exception) { result.error("supplier_message_failed", error.message, null) }
@@ -526,22 +524,36 @@ class MainActivity : FlutterActivity() {
             return file.length()
         }
 
-        val descriptor = contentResolver.openFileDescriptor(uri, "r")
-            ?: throw IllegalStateException("Не удалось открыть резервную копию для проверки")
-        val size = descriptor.use { parcel ->
+        // SAF providers may expose a pipe or a descriptor that SQLite cannot
+        // seek/read through /proc/self/fd. Copy the document to a regular
+        // temporary file first, then verify that file with Android SQLite.
+        val temporaryFile = File.createTempFile("lerua_backup_verify_", ".db", cacheDir)
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Не удалось открыть резервную копию для проверки")
+            input.use { source ->
+                FileOutputStream(temporaryFile).use { output ->
+                    source.copyTo(output, 64 * 1024)
+                    output.fd.sync()
+                }
+            }
+            if (temporaryFile.length() <= 0L) {
+                throw IllegalStateException("Файл резервной копии отсутствует или пуст")
+            }
             val database = SQLiteDatabase.openDatabase(
-                "/proc/self/fd/${parcel.fd}",
+                temporaryFile.absolutePath,
                 null,
                 SQLiteDatabase.OPEN_READONLY
             )
             try {
                 validateBackupDatabase(database)
-                parcel.statSize
             } finally {
                 database.close()
             }
+            return temporaryFile.length()
+        } finally {
+            temporaryFile.delete()
         }
-        return size
     }
 
     private fun validateBackupDatabase(database: SQLiteDatabase) {
@@ -598,7 +610,6 @@ class MainActivity : FlutterActivity() {
     private inner class ConnectivityStreamHandler : EventChannel.StreamHandler {
         private var callback: ConnectivityManager.NetworkCallback? = null
         private var sink: EventChannel.EventSink? = null
-
         override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
             onCancel(null)
             sink = events
