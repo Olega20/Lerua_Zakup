@@ -1,8 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../connectivity/data/api_task_dispatcher.dart';
+import '../../connectivity/domain/api_task.dart';
+
 class StorageUsageScreen extends StatefulWidget {
-  const StorageUsageScreen({super.key});
+  const StorageUsageScreen({super.key, this.api});
+
+  final ApiTaskDispatcher? api;
 
   @override
   State<StorageUsageScreen> createState() => _StorageUsageScreenState();
@@ -65,7 +70,21 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
     );
     if (confirmed != true || !mounted) return;
     setState(() => _cleaning = true);
+    var dispatcherSuspended = false;
     try {
+      final api = widget.api;
+      if (api != null) {
+        final running = await api.listTasks(
+          statuses: {ApiTaskStatus.running},
+        );
+        if (running.isNotEmpty) {
+          throw StateError(
+            'Сейчас выполняется запрос к МойСклад. Дождись его завершения и повтори очистку.',
+          );
+        }
+        await api.suspendForDatabaseMaintenance();
+        dispatcherSuspended = true;
+      }
       final result = await _channel.invokeMapMethod<String, dynamic>(
         'cleanSuccessfulApiTasks',
       );
@@ -87,6 +106,21 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
         SnackBar(content: Text('Не удалось очистить данные: $error')),
       );
     } finally {
+      if (dispatcherSuspended) {
+        try {
+          await widget.api!.resumeAfterDatabaseMaintenance();
+        } catch (resumeError) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Очередь API не удалось автоматически возобновить: $resumeError',
+                ),
+              ),
+            );
+          }
+        }
+      }
       if (mounted) setState(() => _cleaning = false);
     }
   }
