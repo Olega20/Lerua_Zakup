@@ -384,6 +384,7 @@ class AppDatabase {
       await db.close();
     }
     _pending = null;
+    await _deleteDatabaseSidecars(currentPath);
     try {
       await original.rename(backupPath);
       await snapshot.rename(currentPath);
