@@ -343,6 +343,7 @@ class MainActivity : FlutterActivity() {
                                 contentResolver.openInputStream(uri)?.use { input ->
                                     FileOutputStream(destination).use { output ->
                                         input.copyTo(output, 64 * 1024)
+                                        output.fd.sync()
                                     }
                                 } ?: throw IllegalStateException("Не удалось открыть файл резервной копии")
                                 val length = destination.length()
@@ -561,13 +562,53 @@ class MainActivity : FlutterActivity() {
             if (!cursor.moveToFirst() || cursor.getString(0) != "ok") {
                 throw IllegalStateException("Проверка целостности SQLite не пройдена")
             }
+            while (cursor.moveToNext()) {
+                if (cursor.getString(0) != "ok") {
+                    throw IllegalStateException("Проверка целостности SQLite не пройдена")
+                }
+            }
         }
+
+        val requiredTables = listOf(
+            "schema_migrations", "app_settings", "sync_runs", "products",
+            "warehouses", "storage_locations", "product_storage_assignments",
+            "product_warehouse_stock", "organizations", "payment_methods",
+            "suppliers", "product_supplier_assignments", "inventory_sessions",
+            "inventory_lines", "business_operations", "business_operation_lines",
+            "custom_units", "product_custom_units",
+            "product_transfer_source_preferences", "business_operation_supplier_cards",
+            "warehouse_journal_entries", "warehouse_journal_events", "api_tasks",
+            "api_task_attempts", "api_task_events", "api_queue_state",
+            "journal_api_task_links", "warehouse_log"
+        )
+        val missing = requiredTables.filter { table ->
+            database.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                arrayOf(table)
+            ).use { cursor -> !cursor.moveToFirst() }
+        }
+        if (missing.isNotEmpty()) {
+            throw IllegalStateException(
+                "В резервной копии отсутствуют обязательные таблицы: ${missing.joinToString(", ")}"
+            )
+        }
+
         database.rawQuery(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+            "SELECT MAX(version) FROM schema_migrations",
             null
         ).use { cursor ->
-            if (!cursor.moveToFirst()) {
-                throw IllegalStateException("Файл не является резервной копией Lerua Zakup")
+            if (!cursor.moveToFirst() || cursor.isNull(0) || cursor.getInt(0) != 17) {
+                throw IllegalStateException("Неподдерживаемая версия структуры базы данных")
+            }
+        }
+
+        database.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
+            if (cursor.moveToFirst()) {
+                val table = cursor.getString(0)
+                val parent = cursor.getString(2)
+                throw IllegalStateException(
+                    "В резервной копии нарушены связи SQLite: $table -> $parent"
+                )
             }
         }
     }
