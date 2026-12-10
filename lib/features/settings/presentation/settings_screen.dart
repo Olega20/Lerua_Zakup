@@ -653,7 +653,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14),
                     leading: const Icon(Icons.storage_outlined),
                     title: const Text('Занимаемое место'),
-                    subtitle: const Text('Подробно о размере данных приложения'),
+                    subtitle: const Text(
+                      'Подробно о размере данных приложения',
+                    ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(

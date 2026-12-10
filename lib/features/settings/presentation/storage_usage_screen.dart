@@ -67,78 +67,82 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
       body: _loading && _report == null
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline, size: 40),
+                    const SizedBox(height: 12),
+                    const Text('Не удалось определить занимаемое место'),
+                    const SizedBox(height: 8),
+                    Text(
+                      _error.toString(),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _refresh,
+                      child: const Text('Повторить'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(18),
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.error_outline, size: 40),
-                        const SizedBox(height: 12),
-                        const Text('Не удалось определить занимаемое место'),
+                        Text(
+                          'Всего данных приложения',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                         const SizedBox(height: 8),
                         Text(
-                          _error.toString(),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
+                          _formatBytes(total),
+                          style: Theme.of(context).textTheme.headlineMedium,
                         ),
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: _refresh,
-                          child: const Text('Повторить'),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Фактический размер файлов во внутреннем хранилище приложения',
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Всего данных приложения',
-                                style: Theme.of(context).textTheme.titleMedium),
-                            const SizedBox(height: 8),
-                            Text(
-                              _formatBytes(total),
-                              style: Theme.of(context).textTheme.headlineMedium,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Фактический размер файлов во внутреннем хранилище приложения',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text('По разделам',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    for (final item in categories)
-                      _StorageCategoryTile(
-                        name: item['name'] as String? ?? 'Другое',
-                        description: item['description'] as String? ?? '',
-                        bytes: item['bytes'],
-                        formatBytes: _formatBytes,
-                      ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Здесь отображаются файлы приложения: база данных вместе с WAL/SHM, резервные копии, настройки, служебные файлы и кэш. Внешние папки, выбранные для резервного копирования, не входят в объём данных приложения.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    if (_loading)
-                      const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Center(child: CircularProgressIndicator()),
-                      ),
-                  ],
                 ),
+                const SizedBox(height: 16),
+                Text(
+                  'По разделам',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                for (final item in categories)
+                  _StorageCategoryTile(
+                    name: item['name'] as String? ?? 'Другое',
+                    description: item['description'] as String? ?? '',
+                    bytes: item['bytes'],
+                    formatBytes: _formatBytes,
+                  ),
+                const SizedBox(height: 16),
+                Text(
+                  'Здесь отображаются файлы приложения: база данных вместе с WAL/SHM, резервные копии, настройки, служебные файлы и кэш. Внешние папки, выбранные для резервного копирования, не входят в объём данных приложения.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+              ],
+            ),
     );
   }
 }
@@ -158,13 +162,13 @@ class _StorageCategoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        leading: const Icon(Icons.folder_outlined),
-        title: Text(name),
-        subtitle: description.isEmpty ? null : Text(description),
-        trailing: Text(
-          formatBytes(bytes),
-          style: Theme.of(context).textTheme.titleSmall,
-        ),
-      );
+    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+    leading: const Icon(Icons.folder_outlined),
+    title: Text(name),
+    subtitle: description.isEmpty ? null : Text(description),
+    trailing: Text(
+      formatBytes(bytes),
+      style: Theme.of(context).textTheme.titleSmall,
+    ),
+  );
 }
