@@ -39,6 +39,36 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
     }
   }
 
+  String _buildReport() {
+    final categories = (_report?['categories'] as List<dynamic>?) ?? const [];
+    final buffer = StringBuffer()
+      ..writeln('ОТЧЁТ ПО ЗАНИМАЕМОМУ МЕСТУ')
+      ..writeln('Дата проверки: ${DateTime.now().toLocal()}')
+      ..writeln('Общий объём: ${_formatBytes(_report?['totalBytes'])}')
+      ..writeln()
+      ..writeln('РАЗБИВКА ПО КАТЕГОРИЯМ');
+    for (final item in categories) {
+      buffer.writeln(
+        '${item['name']}: ${_formatBytes(item['bytes'])}'
+        '${(item['description'] as String?)?.isNotEmpty == true ? ' — ${item['description']}' : ''}',
+      );
+    }
+    buffer
+      ..writeln()
+      ..writeln('Примечание: учитываются файлы во внутреннем хранилище приложения.')
+      ..writeln('Отчёт показывает размеры файлов, а не объём полезных записей внутри базы.');
+    return buffer.toString();
+  }
+
+  Future<void> _copyReport() async {
+    if (_report == null) return;
+    await Clipboard.setData(ClipboardData(text: _buildReport()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Отчёт скопирован в буфер обмена')),
+    );
+  }
+
   String _formatBytes(Object? value) {
     final bytes = (value as num?)?.toInt() ?? 0;
     if (bytes < 1024) return '$bytes Б';
@@ -57,6 +87,11 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
       appBar: AppBar(
         title: const Text('Занимаемое место'),
         actions: [
+          IconButton(
+            tooltip: 'Скопировать отчёт',
+            onPressed: _report == null || _loading ? null : _copyReport,
+            icon: const Icon(Icons.copy),
+          ),
           IconButton(
             tooltip: 'Обновить',
             onPressed: _loading ? null : _refresh,
@@ -117,6 +152,12 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _report == null || _loading ? null : _copyReport,
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Скопировать отчёт'),
                 ),
                 const SizedBox(height: 16),
                 Text(
