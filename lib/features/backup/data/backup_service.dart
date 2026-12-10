@@ -714,11 +714,11 @@ class BackupService {
         for (final entry in checks.entries) {
           final sourceCount = await check.rawQuery(entry.value);
           final targetCount = await check.rawQuery(
-            'SELECT COUNT(*) AS count FROM main."\${entry.key}"',
+            'SELECT COUNT(*) AS count FROM main."${entry.key}"',
           );
           if (sourceCount.single['count'] != targetCount.single['count']) {
             throw FormatException(
-              'Потеряны записи очереди API в таблице \${entry.key}',
+              'Потеряны записи очереди API в таблице ${entry.key}',
             );
           }
         }
