@@ -124,6 +124,20 @@ void main() {
                   'name': 'База данных',
                   'description': 'SQLite',
                   'bytes': 1024 * 1024 * 1024,
+                  'tables': [
+                    {
+                      'name': 'products',
+                      'rows': 250,
+                      'bytes': 1024 * 1024,
+                      'isExact': true,
+                    },
+                    {
+                      'name': 'warehouse_log',
+                      'rows': 12,
+                      'bytes': 2048,
+                      'isExact': false,
+                    },
+                  ],
                 },
               ],
             };
@@ -143,6 +157,8 @@ void main() {
     expect(find.text('Занимаемое место'), findsOneWidget);
     expect(find.text('1.00 ГБ'), findsNWidgets(2));
     expect(find.text('База данных'), findsOneWidget);
+    expect(find.text('products'), findsOneWidget);
+    expect(find.textContaining('Записей: 250'), findsOneWidget);
 
     String? copiedText;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -157,6 +173,8 @@ void main() {
     expect(copiedText, contains('ОТЧЁТ ПО ЗАНИМАЕМОМУ МЕСТУ'));
     expect(copiedText, contains('Общий объём: 1.00 ГБ'));
     expect(copiedText, contains('База данных: 1.00 ГБ'));
+    expect(copiedText, contains('products: 1.00 МБ; записей: 250; точный размер'));
+    expect(copiedText, contains('warehouse_log: 2.0 КБ; записей: 12; оценка данных'));
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
