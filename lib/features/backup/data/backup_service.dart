@@ -844,7 +844,11 @@ class BackupService {
         await temp.copy(target);
         await _deleteDatabaseSidecars(target);
         await database.database;
+        // Close AppDatabase before opening the same path with the raw
+        // validator; sqflite factories may reuse the same native connection.
+        await database.close();
         await _validateBackupDatabaseFile(target);
+        await database.database;
         // Keep the original until the replacement has passed final validation.
         if (await backup.exists()) await backup.delete();
       } catch (_) {
