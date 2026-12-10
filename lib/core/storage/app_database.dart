@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
 
@@ -352,6 +354,58 @@ class AppDatabase {
       'value': '1',
       'updated_at': DateTime.now().millisecondsSinceEpoch,
     });
+  }
+
+  /// Atomically swaps the live database for a prepared compact snapshot.
+  /// The original file is retained until the replacement successfully opens.
+  Future<void> replaceWithSnapshot(String snapshotPath) async {
+    final currentPath = await databaseFilePath;
+    final snapshot = File(snapshotPath);
+    if (!await snapshot.exists()) {
+      throw StateError('Файл компактной базы данных не найден');
+    }
+    final original = File(currentPath);
+    if (!await original.exists()) {
+      throw StateError('Исходная база данных не найдена');
+    }
+    final backupPath =
+        '$currentPath.before_compaction_${DateTime.now().microsecondsSinceEpoch}';
+    final backup = File(backupPath);
+    final current = _pending;
+    if (current != null) {
+      final db = await current;
+      final checkpoint = await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+      final busy = checkpoint.isEmpty
+          ? 0
+          : (checkpoint.first.values.first as num?)?.toInt() ?? 0;
+      if (busy != 0) {
+        throw StateError('База данных занята и не может быть оптимизирована');
+      }
+      await db.close();
+    }
+    _pending = null;
+    try {
+      await original.rename(backupPath);
+      await snapshot.rename(currentPath);
+      _pending = _open();
+      await _pending;
+      await _deleteDatabaseSidecars(backupPath);
+      if (await backup.exists()) await backup.delete();
+    } catch (_) {
+      _pending = null;
+      final replacement = File(currentPath);
+      if (await replacement.exists()) await replacement.delete();
+      if (await backup.exists()) await backup.rename(currentPath);
+      await _deleteDatabaseSidecars(backupPath);
+      rethrow;
+    }
+  }
+
+  Future<void> _deleteDatabaseSidecars(String path) async {
+    for (final suffix in ['-wal', '-shm']) {
+      final file = File('$path$suffix');
+      if (await file.exists()) await file.delete();
+    }
   }
 
   Future<void> close() async {
