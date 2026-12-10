@@ -163,7 +163,8 @@ class ApiTaskRepository {
     // Successful payloads are delivered to waiting callers in memory by the
     // dispatcher. Persisting them here duplicated large MoySklad responses in
     // both api_tasks and api_task_attempts and could exhaust device storage.
-    final safeResponse = status == ApiTaskStatus.succeeded || response == null
+    final safeResponseExcerpt =
+        status == ApiTaskStatus.succeeded || response == null
         ? null
         : _safeText(jsonEncode(_redactMap(response)));
     final effectiveStatus =
@@ -194,7 +195,7 @@ class ApiTaskRepository {
           'safe_error_message': safeErrorMessage == null
               ? null
               : _safeText(safeErrorMessage),
-          'response_excerpt': safeResponse,
+          'response_excerpt': safeResponseExcerpt,
         },
         where: 'task_id = ? AND attempt_number = ?',
         whereArgs: [taskId, attemptNumber],
@@ -203,7 +204,9 @@ class ApiTaskRepository {
         'api_tasks',
         {
           'status': stored,
-          'response_json': safeResponse,
+          // Full responses are never persisted; callers receive success payloads
+          // directly from the dispatcher and errors use safe diagnostic fields.
+          'response_json': null,
           'next_attempt_at': effectiveStatus == ApiTaskStatus.retryWait
               ? nextAttemptAt?.millisecondsSinceEpoch
               : null,
