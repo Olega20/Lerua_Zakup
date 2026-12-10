@@ -258,8 +258,11 @@ class BackupService {
           final table = row['name'] as String;
           if (excluded.contains(table)) continue;
           final quoted = '"${table.replaceAll('"', '""')}"';
+          final insertMode = table == 'schema_migrations'
+              ? 'INSERT OR REPLACE'
+              : 'INSERT';
           await txn.execute(
-            'INSERT INTO main.$quoted SELECT * FROM source.$quoted',
+            '$insertMode INTO main.$quoted SELECT * FROM source.$quoted',
           );
         }
         if (includeQueueData) {
