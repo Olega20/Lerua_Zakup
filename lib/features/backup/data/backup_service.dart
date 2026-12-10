@@ -158,6 +158,13 @@ class BackupService {
     final now = DateTime.now();
     final name =
         'lerua_zakup_${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}${now.millisecond.toString().padLeft(3, '0')}.db';
+    // Compact first so the temporary backup snapshot does not compete with
+    // the old multi-gigabyte database for the last free megabytes.
+    try {
+      await _compactDatabasePreservingIncompleteTasks();
+    } catch (error) {
+      await _recordError('Оптимизация локальной базы данных', error);
+    }
     final snapshotPath = await _createFilteredBackupSnapshot();
     String? uri;
     try {
@@ -207,13 +214,6 @@ class BackupService {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     await _rotate(folder);
     await _pruneAfterBackup(now);
-    // The filtered backup is already safe. Compact the live database as well
-    // so old multi-gigabyte successful responses are physically reclaimed.
-    try {
-      await _compactDatabasePreservingIncompleteTasks();
-    } catch (error) {
-      await _recordError('Оптимизация локальной базы данных', error);
-    }
     return name;
   }
 
