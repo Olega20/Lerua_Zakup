@@ -78,6 +78,39 @@ void main() {
         'is_archived': 0,
         'is_present': 1,
       });
+      await db.insert('api_tasks', {
+        'task_uid': 'queue-success',
+        'task_type': 'products',
+        'logical_queue': 'catalog',
+        'status': 'succeeded',
+        'fifo_sequence': 1,
+        'request_json': '{"method":"GET","path":"/entity/product"}',
+        'response_json': '{"huge":"payload"}',
+        'attempts_count': 1,
+        'created_at': 1,
+        'updated_at': 2,
+      });
+      final taskId = (await db.query('api_tasks')).single['id'] as int;
+      await db.insert('api_task_attempts', {
+        'task_id': taskId,
+        'attempt_number': 1,
+        'started_at': 1,
+        'finished_at': 2,
+        'outcome': 'succeeded',
+        'response_excerpt': '{"huge":"payload"}',
+      });
+      await db.insert('api_task_events', {
+        'task_id': taskId,
+        'event_type': 'created',
+        'message': 'created',
+        'created_at': 1,
+      });
+      await db.insert('api_queue_state', {
+        'logical_queue': 'catalog',
+        'is_paused': 0,
+        'updated_at': 1,
+      });
+
       final service = BackupService(database: database);
       expect(await service.folderUri(), 'content://test/tree');
       expect(await service.journalRetentionDays(), 30);
@@ -88,6 +121,20 @@ void main() {
       expect(backupBytes, isNotNull);
       expect(targetFolders, contains('content://test/tree'));
       expect(utf8.decode(backupBytes!.take(15).toList()), 'SQLite format 3');
+      final filteredPath =
+          '${directory.path}${Platform.pathSeparator}filtered-backup.db';
+      await File(filteredPath).writeAsBytes(backupBytes!, flush: true);
+      final filtered = await databaseFactoryFfi.openDatabase(filteredPath);
+      expect(await filtered.query('products'), hasLength(1));
+      expect(await filtered.rawQuery('SELECT COUNT(*) AS c FROM api_tasks')
+          .then((rows) => rows.single['c']), 0);
+      expect(await filtered.rawQuery('SELECT COUNT(*) AS c FROM api_task_attempts')
+          .then((rows) => rows.single['c']), 0);
+      expect(await filtered.rawQuery('SELECT COUNT(*) AS c FROM api_task_events')
+          .then((rows) => rows.single['c']), 0);
+      await filtered.close();
+      expect(await db.query('api_tasks'), hasLength(1));
+      expect(await db.query('api_task_attempts'), hasLength(1));
       expect(await service.lastBackupAt(), isNotNull);
       await service.shareBackup(backupName);
 
