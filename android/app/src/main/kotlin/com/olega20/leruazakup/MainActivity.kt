@@ -56,6 +56,30 @@ class MainActivity : FlutterActivity() {
                             result.error("storage_unavailable", error.message, null)
                         }
                     }
+                    "getStorageBreakdown" -> {
+                        Thread {
+                            try {
+                                val backupDirectory = File(filesDir, "backups")
+                                val databaseDirectory = getDatabasePath("lerua_zakup.db").parentFile
+                                val categories = listOf(
+                                    mapOf("name" to "База данных", "description" to "SQLite, включая файлы WAL и SHM", "bytes" to directorySize(databaseDirectory)),
+                                    mapOf("name" to "Резервные копии", "description" to "Локальные копии внутри приложения", "bytes" to directorySize(backupDirectory)),
+                                    mapOf("name" to "Файлы приложения", "description" to "Внутренние документы и служебные файлы", "bytes" to directorySize(filesDir, setOf(backupDirectory.absolutePath))),
+                                    mapOf("name" to "Настройки", "description" to "Shared Preferences", "bytes" to directorySize(File(applicationInfo.dataDir, "shared_prefs"))),
+                                    mapOf("name" to "Кэш", "description" to "Временные файлы", "bytes" to directorySize(cacheDir) + directorySize(codeCacheDir)),
+                                    mapOf("name" to "Служебные данные", "description" to "No-backup и файлы приложения на внешнем накопителе", "bytes" to directorySize(noBackupFilesDir) + (getExternalFilesDir(null)?.let { directorySize(it) } ?: 0L))
+                                )
+                                val total = categories.sumOf { (it["bytes"] as Number).toLong() }
+                                runOnUiThread {
+                                    result.success(mapOf("totalBytes" to total, "categories" to categories))
+                                }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error("storage_scan_failed", error.message ?: error.javaClass.simpleName, null)
+                                }
+                            }
+                        }.start()
+                    }
                     "chooseBackupFolder" -> {
                         backupFolderResult = result
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -328,6 +352,17 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun directorySize(directory: File?, excludedPaths: Set<String> = emptySet()): Long {
+        if (directory == null || !directory.exists()) return 0L
+        if (directory.absolutePath in excludedPaths) return 0L
+        if (directory.isFile) return directory.length()
+        return directory.listFiles()?.sumOf { child ->
+            if (child.absolutePath in excludedPaths) 0L
+            else if (child.isDirectory) directorySize(child, excludedPaths)
+            else child.length()
+        } ?: 0L
     }
 
     private fun verifyBackupDatabase(uri: Uri): Long {
