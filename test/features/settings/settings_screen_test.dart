@@ -141,7 +141,7 @@ void main() {
     await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(find.text('Занимаемое место'), findsOneWidget);
-    expect(find.text('1.00 ГБ'), findsOneWidget);
+    expect(find.text('1.00 ГБ'), findsNWidgets(2));
     expect(find.text('База данных'), findsOneWidget);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
