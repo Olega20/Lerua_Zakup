@@ -179,25 +179,30 @@ void main() {
       // AppDatabase migrations and must never replace the working database.
       final missingTablePath = '${directory.path}/missing-table.db';
       await File(missingTablePath).writeAsBytes(validBackupBytes, flush: true);
-      final missingTableDb = await databaseFactoryFfi.openDatabase(missingTablePath);
+      final missingTableDb = await databaseFactoryFfi.openDatabase(
+        missingTablePath,
+      );
       await missingTableDb.execute('DROP TABLE business_operation_lines');
       await missingTableDb.close();
       backupBytes = await File(missingTablePath).readAsBytes();
-      await (await database.database).update(
-        'products',
-        {'name': 'Оригинальная база сохранена'},
-      );
+      await (await database.database).update('products', {
+        'name': 'Оригинальная база сохранена',
+      });
       await expectLater(
         service.restoreSelectedBackup(),
         throwsA(isA<FormatException>()),
       );
-      final afterMissingTable = await (await database.database).query('products');
+      final afterMissingTable = await (await database.database).query(
+        'products',
+      );
       expect(afterMissingTable.single['name'], 'Оригинальная база сохранена');
 
       // SQLite integrity_check alone does not detect orphaned foreign keys.
       final brokenLinksPath = '${directory.path}/broken-links.db';
       await File(brokenLinksPath).writeAsBytes(validBackupBytes, flush: true);
-      final brokenLinksDb = await databaseFactoryFfi.openDatabase(brokenLinksPath);
+      final brokenLinksDb = await databaseFactoryFfi.openDatabase(
+        brokenLinksPath,
+      );
       await brokenLinksDb.execute(
         'INSERT INTO product_storage_assignments '
         '(product_id, warehouse_id, storage_location_id, assigned_at) '
@@ -209,7 +214,9 @@ void main() {
         service.restoreSelectedBackup(),
         throwsA(isA<FormatException>()),
       );
-      final afterBrokenLinks = await (await database.database).query('products');
+      final afterBrokenLinks = await (await database.database).query(
+        'products',
+      );
       expect(afterBrokenLinks.single['name'], 'Оригинальная база сохранена');
     } finally {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

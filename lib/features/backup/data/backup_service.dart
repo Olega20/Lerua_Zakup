@@ -575,21 +575,42 @@ class BackupService {
     });
   }
 
-
   static const _requiredBackupTables = <String>{
-    'schema_migrations', 'app_settings', 'sync_runs', 'products', 'warehouses',
-    'storage_locations', 'product_storage_assignments', 'product_warehouse_stock',
-    'organizations', 'payment_methods', 'suppliers', 'product_supplier_assignments',
-    'inventory_sessions', 'inventory_lines', 'business_operations',
-    'business_operation_lines', 'custom_units', 'product_custom_units',
-    'product_transfer_source_preferences', 'business_operation_supplier_cards',
-    'warehouse_journal_entries', 'warehouse_journal_events', 'api_tasks',
-    'api_task_attempts', 'api_task_events', 'api_queue_state',
-    'journal_api_task_links', 'warehouse_log',
+    'schema_migrations',
+    'app_settings',
+    'sync_runs',
+    'products',
+    'warehouses',
+    'storage_locations',
+    'product_storage_assignments',
+    'product_warehouse_stock',
+    'organizations',
+    'payment_methods',
+    'suppliers',
+    'product_supplier_assignments',
+    'inventory_sessions',
+    'inventory_lines',
+    'business_operations',
+    'business_operation_lines',
+    'custom_units',
+    'product_custom_units',
+    'product_transfer_source_preferences',
+    'business_operation_supplier_cards',
+    'warehouse_journal_entries',
+    'warehouse_journal_events',
+    'api_tasks',
+    'api_task_attempts',
+    'api_task_events',
+    'api_queue_state',
+    'journal_api_task_links',
+    'warehouse_log',
   };
   static const _filteredQueueTables = <String>{
-    'api_tasks', 'api_task_attempts', 'api_task_events',
-    'api_queue_state', 'journal_api_task_links',
+    'api_tasks',
+    'api_task_attempts',
+    'api_task_events',
+    'api_queue_state',
+    'journal_api_task_links',
   };
 
   Future<Database> _openValidationDatabase(String path) {
@@ -610,7 +631,8 @@ class BackupService {
     final check = await _openValidationDatabase(path);
     try {
       final integrity = await check.rawQuery('PRAGMA integrity_check');
-      if (integrity.isEmpty || integrity.any((row) => row.values.first != 'ok')) {
+      if (integrity.isEmpty ||
+          integrity.any((row) => row.values.first != 'ok')) {
         throw const FormatException('Проверка целостности SQLite не пройдена');
       }
       final tables = await check.rawQuery(
@@ -672,18 +694,36 @@ class BackupService {
       for (final table in sourceNames) {
         if (_filteredQueueTables.contains(table)) continue;
         final quoted = '"${table.replaceAll('"', '""')}"';
-        final sourceColumns = await check.rawQuery('PRAGMA source.table_info($quoted)');
-        final targetColumns = await check.rawQuery('PRAGMA main.table_info($quoted)');
-        final sourceColumnNames = sourceColumns.map((r) => r['name'] as String).toList();
-        final targetColumnNames = targetColumns.map((r) => r['name'] as String).toList();
+        final sourceColumns = await check.rawQuery(
+          'PRAGMA source.table_info($quoted)',
+        );
+        final targetColumns = await check.rawQuery(
+          'PRAGMA main.table_info($quoted)',
+        );
+        final sourceColumnNames = sourceColumns
+            .map((r) => r['name'] as String)
+            .toList();
+        final targetColumnNames = targetColumns
+            .map((r) => r['name'] as String)
+            .toList();
         if (sourceColumnNames.isEmpty ||
             sourceColumnNames.length != targetColumnNames.length ||
-            sourceColumnNames.asMap().entries.any((e) => targetColumnNames[e.key] != e.value)) {
-          throw FormatException('Структура таблицы $table не совпадает с исходной базой');
+            sourceColumnNames.asMap().entries.any(
+              (e) => targetColumnNames[e.key] != e.value,
+            )) {
+          throw FormatException(
+            'Структура таблицы $table не совпадает с исходной базой',
+          );
         }
-        final columns = sourceColumnNames.map((n) => '"${n.replaceAll('"', '""')}"').join(',');
-        final sourceCount = await check.rawQuery('SELECT COUNT(*) AS count FROM source.$quoted');
-        final targetCount = await check.rawQuery('SELECT COUNT(*) AS count FROM main.$quoted');
+        final columns = sourceColumnNames
+            .map((n) => '"${n.replaceAll('"', '""')}"')
+            .join(',');
+        final sourceCount = await check.rawQuery(
+          'SELECT COUNT(*) AS count FROM source.$quoted',
+        );
+        final targetCount = await check.rawQuery(
+          'SELECT COUNT(*) AS count FROM main.$quoted',
+        );
         if (sourceCount.single['count'] != targetCount.single['count']) {
           throw FormatException(
             'Потеряны записи таблицы $table: исходно ${sourceCount.single['count']}, '
@@ -698,18 +738,26 @@ class BackupService {
         );
         if ((missingRows.single['count'] as num).toInt() != 0 ||
             (extraRows.single['count'] as num).toInt() != 0) {
-          throw FormatException('Содержимое таблицы $table не совпадает с исходной базой');
+          throw FormatException(
+            'Содержимое таблицы $table не совпадает с исходной базой',
+          );
         }
       }
 
       if (includeQueueData) {
-        const retained = "'pending','running','retry_wait','uncertain','failed'";
+        const retained =
+            "'pending','running','retry_wait','uncertain','failed'";
         final checks = <String, String>{
-          'api_tasks': "SELECT COUNT(*) AS count FROM source.api_tasks WHERE status IN ($retained)",
-          'api_task_attempts': "SELECT COUNT(*) AS count FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retained) AND a.outcome <> 'succeeded'",
-          'api_task_events': "SELECT COUNT(*) AS count FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retained)",
-          'api_queue_state': 'SELECT COUNT(*) AS count FROM source.api_queue_state',
-          'journal_api_task_links': "SELECT COUNT(*) AS count FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retained)",
+          'api_tasks':
+              "SELECT COUNT(*) AS count FROM source.api_tasks WHERE status IN ($retained)",
+          'api_task_attempts':
+              "SELECT COUNT(*) AS count FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retained) AND a.outcome <> 'succeeded'",
+          'api_task_events':
+              "SELECT COUNT(*) AS count FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retained)",
+          'api_queue_state':
+              'SELECT COUNT(*) AS count FROM source.api_queue_state',
+          'journal_api_task_links':
+              "SELECT COUNT(*) AS count FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retained)",
         };
         for (final entry in checks.entries) {
           final sourceCount = await check.rawQuery(entry.value);
@@ -723,16 +771,26 @@ class BackupService {
           }
         }
       }
-      final sourceForeignKeys = await check.rawQuery('PRAGMA source.foreign_key_check');
+      final sourceForeignKeys = await check.rawQuery(
+        'PRAGMA source.foreign_key_check',
+      );
       if (sourceForeignKeys.isNotEmpty) {
-        throw const FormatException('В исходной базе уже есть нарушенные внешние связи');
+        throw const FormatException(
+          'В исходной базе уже есть нарушенные внешние связи',
+        );
       }
-      final targetForeignKeys = await check.rawQuery('PRAGMA main.foreign_key_check');
+      final targetForeignKeys = await check.rawQuery(
+        'PRAGMA main.foreign_key_check',
+      );
       if (targetForeignKeys.isNotEmpty) {
-        throw const FormatException('В резервной копии обнаружены потерянные внешние связи');
+        throw const FormatException(
+          'В резервной копии обнаружены потерянные внешние связи',
+        );
       }
     } finally {
-      try { await check.execute('DETACH DATABASE source'); } catch (_) {}
+      try {
+        await check.execute('DETACH DATABASE source');
+      } catch (_) {}
       await check.close();
     }
   }
