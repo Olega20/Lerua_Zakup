@@ -23,6 +23,7 @@ class SettingsScreen extends StatefulWidget {
 
   final SettingsRepository repository;
   final String appVersion;
+  final ApiTaskDispatcher? api;
   final ValueChanged<ThemeMode> onThemeChanged;
   final ValueChanged<Color>? onSeedColorChanged;
   final VoidCallback? onTokenSaved;
