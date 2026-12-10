@@ -160,9 +160,12 @@ class ApiTaskRepository {
       );
     }
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
-    final safeResponse = response == null
+    // Successful payloads are delivered to waiting callers in memory by the
+    // dispatcher. Persisting them here duplicated large MoySklad responses in
+    // both api_tasks and api_task_attempts and could exhaust device storage.
+    final safeResponse = status == ApiTaskStatus.succeeded || response == null
         ? null
-        : jsonEncode(_redactMap(response));
+        : _safeText(jsonEncode(_redactMap(response)));
     final effectiveStatus =
         status == ApiTaskStatus.retryWait && attemptNumber >= 3
         ? ApiTaskStatus.failed
