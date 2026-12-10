@@ -135,7 +135,7 @@ void main() {
       safeErrorMessage: 'Request failed',
     );
     final saved = (await repository.listTasks()).single;
-    expect(saved.response, isNull);
+    expect(saved.response, {'result': 'ok'});
     final history = await repository.taskHistory(saved.id);
     final excerpt = history['attempts']!.single['response_excerpt'] as String;
     expect(excerpt, contains('"result":"ok"'));
