@@ -623,7 +623,10 @@ class BackupService {
     );
   }
 
-  Future<void> _validateBackupDatabaseFile(String path) async {
+  Future<void> _validateBackupDatabaseFile(
+    String path, {
+    String? expectedSchemaPath,
+  }) async {
     final file = File(path);
     if (!await file.exists() || await file.length() == 0) {
       throw const FormatException('Файл резервной копии отсутствует или пуст');
@@ -655,6 +658,39 @@ class BackupService {
           'Неподдерживаемая версия структуры базы данных: ${schemaVersion ?? 'не определена'}',
         );
       }
+
+      if (expectedSchemaPath != null && expectedSchemaPath != path) {
+        await check.execute(
+          'ATTACH DATABASE ? AS expected_schema',
+          [expectedSchemaPath],
+        );
+        try {
+          final expectedObjects = await check.rawQuery(
+            "SELECT type,name,sql FROM expected_schema.sqlite_master "
+            "WHERE type IN ('table','index','view','trigger') "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY type,name",
+          );
+          final actualObjects = await check.rawQuery(
+            "SELECT type,name,sql FROM main.sqlite_master "
+            "WHERE type IN ('table','index','view','trigger') "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY type,name",
+          );
+          if (expectedObjects.length != actualObjects.length ||
+              expectedObjects.asMap().entries.any((entry) {
+                final actual = actualObjects[entry.key];
+                final expected = entry.value;
+                return actual['type'] != expected['type'] ||
+                    actual['name'] != expected['name'] ||
+                    actual['sql'] != expected['sql'];
+              })) {
+            throw const FormatException(
+              'Структура таблиц, индексов или ограничений резервной копии не совпадает с текущей базой',
+            );
+          }
+        } finally {
+          await check.execute('DETACH DATABASE expected_schema');
+        }
+      }
       final foreignKeyErrors = await check.rawQuery('PRAGMA foreign_key_check');
       if (foreignKeyErrors.isNotEmpty) {
         final first = foreignKeyErrors.first;
@@ -673,7 +709,10 @@ class BackupService {
     String sourcePath, {
     required bool includeQueueData,
   }) async {
-    await _validateBackupDatabaseFile(snapshotPath);
+    await _validateBackupDatabaseFile(
+      snapshotPath,
+      expectedSchemaPath: sourcePath,
+    );
     final check = await _openValidationDatabase(snapshotPath);
     try {
       await check.execute('ATTACH DATABASE ? AS source', [sourcePath]);
@@ -832,7 +871,10 @@ class BackupService {
     }
     try {
       // Validate without AppDatabase: migrations must not mask a broken file.
-      await _validateBackupDatabaseFile(temp.path);
+      await _validateBackupDatabaseFile(
+        temp.path,
+        expectedSchemaPath: await database.databaseFilePath,
+      );
       await database.close();
       final target = await database.databaseFilePath;
       final backup = File('$target.pre_restore');
@@ -847,7 +889,10 @@ class BackupService {
         // Close AppDatabase before opening the same path with the raw
         // validator; sqflite factories may reuse the same native connection.
         await database.close();
-        await _validateBackupDatabaseFile(target);
+        await _validateBackupDatabaseFile(
+          target,
+          expectedSchemaPath: await backup.exists() ? backup.path : null,
+        );
         await database.database;
         // Keep the original until the replacement has passed final validation.
         if (await backup.exists()) await backup.delete();
