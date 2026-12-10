@@ -155,59 +155,55 @@ class BackupService {
     if (folder == null) {
       throw StateError('Сначала выберите папку резервного копирования');
     }
-    final db = await _db;
-    final checkpoint = await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
-    final busy = checkpoint.isEmpty
-        ? 0
-        : (checkpoint.first.values.first as num?)?.toInt() ?? 0;
-    if (busy != 0) {
-      throw StateError(
-        'База данных занята и не может быть безопасно скопирована',
-      );
-    }
-    final path = await database.databaseFilePath;
-    final source = File(path);
-    if (!await source.exists()) {
-      throw StateError('Файл базы данных не найден');
-    }
     final now = DateTime.now();
     final name =
         'lerua_zakup_${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}${now.millisecond.toString().padLeft(3, '0')}.db';
-    final sourceBytes = await source.length();
-    await _ensureAvailableBackupSpace(folder, sourceBytes);
+    final snapshotPath = await _createFilteredBackupSnapshot();
     String? uri;
-    while (uri == null) {
-      try {
-        final writtenUri = await _channel.invokeMethod<String>(
-          'writeBackupFileFromPath',
-          {'folderUri': folder, 'fileName': name, 'sourcePath': path},
-        );
-        if (writtenUri == null) {
-          throw StateError('Не удалось сохранить резервную копию');
-        }
-        uri = writtenUri;
-      } catch (error) {
-        if (!_isNoSpaceError(error) || !await _deleteOldestBackup()) {
-          rethrow;
-        }
-      }
-    }
     try {
-      final verifiedBytes = await _channel.invokeMethod<int>(
-        'verifyBackupFile',
-        {'uri': uri},
-      );
-      if (verifiedBytes != null &&
-          verifiedBytes >= 0 &&
-          verifiedBytes != sourceBytes) {
-        throw FormatException(
-          'Размер резервной копии не совпадает с размером базы данных',
-        );
+      final snapshot = File(snapshotPath);
+      final snapshotBytes = await snapshot.length();
+      await _ensureAvailableBackupSpace(folder, snapshotBytes);
+      while (uri == null) {
+        try {
+          final writtenUri = await _channel.invokeMethod<String>(
+            'writeBackupFileFromPath',
+            {
+              'folderUri': folder,
+              'fileName': name,
+              'sourcePath': snapshotPath,
+            },
+          );
+          if (writtenUri == null) {
+            throw StateError('Не удалось сохранить резервную копию');
+          }
+          uri = writtenUri;
+        } catch (error) {
+          if (!_isNoSpaceError(error) || !await _deleteOldestBackup()) {
+            rethrow;
+          }
+        }
       }
-    } catch (_) {
-      await _channel.invokeMethod<bool>('deleteBackupFile', {'uri': uri});
-      rethrow;
+      try {
+        final verifiedBytes = await _channel.invokeMethod<int>(
+          'verifyBackupFile',
+          {'uri': uri},
+        );
+        if (verifiedBytes != null &&
+            verifiedBytes >= 0 &&
+            verifiedBytes != snapshotBytes) {
+          throw FormatException(
+            'Размер резервной копии не совпадает с размером базы данных',
+          );
+        }
+      } catch (_) {
+        await _channel.invokeMethod<bool>('deleteBackupFile', {'uri': uri});
+        rethrow;
+      }
+    } finally {
+      await _deleteSnapshotFiles(snapshotPath);
     }
+    final db = await _db;
     await db.insert('app_settings', {
       'key': 'backup_last_success_at',
       'value': '${now.millisecondsSinceEpoch}',
@@ -216,6 +212,69 @@ class BackupService {
     await _rotate(folder);
     await _pruneAfterBackup(now);
     return name;
+  }
+
+  /// Builds a small, consistent SQLite snapshot instead of copying the live
+  /// database (which can contain gigabytes of disposable API queue payloads).
+  Future<String> _createFilteredBackupSnapshot() async {
+    final sourceDb = await _db;
+    final checkpoint = await sourceDb.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    final busy = checkpoint.isEmpty
+        ? 0
+        : (checkpoint.first.values.first as num?)?.toInt() ?? 0;
+    if (busy != 0) {
+      throw StateError(
+        'База данных занята и не может быть безопасно скопирована',
+      );
+    }
+    final sourcePath = await database.databaseFilePath;
+    if (!await File(sourcePath).exists()) {
+      throw StateError('Файл базы данных не найден');
+    }
+    final snapshotPath =
+        '$sourcePath.backup_snapshot_${DateTime.now().microsecondsSinceEpoch}.db';
+    final snapshotDatabase = database.atPath(snapshotPath);
+    try {
+      final targetDb = await snapshotDatabase.database;
+      await targetDb.execute('ATTACH DATABASE ? AS source', [sourcePath]);
+      await targetDb.transaction((txn) async {
+        await txn.execute('PRAGMA defer_foreign_keys = ON');
+        final tables = await txn.rawQuery(
+          "SELECT name FROM source.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        );
+        const excluded = {
+          'api_tasks',
+          'api_task_attempts',
+          'api_task_events',
+          'api_queue_state',
+          'journal_api_task_links',
+        };
+        for (final row in tables) {
+          final table = row['name'] as String;
+          if (excluded.contains(table)) continue;
+          final quoted = '"${table.replaceAll('"', '""')}"';
+          await txn.execute(
+            'INSERT INTO main.$quoted SELECT * FROM source.$quoted',
+          );
+        }
+      });
+      await targetDb.execute('DETACH DATABASE source');
+      await targetDb.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+      await targetDb.rawQuery('PRAGMA journal_mode=DELETE');
+      await snapshotDatabase.close();
+      return snapshotPath;
+    } catch (_) {
+      await snapshotDatabase.close();
+      await _deleteSnapshotFiles(snapshotPath);
+      rethrow;
+    }
+  }
+
+  Future<void> _deleteSnapshotFiles(String path) async {
+    for (final suffix in ['', '-wal', '-shm']) {
+      final file = File('$path$suffix');
+      if (await file.exists()) await file.delete();
+    }
   }
 
   Future<List<Map<String, dynamic>>> backups() async {
