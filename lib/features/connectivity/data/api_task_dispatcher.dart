@@ -403,6 +403,10 @@ class ApiTaskDispatcher {
     Map<String, String> query = const {},
     Duration timeout = const Duration(minutes: 3),
   }) async {
+    final resultCompleter = _requestResults.putIfAbsent(
+      uid,
+      Completer<Map<String, Object?>>.new,
+    );
     await enqueueGet(
       uid: uid,
       type: type,
@@ -415,7 +419,11 @@ class ApiTaskDispatcher {
       final task = await repository.getTaskByUid(uid);
       if (task != null) {
         if (task.status == ApiTaskStatus.succeeded) {
-          return task.response ?? <String, Object?>{};
+          final storedResponse = task.response;
+          if (storedResponse != null) return storedResponse;
+          final response = await resultCompleter.future;
+          _requestResults.remove(uid);
+          return response;
         }
         if (task.status == ApiTaskStatus.failed ||
             task.status == ApiTaskStatus.uncertain ||
@@ -447,6 +455,10 @@ class ApiTaskDispatcher {
     required Map<String, Object?> body,
     Duration timeout = const Duration(minutes: 3),
   }) async {
+    final resultCompleter = _requestResults.putIfAbsent(
+      uid,
+      Completer<Map<String, Object?>>.new,
+    );
     await enqueuePost(
       uid: uid,
       type: type,
@@ -459,7 +471,11 @@ class ApiTaskDispatcher {
       final task = await repository.getTaskByUid(uid);
       if (task != null) {
         if (task.status == ApiTaskStatus.succeeded) {
-          return task.response ?? <String, Object?>{};
+          final storedResponse = task.response;
+          if (storedResponse != null) return storedResponse;
+          final response = await resultCompleter.future;
+          _requestResults.remove(uid);
+          return response;
         }
         if (task.status == ApiTaskStatus.failed ||
             task.status == ApiTaskStatus.uncertain ||
@@ -491,6 +507,10 @@ class ApiTaskDispatcher {
     required Map<String, Object?> body,
     Duration timeout = const Duration(minutes: 3),
   }) async {
+    final resultCompleter = _requestResults.putIfAbsent(
+      uid,
+      Completer<Map<String, Object?>>.new,
+    );
     await enqueuePut(
       uid: uid,
       type: type,
@@ -503,7 +523,11 @@ class ApiTaskDispatcher {
       final task = await repository.getTaskByUid(uid);
       if (task == null) throw StateError('Задача PUT потеряна из очереди');
       if (task.status == ApiTaskStatus.succeeded) {
-        return task.response ?? <String, Object?>{};
+        final storedResponse = task.response;
+          if (storedResponse != null) return storedResponse;
+          final response = await resultCompleter.future;
+          _requestResults.remove(uid);
+          return response;
       }
       if (task.status == ApiTaskStatus.failed ||
           task.status == ApiTaskStatus.uncertain ||
