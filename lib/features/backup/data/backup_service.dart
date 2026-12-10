@@ -219,7 +219,9 @@ class BackupService {
 
   /// Builds a small, consistent SQLite snapshot instead of copying the live
   /// database (which can contain gigabytes of disposable API queue payloads).
-  Future<String> _createFilteredBackupSnapshot({bool includeQueueData = false}) async {
+  Future<String> _createFilteredBackupSnapshot({
+    bool includeQueueData = false,
+  }) async {
     final sourceDb = await _db;
     final checkpoint = await sourceDb.rawQuery('PRAGMA wal_checkpoint(FULL)');
     final busy = checkpoint.isEmpty
@@ -261,7 +263,8 @@ class BackupService {
           );
         }
         if (includeQueueData) {
-          const retainedStatuses = "'pending','running','retry_wait','uncertain','failed'";
+          const retainedStatuses =
+              "'pending','running','retry_wait','uncertain','failed'";
           await txn.execute(
             "INSERT INTO main.api_tasks SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,CASE WHEN length(response_json)>2000 THEN substr(response_json,1,2000) ELSE response_json END,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM source.api_tasks WHERE status IN ($retainedStatuses)",
           );
@@ -271,7 +274,9 @@ class BackupService {
           await txn.execute(
             "INSERT INTO main.api_task_events SELECT e.* FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retainedStatuses)",
           );
-          await txn.execute('INSERT INTO main.api_queue_state SELECT * FROM source.api_queue_state');
+          await txn.execute(
+            'INSERT INTO main.api_queue_state SELECT * FROM source.api_queue_state',
+          );
           await txn.execute(
             "INSERT INTO main.journal_api_task_links SELECT l.* FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retainedStatuses)",
           );
