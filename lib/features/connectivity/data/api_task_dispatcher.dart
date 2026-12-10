@@ -270,7 +270,7 @@ class ApiTaskDispatcher {
           break;
         }
         if (result.isSuccess) {
-          _deliverRequestResult(claim.task.uid, result.data);
+          _deliverRequestResult(claim.task.uid, result.data ?? <String, Object?>{});
           await repository.finishAttempt(
             taskId: claim.task.id,
             attemptNumber: claim.attemptNumber,
