@@ -163,10 +163,7 @@ class ApiTaskRepository {
     // Successful payloads are delivered to waiting callers in memory by the
     // dispatcher. Persisting them here duplicated large MoySklad responses in
     // both api_tasks and api_task_attempts and could exhaust device storage.
-    final safeResponseExcerpt =
-        status == ApiTaskStatus.succeeded || response == null
-        ? null
-        : _safeText(jsonEncode(_redactMap(response)));
+    final safeResponseJson = _safeResponseJson(status, response);
     final effectiveStatus =
         status == ApiTaskStatus.retryWait && attemptNumber >= 3
         ? ApiTaskStatus.failed
@@ -195,7 +192,7 @@ class ApiTaskRepository {
           'safe_error_message': safeErrorMessage == null
               ? null
               : _safeText(safeErrorMessage),
-          'response_excerpt': safeResponseExcerpt,
+          'response_excerpt': safeResponseJson,
         },
         where: 'task_id = ? AND attempt_number = ?',
         whereArgs: [taskId, attemptNumber],
@@ -204,9 +201,9 @@ class ApiTaskRepository {
         'api_tasks',
         {
           'status': stored,
-          // Full responses are never persisted; callers receive success payloads
-          // directly from the dispatcher and errors use safe diagnostic fields.
-          'response_json': null,
+          // Successful payloads are never persisted. Error bodies are kept only
+          // as valid, redacted JSON capped at 2 KB for diagnostics.
+          'response_json': safeResponseJson,
           'next_attempt_at': effectiveStatus == ApiTaskStatus.retryWait
               ? nextAttemptAt?.millisecondsSinceEpoch
               : null,
@@ -850,6 +847,19 @@ class ApiTaskRepository {
       value != null && RegExp(r'^[A-Za-z0-9_.-]{1,64}$').hasMatch(value)
       ? value
       : null;
+
+  String? _safeResponseJson(
+    ApiTaskStatus status,
+    Map<String, Object?>? response,
+  ) {
+    if (status == ApiTaskStatus.succeeded || response == null) return null;
+    final encoded = jsonEncode(_redactMap(response));
+    if (encoded.length <= 2000) return encoded;
+    return jsonEncode({
+      'truncated': true,
+      'excerpt': encoded.substring(0, 1500),
+    });
+  }
 
   String _safeText(String value) {
     final safe = value
