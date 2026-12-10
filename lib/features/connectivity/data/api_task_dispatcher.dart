@@ -524,10 +524,10 @@ class ApiTaskDispatcher {
       if (task == null) throw StateError('Задача PUT потеряна из очереди');
       if (task.status == ApiTaskStatus.succeeded) {
         final storedResponse = task.response;
-          if (storedResponse != null) return storedResponse;
-          final response = await resultCompleter.future;
-          _requestResults.remove(uid);
-          return response;
+        if (storedResponse != null) return storedResponse;
+        final response = await resultCompleter.future;
+        _requestResults.remove(uid);
+        return response;
       }
       if (task.status == ApiTaskStatus.failed ||
           task.status == ApiTaskStatus.uncertain ||
