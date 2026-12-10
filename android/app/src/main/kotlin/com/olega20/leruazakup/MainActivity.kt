@@ -340,12 +340,24 @@ class MainActivity : FlutterActivity() {
                             try {
                                 val destination = File(destinationPath)
                                 destination.parentFile?.mkdirs()
-                                contentResolver.openInputStream(uri)?.use { input ->
+                                val input = if (uri.scheme == "app-backup") {
+                                    val name = uri.lastPathSegment
+                                        ?: throw IllegalArgumentException("Некорректное имя резервной копии")
+                                    val source = File(File(filesDir, "backups"), name)
+                                    if (!source.isFile) {
+                                        throw IllegalStateException("Резервная копия не найдена")
+                                    }
+                                    FileInputStream(source)
+                                } else {
+                                    contentResolver.openInputStream(uri)
+                                        ?: throw IllegalStateException("Не удалось открыть файл резервной копии")
+                                }
+                                input.use { source ->
                                     FileOutputStream(destination).use { output ->
-                                        input.copyTo(output, 64 * 1024)
+                                        source.copyTo(output, 64 * 1024)
                                         output.fd.sync()
                                     }
-                                } ?: throw IllegalStateException("Не удалось открыть файл резервной копии")
+                                }
                                 val length = destination.length()
                                 runOnUiThread { result.success(length) }
                             } catch (error: Exception) {
