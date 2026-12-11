@@ -363,11 +363,7 @@ void main() {
         return operationId;
       }
 
-      final firstOperation = await addOperation(
-        'first-date',
-        '2026-12-10',
-        1,
-      );
+      final firstOperation = await addOperation('first-date', '2026-12-10', 1);
       final secondOperation = await addOperation(
         'second-date',
         '2026-12-11',
@@ -395,13 +391,12 @@ void main() {
         orderBy: 'operation_id',
       );
       expect(cards, hasLength(2));
-      expect(
-        cards.map((row) => row['operation_id']),
-        [firstOperation, secondOperation],
-      );
+      expect(cards.map((row) => row['operation_id']), [
+        firstOperation,
+        secondOperation,
+      ]);
     } finally {
       await database.close();
     }
   }, timeout: const Timeout(Duration(seconds: 30)));
-
 }

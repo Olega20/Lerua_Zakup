@@ -391,12 +391,9 @@ void main() {
                 lines: [
                   {
                     'id': 77,
-                    'supplier_name_snapshot':
-                        'Очень длинное название поставщика для компактного экрана',
-                    'product_name_snapshot':
-                        'Очень длинное название товара с подробными характеристиками и размером',
-                    'warehouse_name_snapshot':
-                        'Очень длинное название центрального распределительного склада',
+                    'supplier_name_snapshot': 'Очень длинное название поставщика для компактного экрана',
+                    'product_name_snapshot': 'Очень длинное название товара с подробными характеристиками и размером',
+                    'warehouse_name_snapshot': 'Очень длинное название центрального распределительного склада',
                     'warehouse_moysklad_id_snapshot': 'store-77',
                     'calendar_quantity': 120,
                     'quantity': 120,
@@ -450,9 +447,8 @@ void main() {
         MaterialApp(
           home: Builder(
             builder: (context) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: const TextScaler.linear(1.3),
-              ),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
               child: Scaffold(
                 body: FullCalendarScreen(
                   now: now,
@@ -465,17 +461,14 @@ void main() {
                       'supplier_calendar_date': '2026-11-19',
                       'line_id': 900,
                       'receipt_status': 'not_accepted',
-                      'product_moysklad_id_snapshot':
-                          'very-long-product-id',
-                      'product_name_snapshot':
-                          'Очень длинное наименование товара для проверки переполнения интерфейса',
+                      'product_moysklad_id_snapshot': 'very-long-product-id',
+                      'product_name_snapshot': 'Очень длинное наименование товара для проверки переполнения интерфейса',
                       'quantity': 1000000000,
                       'calendar_quantity': 1000000000,
                       'conversion_factor_snapshot': 1000000,
                       'purchase_price_snapshot': 1000000000,
                       'supplier_id': null,
-                      'supplier_name_snapshot':
-                          'Очень длинное наименование поставщика для узкого экрана',
+                      'supplier_name_snapshot': 'Очень длинное наименование поставщика для узкого экрана',
                       'warehouse_id': 1,
                       'warehouse_name_snapshot': 'Основной склад',
                     },
@@ -498,6 +491,4 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-
 }

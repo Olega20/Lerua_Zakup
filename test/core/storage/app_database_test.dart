@@ -203,7 +203,11 @@ void main() {
         'sync_runs_reference_status_finished_idx',
       ]),
     );
-    final currentMigration = await db.query('schema_migrations', where: 'version = ?', whereArgs: [18]);
+    final currentMigration = await db.query(
+      'schema_migrations',
+      where: 'version = ?',
+      whereArgs: [18],
+    );
     expect(currentMigration, hasLength(1));
     await appDatabase.close();
   });
@@ -224,7 +228,9 @@ void main() {
       };
       for (final entry in queries.entries) {
         final rows = await db.rawQuery('EXPLAIN QUERY PLAN ${entry.value}');
-        plans[entry.key] = rows.map((row) => row['detail'].toString()).join(' ');
+        plans[entry.key] = rows
+            .map((row) => row['detail'].toString())
+            .join(' ');
       }
 
       expect(plans['operations'], contains('business_operations_calendar_idx'));
@@ -233,7 +239,10 @@ void main() {
         plans['supplier_cards'],
         contains('business_operation_supplier_cards_supplier_date_idx'),
       );
-      expect(plans['sync_runs'], contains('sync_runs_reference_status_finished_idx'));
+      expect(
+        plans['sync_runs'],
+        contains('sync_runs_reference_status_finished_idx'),
+      );
     } finally {
       await appDatabase.close();
     }

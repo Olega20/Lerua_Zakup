@@ -31,60 +31,60 @@ void main() {
       expect(journalEventLabel('operation_deleted'), 'Операция удалена');
     },
   );
-  testWidgets('journal handles long summaries and event details on narrow screens', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'journal handles long summaries and event details on narrow screens',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    const summary =
-        'Очень длинное наименование складской операции с большим количеством символов для проверки интерфейса';
-    final repository = _FakeJournalRepository(
-      rows: [
-        {
-          'id': 7,
-          'summary': summary,
-          'entry_type': 'purchase',
-          'state': 'deleted',
-          'created_at': 1794787200000,
-        },
-      ],
-      eventRows: [
-        {
-          'id': 1,
-          'journal_entry_id': 7,
-          'event_type': 'operation_deleted',
-          'message':
-              'Операция удалена, но полная история и все позиции сохранены в снимке журнала',
-          'created_at': 1794787200000,
-        },
-      ],
-    );
+      const summary =
+          'Очень длинное наименование складской операции с большим количеством символов для проверки интерфейса';
+      final repository = _FakeJournalRepository(
+        rows: [
+          {
+            'id': 7,
+            'summary': summary,
+            'entry_type': 'purchase',
+            'state': 'deleted',
+            'created_at': 1794787200000,
+          },
+        ],
+        eventRows: [
+          {
+            'id': 1,
+            'journal_entry_id': 7,
+            'event_type': 'operation_deleted',
+            'message': 'Операция удалена, но полная история и все позиции сохранены в снимке журнала',
+            'created_at': 1794787200000,
+          },
+        ],
+      );
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
-          child: Scaffold(
-            body: WarehouseJournalScreen(repository: repository),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+            child: Scaffold(
+              body: WarehouseJournalScreen(repository: repository),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text(summary), findsOneWidget);
-    expect(find.text('Удалена'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+      expect(find.text(summary), findsOneWidget);
+      expect(find.text('Удалена'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text(summary));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text(summary));
+      await tester.pumpAndSettle();
 
-    expect(find.textContaining('Операция удалена'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.textContaining('Операция удалена'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('journal displays a dedicated empty state', (tester) async {
     final repository = _FakeJournalRepository(rows: [], eventRows: []);
@@ -96,5 +96,4 @@ void main() {
     expect(find.text('Операций пока нет'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
 }
