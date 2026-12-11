@@ -1086,13 +1086,13 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
               factor;
       final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
       final calculatedAmount = baseQuantity * price;
-      final initialAmount = savedAmount != null && savedAmount > 0
+      final initialAmount = savedAmount != null
           ? savedAmount
           : calculatedAmount;
       return TextEditingController(text: _formatMoney(initialAmount));
     });
     amountManuallyEdited = widget.lines
-        .map((line) => ((line['receipt_amount'] as num?)?.toDouble() ?? 0) > 0)
+        .map((line) => line['receipt_amount'] != null)
         .toList();
     lineKeys = List<GlobalKey>.generate(
       widget.lines.length,
@@ -1188,18 +1188,15 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       final quantity = double.tryParse(
         quantityControllers[index].text.trim().replaceAll(',', '.'),
       );
-      final amount = double.tryParse(
-        amountControllers[index].text.trim().replaceAll(',', '.'),
-      );
+      final amountCents = _parseMoneyCents(amountControllers[index].text);
       if (quantity == null ||
           !quantity.isFinite ||
           quantity <= 0 ||
-          amount == null ||
-          !amount.isFinite ||
-          amount < 0) {
+          amountCents == null ||
+          amountCents < 0) {
         setState(() {
           activeIndex = index;
-          amountActive = amount == null || !amount.isFinite || amount < 0;
+          amountActive = amountCents == null || amountCents < 0;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1213,7 +1210,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       items.add({
         'line': widget.lines[index],
         'displayQuantity': quantity,
-        'totalAmount': amount,
+        'totalAmountCents': amountCents,
         'useBaseUnit': useBaseUnitModes[index],
       });
     }
@@ -1673,6 +1670,64 @@ String _weekTitle(List<DateTime> days) {
   }
   return '${first.day} ${months[first.month - 1]} – '
       '${last.day} ${months[last.month - 1]} ${last.year}';
+}
+
+
+int? _parseMoneyCents(String raw) {
+  final normalized = raw.trim().replaceAll(',', '.');
+  final match = RegExp(r'^(\\d+)(?:\\.(\\d{1,2}))?
+double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
+  final estimate = _estimateCost(lines);
+  return estimate.missingPrices > 0 ? null : estimate.amount;
+}
+
+String _formatRequestQuantity(Object? raw) {
+  final value = (raw as num?)?.toDouble() ?? 0;
+  if (!value.isFinite) return '0';
+  return value == value.roundToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+}
+
+String _dateLabel(DateTime date) =>
+    '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+
+String _warehouseWord(int count) {
+  if (count % 10 == 1 && count % 100 != 11) return 'склад';
+  if (count % 10 >= 2 &&
+      count % 10 <= 4 &&
+      (count % 100 < 12 || count % 100 > 14)) {
+    return 'склада';
+  }
+  return 'складов';
+}
+
+String _requestStatusLabel(Object? status) => switch (status) {
+  'confirmed' => 'Заявка подтверждена',
+  'not_confirmed' => 'Заявка не подтверждена',
+  _ => 'Заявка не отправлена',
+};
+
+String _operationLabel(Object? type) => switch (type) {
+  'purchase' => 'Закупка',
+  'order' => 'Заказ',
+  'transfer' => 'Перемещение',
+  _ => 'Операция',
+};
+
+String _quantityLabel(Object? raw, Object? uom) {
+  final quantity = (raw as num?)?.toString() ?? '0';
+  final value = quantity.endsWith('.0')
+      ? quantity.substring(0, quantity.length - 2)
+      : quantity;
+  return 'Количество: $value ${uom ?? ''}'.trim();
+}
+).firstMatch(normalized);
+  if (match == null) return null;
+  final whole = int.tryParse(match.group(1)!);
+  if (whole == null) return null;
+  final fraction = (match.group(2) ?? '').padRight(2, '0');
+  return whole * 100 + (fraction.isEmpty ? 0 : int.parse(fraction));
 }
 
 String _formatMoney(double value) {
