@@ -100,6 +100,8 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
 String _entryTypeLabel(Object? value) => switch (value?.toString()) {
   'inventory' => 'Инвентаризация',
   'purchase' => 'Закупка',
+  'order' => 'Заказ',
+  'transfer' => 'Перемещение',
   _ => value?.toString() ?? 'Операция',
 };
 
@@ -114,6 +116,7 @@ String _journalStateLabel(Object? value) => switch (value?.toString()) {
   'failed' => 'Ошибка',
   'cancelled' => 'Отменена',
   'succeeded' => 'Выполнена',
+  'deleted' => 'Удалена',
   _ => value?.toString() ?? 'Неизвестно',
 };
 
@@ -123,5 +126,6 @@ String _journalEventLabel(Object? value) => switch (value?.toString()) {
   'sent_to_moysklad' => 'Отправлена в МойСклад',
   'position_updated' => 'Изменена позиция',
   'sync_failed' => 'Ошибка отправки',
+  'operation_deleted' => 'Операция удалена',
   _ => value?.toString() ?? 'Событие',
 };
