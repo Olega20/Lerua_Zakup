@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/order/data/order_repository.dart';
+import 'package:lerua_zakup/features/warehouse_journal/data/warehouse_journal_repository.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -71,7 +73,10 @@ void main() {
         'assigned_at': DateTime.now().millisecondsSinceEpoch,
       });
     }
-    return (database, OrderRepository(database: database));
+    return (database, OrderRepository(
+      database: database,
+      warehouseJournal: WarehouseJournalRepository(database: database),
+    ));
   }
 
   test('draft contains all and only current relevant products marked for order', () async {
@@ -195,6 +200,23 @@ void main() {
       );
       await repository.completeDraft(id);
       await repository.deleteOrder(id);
+      final journalEntries = await (await database.database).query(
+        'warehouse_journal_entries',
+        where: 'operation_id IS NULL AND state = ?',
+        whereArgs: ['deleted'],
+      );
+      expect(journalEntries, hasLength(1));
+      final snapshot = jsonDecode(
+        journalEntries.single['snapshot_json'] as String,
+      ) as Map<String, dynamic>;
+      expect(snapshot['deleted_operation'], isA<Map<String, dynamic>>());
+      expect(snapshot['deleted_lines'], isA<List<dynamic>>());
+      final events = await (await database.database).query(
+        'warehouse_journal_events',
+        where: 'journal_entry_id = ? AND event_type = ?',
+        whereArgs: [journalEntries.single['id'], 'operation_deleted'],
+      );
+      expect(events, hasLength(1));
       expect(await repository.completedOrders(), isEmpty);
       expect(await repository.lines(id), isEmpty);
     } finally {
