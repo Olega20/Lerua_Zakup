@@ -36,6 +36,15 @@ Future<void> deleteBusinessOperation({
         whereArgs: [operationId],
         orderBy: 'id',
       );
+      // Supplier request cards are per-operation working rows. Calendar UI
+      // aggregates them across purchases, so preserve each row's own status
+      // and date in the deleted operation snapshot before the FK cascade.
+      final supplierCards = await txn.query(
+        'business_operation_supplier_cards',
+        where: 'operation_id = ?',
+        whereArgs: [operationId],
+        orderBy: 'id',
+      );
       final now = DateTime.now().millisecondsSinceEpoch;
 
       // A legacy or manually repaired database can contain more than one
@@ -64,6 +73,7 @@ Future<void> deleteBusinessOperation({
           ...previousSnapshot,
           'deleted_operation': operation,
           'deleted_lines': lines,
+          'deleted_supplier_cards': supplierCards,
         };
         await txn.update(
           'warehouse_journal_entries',
