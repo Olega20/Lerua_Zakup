@@ -126,6 +126,45 @@ void main() {
     }
   });
 
+  testWidgets(
+    'keeps the home menu usable on a narrow screen with larger text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: MaterialApp(
+            home: Scaffold(
+              body: HomeScreen(
+                now: now,
+                onOpenCalendar: () {},
+                onOpenSettings: () {},
+                onShowPlaceholder: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in [
+        'Закупка',
+        'Заказ',
+        'Перемещение',
+        'Инвентаризация',
+        'Прочие действия',
+        'Настройки',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('opens the inventory flow from the home action', (tester) async {
     var opened = false;
     var placeholderShown = false;
