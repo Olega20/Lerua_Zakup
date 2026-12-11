@@ -34,6 +34,9 @@ void main() {
               'CREATE TABLE business_operation_lines(id INTEGER PRIMARY KEY, operation_id INTEGER, quantity REAL)',
             );
             await db.execute(
+              'CREATE TABLE sync_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, reference_type TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, status TEXT NOT NULL, is_complete INTEGER NOT NULL DEFAULT 0, safe_error_code TEXT, safe_error_message TEXT)',
+            );
+            await db.execute(
               'CREATE TABLE product_warehouse_stock(id INTEGER PRIMARY KEY, product_id INTEGER, warehouse_moysklad_id TEXT, warehouse_name TEXT, stock REAL, updated_at INTEGER)',
             );
             await db.insert('products', {
