@@ -671,7 +671,7 @@ class BackupService {
       );
       final schemaVersion = (migrations.single['version'] as num?)?.toInt();
       final migrationCount = (migrations.single['count'] as num?)?.toInt() ?? 0;
-      if (schemaVersion != 17 || migrationCount == 0) {
+      if (schemaVersion != 18 || migrationCount == 0) {
         throw FormatException(
           'Неподдерживаемая версия структуры базы данных: ${schemaVersion ?? 'не определена'}',
         );
