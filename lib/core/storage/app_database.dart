@@ -175,10 +175,6 @@ class AppDatabase {
             );
             await db.execute(
               'CREATE INDEX business_operation_supplier_cards_date_idx ON business_operation_supplier_cards(calendar_date,supplier_id)',
-              'CREATE INDEX business_operations_calendar_idx ON business_operations(business_status,calendar_date,operation_type)',
-              'CREATE INDEX business_operation_lines_calendar_idx ON business_operation_lines(operation_id,supplier_id,quantity)',
-              'CREATE INDEX business_operation_supplier_cards_supplier_date_idx ON business_operation_supplier_cards(supplier_id,calendar_date)',
-              'CREATE INDEX sync_runs_reference_status_finished_idx ON sync_runs(reference_type,status,finished_at DESC)',
             );
             await db.insert('schema_migrations', {
               'version': 10,
@@ -540,6 +536,10 @@ class AppDatabase {
     '''CREATE TABLE product_transfer_source_preferences(product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE, warehouse_id INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT, updated_at INTEGER NOT NULL)''',
     '''CREATE TABLE business_operation_supplier_cards(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT, calendar_date TEXT NOT NULL, request_status TEXT NOT NULL DEFAULT 'not_sent' CHECK(request_status IN ('not_sent','not_confirmed','confirmed')), UNIQUE(operation_id,supplier_id))''',
     'CREATE INDEX business_operation_supplier_cards_date_idx ON business_operation_supplier_cards(calendar_date,supplier_id)',
+    'CREATE INDEX business_operations_calendar_idx ON business_operations(business_status,calendar_date,operation_type)',
+    'CREATE INDEX business_operation_lines_calendar_idx ON business_operation_lines(operation_id,supplier_id,quantity)',
+    'CREATE INDEX business_operation_supplier_cards_supplier_date_idx ON business_operation_supplier_cards(supplier_id,calendar_date)',
+    'CREATE INDEX sync_runs_reference_status_finished_idx ON sync_runs(reference_type,status,finished_at DESC)',
     '''CREATE TABLE warehouse_journal_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_uid TEXT NOT NULL UNIQUE, entry_type TEXT NOT NULL, operation_id INTEGER REFERENCES business_operations(id) ON DELETE RESTRICT, state TEXT NOT NULL, summary TEXT NOT NULL, snapshot_json TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''',
     '''CREATE TABLE warehouse_journal_events(id INTEGER PRIMARY KEY AUTOINCREMENT, journal_entry_id INTEGER NOT NULL REFERENCES warehouse_journal_entries(id) ON DELETE CASCADE, event_type TEXT NOT NULL, from_state TEXT, to_state TEXT, level TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL, details_json TEXT, created_at INTEGER NOT NULL)''',
     '''CREATE TABLE api_tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, task_uid TEXT NOT NULL UNIQUE, task_type TEXT NOT NULL, logical_queue TEXT NOT NULL, status TEXT NOT NULL, fifo_sequence INTEGER NOT NULL, request_json TEXT, response_json TEXT, attempts_count INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER, started_at INTEGER, finished_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''',
