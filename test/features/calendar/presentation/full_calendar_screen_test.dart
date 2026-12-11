@@ -374,4 +374,82 @@ void main() {
       expect(find.text('Принять запись'), findsNothing);
     },
   );
+  testWidgets('empty receipt screen shows a safe empty state', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReceiveGoodsScreen(
+          lines: const [],
+          onConfirm: ({required items}) async => {'status': 'accepted'},
+        ),
+      ),
+    );
+
+    expect(find.text('Приёмка записи'), findsOneWidget);
+    expect(find.text('Нет позиций для приёмки'), findsOneWidget);
+    expect(find.byType(QuantityKeyboard), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'calendar remains usable on a compact screen with large totals and text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.3),
+              ),
+              child: Scaffold(
+                body: FullCalendarScreen(
+                  now: now,
+                  repository: _LinesCalendarRepository([
+                    {
+                      'operation_id': 900,
+                      'operation_type': 'purchase',
+                      'calendar_date': '2026-11-19',
+                      'supplier_card_id': null,
+                      'supplier_calendar_date': '2026-11-19',
+                      'line_id': 900,
+                      'receipt_status': 'not_accepted',
+                      'product_moysklad_id_snapshot':
+                          'very-long-product-id',
+                      'product_name_snapshot':
+                          'Очень длинное наименование товара для проверки переполнения интерфейса',
+                      'quantity': 1000000000,
+                      'calendar_quantity': 1000000000,
+                      'conversion_factor_snapshot': 1000000,
+                      'purchase_price_snapshot': 1000000000,
+                      'supplier_id': null,
+                      'supplier_name_snapshot':
+                          'Очень длинное наименование поставщика для узкого экрана',
+                      'warehouse_id': 1,
+                      'warehouse_name_snapshot': 'Основной склад',
+                    },
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Общий итог'), findsOneWidget);
+      expect(find.byKey(const ValueKey('calendar-week-grid')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('calendar-view-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('calendar-month-grid')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+
 }
