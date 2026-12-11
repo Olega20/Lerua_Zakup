@@ -172,27 +172,32 @@ class _FakeApi extends ApiTaskDispatcher {
     }
     if (path == '/entity/product') {
       productPageRequests++;
-      final source = productRows ??
-          (query['filter'] == 'archived=false'
-              ? [
-                  {
-                    'id': 'p-1',
-                    'name': 'Крепёж',
-                    'archived': false,
-                    'productType': 'GOOD',
-                    'uom': omitProductUomName
-                        ? {
-                            'meta': {
-                              'href': 'https://api.moysklad.ru/api/remap/1.2/entity/uom/uom-1',
-                            },
-                          }
-                        : {'name': 'шт'},
-                    'meta': {
-                      'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/p-1',
+      final source = productRows == null
+          ? (query['filter'] == 'archived=false'
+                ? [
+                    {
+                      'id': 'p-1',
+                      'name': 'Крепёж',
+                      'archived': false,
+                      'productType': 'GOOD',
+                      'uom': omitProductUomName
+                          ? {
+                              'meta': {
+                                'href': 'https://api.moysklad.ru/api/remap/1.2/entity/uom/uom-1',
+                              },
+                            }
+                          : {'name': 'шт'},
+                      'meta': {
+                        'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/p-1',
+                      },
                     },
-                  },
-                ]
-              : <Map<String, dynamic>>[]);
+                  ]
+                : <Map<String, dynamic>>[])
+          : productRows!
+                .where(
+                  (row) => row['archived'] == (query['filter'] == 'archived=true'),
+                )
+                .toList();
       final offset = int.tryParse(query['offset'] ?? '0') ?? 0;
       final limit = int.tryParse(query['limit'] ?? '100') ?? 100;
       final page = source.skip(offset).take(limit).toList();
@@ -1236,10 +1241,10 @@ void main() {
         'relevant',
       );
       final sql = await db.database;
-      final count = Sqflite.firstIntValue(
-        await sql.rawQuery('SELECT COUNT(*) FROM products WHERE is_present=1'),
+      final countRows = await sql.rawQuery(
+        'SELECT COUNT(*) AS count FROM products WHERE is_present=1',
       );
-      expect(count, 1205);
+      expect(countRows.single['count'], 1205);
     },
   );
 
