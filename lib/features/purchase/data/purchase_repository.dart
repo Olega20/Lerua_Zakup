@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
+import '../../warehouse_journal/data/business_operation_deletion.dart';
 
 /// Local lifecycle and immutable snapshots for purchase drafts and records.
 class PurchaseRepository {
@@ -233,18 +234,15 @@ class PurchaseRepository {
 
   Future<void> deletePurchase(int operationId) async {
     try {
-      final db = await _db;
-      final changed = await db.delete(
-        'business_operations',
-        where: "id = ? AND operation_type = 'purchase' AND business_status IN ('draft', 'completed')",
-        whereArgs: [operationId],
+      await deleteBusinessOperation(
+        database: await _db,
+        operationId: operationId,
+        operationType: 'purchase',
+        notFoundMessage: 'Закупка не найдена или её нельзя удалить.',
       );
-      if (changed != 1) {
-        throw StateError('Закупка не найдена или её нельзя удалить.');
-      }
     } catch (error) {
       if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure('Удаление закупки', error);
+        await warehouseJournal?.recordFailure('Удаление purchase', error);
       }
       rethrow;
     }
