@@ -238,4 +238,152 @@ void main() {
       await database.close();
     }
   }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test(
+    'deletion detaches every journal entry and preserves legacy snapshot values',
+    () async {
+      final (database, repository) = await createRepository();
+      try {
+        final db = await database.database;
+        final id = await repository.createDraft(
+          selectedLocationsByWarehouse: {
+            1: {1},
+          },
+        );
+        await repository.completeDraft(id);
+
+        final original = (await db.query(
+          'warehouse_journal_entries',
+          where: 'operation_id = ?',
+          whereArgs: [id],
+          limit: 1,
+        )).single;
+        await db.update(
+          'warehouse_journal_entries',
+          {'snapshot_json': jsonEncode(['legacy', 'array'])},
+          where: 'id = ?',
+          whereArgs: [original['id']],
+        );
+        final now = DateTime.now().millisecondsSinceEpoch;
+        await db.insert('warehouse_journal_entries', {
+          'entry_uid': 'legacy-extra-$id',
+          'entry_type': 'purchase',
+          'operation_id': id,
+          'state': 'prepared',
+          'summary': 'Дополнительная старая запись',
+          'snapshot_json': jsonEncode({'legacy_marker': 'keep'}),
+          'created_at': now,
+          'updated_at': now,
+        });
+
+        await repository.deletePurchase(id);
+
+        final entries = await db.query(
+          'warehouse_journal_entries',
+          where: 'entry_uid IN (?, ?)',
+          whereArgs: [original['entry_uid'], 'legacy-extra-$id'],
+          orderBy: 'id',
+        );
+        expect(entries, hasLength(2));
+        for (final entry in entries) {
+          expect(entry['operation_id'], isNull);
+          expect(entry['state'], 'deleted');
+          final snapshot = jsonDecode(
+            entry['snapshot_json'] as String,
+          ) as Map<String, dynamic>;
+          expect(snapshot['deleted_operation'], isA<Map<String, dynamic>>());
+          expect(snapshot['deleted_lines'], isA<List<dynamic>>());
+          final events = await db.query(
+            'warehouse_journal_events',
+            where: 'journal_entry_id = ? AND event_type = ?',
+            whereArgs: [entry['id'], 'operation_deleted'],
+          );
+          expect(events, hasLength(1));
+        }
+        final firstSnapshot = jsonDecode(
+          entries.first['snapshot_json'] as String,
+        ) as Map<String, dynamic>;
+        expect(firstSnapshot['legacy_snapshot_value'], ['legacy', 'array']);
+        final secondSnapshot = jsonDecode(
+          entries.last['snapshot_json'] as String,
+        ) as Map<String, dynamic>;
+        expect(secondSnapshot['legacy_marker'], 'keep');
+        expect(await repository.completedPurchases(), isEmpty);
+        expect(await repository.lines(id), isEmpty);
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  test(
+    'journal event failure rolls back operation and journal deletion atomically',
+    () async {
+      final (database, repository) = await createRepository();
+      try {
+        final db = await database.database;
+        final id = await repository.createDraft(
+          selectedLocationsByWarehouse: {
+            1: {1},
+          },
+        );
+        await repository.completeDraft(id);
+        final before = (await db.query(
+          'warehouse_journal_entries',
+          where: 'operation_id = ?',
+          whereArgs: [id],
+          limit: 1,
+        )).single;
+
+        await db.execute('''
+          CREATE TRIGGER reject_operation_deleted_event
+          BEFORE INSERT ON warehouse_journal_events
+          WHEN NEW.event_type = 'operation_deleted'
+          BEGIN
+            SELECT RAISE(ABORT, 'forced journal event failure');
+          END
+        ''');
+
+        await expectLater(
+          repository.deletePurchase(id),
+          throwsA(isA<Exception>()),
+        );
+
+        final operation = await db.query(
+          'business_operations',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        final lines = await db.query(
+          'business_operation_lines',
+          where: 'operation_id = ?',
+          whereArgs: [id],
+        );
+        final journal = (await db.query(
+          'warehouse_journal_entries',
+          where: 'id = ?',
+          whereArgs: [before['id']],
+          limit: 1,
+        )).single;
+        expect(operation, hasLength(1));
+        expect(lines, isNotEmpty);
+        expect(journal['operation_id'], id);
+        expect(journal['state'], before['state']);
+        expect(journal['snapshot_json'], before['snapshot_json']);
+        expect(
+          await db.query(
+            'warehouse_journal_events',
+            where: 'journal_entry_id = ? AND event_type = ?',
+            whereArgs: [before['id'], 'operation_deleted'],
+          ),
+          isEmpty,
+        );
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
 }
