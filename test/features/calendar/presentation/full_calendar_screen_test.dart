@@ -66,7 +66,6 @@ void main() {
                 'uom_name_snapshot': 'кг',
                 'conversion_factor_snapshot': 2,
                 'purchase_price_snapshot': 10,
-                'receipt_amount': 0,
                 'operation_type': 'purchase',
                 'warehouse_name_snapshot': 'Основной склад',
                 'warehouse_moysklad_id_snapshot': 'store-1',
@@ -127,11 +126,31 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Назад'));
       await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('100,00 ₽'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('100,00 ₽'));
+      await tester.pumpAndSettle();
+      for (var index = 0; index < 6; index++) {
+        await tester.tap(find.text('⌫'));
+        await tester.pump();
+      }
+      for (final key in ['1', '2', '3', ',', '4', '5']) {
+        await tester.tap(find.text(key));
+        await tester.pump();
+      }
+      expect(find.text('123,45 ₽'), findsOneWidget);
+
       await tester.tap(find.text('Подтвердить приёмку записи'));
       await tester.pumpAndSettle();
 
       expect(submitted, hasLength(2));
       expect(submitted!.first['displayQuantity'], 10);
+      expect(submitted!.first['totalAmountCents'], 12345);
+      expect(submitted!.first.containsKey('totalAmount'), isFalse);
       expect(submitted!.first['useBaseUnit'], isTrue);
       expect(submitted!.last['displayQuantity'], 10);
       expect(submitted!.last['useBaseUnit'], isFalse);
