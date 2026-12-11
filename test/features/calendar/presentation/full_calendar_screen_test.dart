@@ -374,6 +374,54 @@ void main() {
       expect(find.text('Принять запись'), findsNothing);
     },
   );
+  testWidgets(
+    'receipt keyboard and actions fit a compact screen with long names',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.2)),
+            child: Scaffold(
+              body: ReceiveGoodsScreen(
+                lines: [
+                  {
+                    'id': 77,
+                    'supplier_name_snapshot':
+                        'Очень длинное название поставщика для компактного экрана',
+                    'product_name_snapshot':
+                        'Очень длинное название товара с подробными характеристиками и размером',
+                    'warehouse_name_snapshot':
+                        'Очень длинное название центрального распределительного склада',
+                    'warehouse_moysklad_id_snapshot': 'store-77',
+                    'calendar_quantity': 120,
+                    'quantity': 120,
+                    'conversion_factor_snapshot': 1,
+                    'uom_name_snapshot': 'шт',
+                    'calendar_uom_name_snapshot': 'упаковка',
+                    'purchase_price_snapshot': 999999999,
+                    'operation_type': 'purchase',
+                    'receipt_status': 'not_accepted',
+                  },
+                ],
+                onConfirm: ({required items}) async => {'status': 'accepted'},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(QuantityKeyboard), findsOneWidget);
+      expect(find.text('Подтвердить приёмку записи'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('empty receipt screen shows a safe empty state', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
