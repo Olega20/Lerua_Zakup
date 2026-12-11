@@ -330,4 +330,78 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
+  test('creates supplier cards only for the requested calendar date', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'lazy-card-supplier',
+        'name': 'Поставщик',
+      });
+      Future<int> addOperation(String uid, String date, int timestamp) async {
+        final operationId = await db.insert('business_operations', {
+          'operation_uid': uid,
+          'operation_type': 'purchase',
+          'business_status': 'completed',
+          'payload_json': '{}',
+          'calendar_date': date,
+          'created_at': timestamp,
+          'updated_at': timestamp,
+        });
+        await db.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'product_moysklad_id_snapshot': '$uid-product',
+          'product_name_snapshot': uid,
+          'quantity': 1,
+          'uom_name_snapshot': 'шт',
+          'supplier_id': supplierId,
+          'supplier_name_snapshot': 'Поставщик',
+        });
+        return operationId;
+      }
+
+      final firstOperation = await addOperation(
+        'first-date',
+        '2026-12-10',
+        1,
+      );
+      final secondOperation = await addOperation(
+        'second-date',
+        '2026-12-11',
+        2,
+      );
+      final repository = CalendarRepository(database: database);
+
+      expect(
+        await repository.operationsForDate(DateTime(2026, 12, 10)),
+        hasLength(1),
+      );
+      var cards = await db.query(
+        'business_operation_supplier_cards',
+        orderBy: 'operation_id',
+      );
+      expect(cards, hasLength(1));
+      expect(cards.single['operation_id'], firstOperation);
+
+      expect(
+        await repository.operationsForDate(DateTime(2026, 12, 11)),
+        hasLength(1),
+      );
+      cards = await db.query(
+        'business_operation_supplier_cards',
+        orderBy: 'operation_id',
+      );
+      expect(cards, hasLength(2));
+      expect(
+        cards.map((row) => row['operation_id']),
+        [firstOperation, secondOperation],
+      );
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
 }
