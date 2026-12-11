@@ -1675,7 +1675,14 @@ String _weekTitle(List<DateTime> days) {
 
 int? _parseMoneyCents(String raw) {
   final normalized = raw.trim().replaceAll(',', '.');
-  final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?
+  final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(normalized);
+  if (match == null) return null;
+  final whole = int.tryParse(match.group(1)!);
+  if (whole == null) return null;
+  final fraction = (match.group(2) ?? '').padRight(2, '0');
+  return whole * 100 + (fraction.isEmpty ? 0 : int.parse(fraction));
+}
+
 double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
   final estimate = _estimateCost(lines);
   return estimate.missingPrices > 0 ? null : estimate.amount;
