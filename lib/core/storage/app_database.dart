@@ -19,8 +19,11 @@ class AppDatabase {
       databasePath ??
       p.join(await _factory.getDatabasesPath(), 'lerua_zakup.db');
 
-  Future<sqflite.Database> _open() async {
+  Future<sqflite.Database> _open({bool recoverInterruptedReplacement = true}) async {
     final path = await databaseFilePath;
+    if (recoverInterruptedReplacement) {
+      await _recoverInterruptedReplacement(path);
+    }
     final db = await _factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
@@ -358,6 +361,39 @@ class AppDatabase {
 
   /// Atomically swaps the live database for a prepared compact snapshot.
   /// The original file is retained until the replacement successfully opens.
+  /// Recovers a database replacement interrupted by process death.
+  /// A marker is written before the original file is moved and removed only
+  /// after the replacement has opened successfully.
+  Future<void> _recoverInterruptedReplacement(String currentPath) async {
+    final marker = File('$currentPath.replacement_in_progress');
+    if (!await marker.exists()) return;
+
+    final backupName = (await marker.readAsString()).trim();
+    final directory = p.dirname(currentPath);
+    final expectedPrefix = '${p.basename(currentPath)}.before_compaction_';
+    final restoreBackupName = '${p.basename(currentPath)}.pre_restore';
+    if (backupName != restoreBackupName &&
+        !backupName.startsWith(expectedPrefix)) {
+      throw StateError('Некорректный маркер восстановления базы данных');
+    }
+
+    final backupPath = p.join(directory, backupName);
+    final backup = File(backupPath);
+    if (!await backup.exists()) {
+      throw StateError(
+        'Обнаружено незавершённое восстановление базы данных, '
+        'но исходная копия не найдена: $backupName',
+      );
+    }
+
+    await _deleteDatabaseSidecars(currentPath);
+    final current = File(currentPath);
+    if (await current.exists()) await current.delete();
+    await backup.rename(currentPath);
+    await _deleteDatabaseSidecars(backupPath);
+    await marker.delete();
+  }
+
   Future<void> replaceWithSnapshot(String snapshotPath) async {
     final currentPath = await databaseFilePath;
     final snapshot = File(snapshotPath);
@@ -371,6 +407,7 @@ class AppDatabase {
     final backupPath =
         '$currentPath.before_compaction_${DateTime.now().microsecondsSinceEpoch}';
     final backup = File(backupPath);
+    final marker = File('$currentPath.replacement_in_progress');
     final current = _pending;
     if (current != null) {
       final db = await current;
@@ -385,11 +422,15 @@ class AppDatabase {
     }
     _pending = null;
     await _deleteDatabaseSidecars(currentPath);
+    await marker.writeAsString(p.basename(backupPath), flush: true);
     try {
       await original.rename(backupPath);
       await snapshot.rename(currentPath);
-      _pending = _open();
+      // Do not invoke the public getter here: its recovery hook must treat
+      // this in-progress swap as interrupted until the replacement opens.
+      _pending = _open(recoverInterruptedReplacement: false);
       await _pending;
+      await marker.delete();
       await _deleteDatabaseSidecars(backupPath);
       if (await backup.exists()) await backup.delete();
     } catch (_) {
@@ -398,6 +439,7 @@ class AppDatabase {
       if (await replacement.exists()) await replacement.delete();
       if (await backup.exists()) await backup.rename(currentPath);
       await _deleteDatabaseSidecars(backupPath);
+      if (await marker.exists()) await marker.delete();
       rethrow;
     }
   }
