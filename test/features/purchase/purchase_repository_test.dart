@@ -249,6 +249,12 @@ void main() {
         },
       );
       await repository.completeDraft(id);
+      await db.insert('business_operation_supplier_cards', {
+        'operation_id': id,
+        'supplier_id': 1,
+        'calendar_date': '2026-12-11',
+        'request_status': 'confirmed',
+      });
 
       final original = (await db.query(
         'warehouse_journal_entries',
@@ -293,6 +299,10 @@ void main() {
         ) as Map<String, dynamic>;
         expect(snapshot['deleted_operation'], isA<Map<String, dynamic>>());
         expect(snapshot['deleted_lines'], isA<List<dynamic>>());
+        final deletedCards = snapshot['deleted_supplier_cards'] as List<dynamic>;
+        expect(deletedCards, hasLength(1));
+        expect(deletedCards.single['request_status'], 'confirmed');
+        expect(deletedCards.single['calendar_date'], '2026-12-11');
         final events = await db.query(
           'warehouse_journal_events',
           where: 'journal_entry_id = ? AND event_type = ?',
