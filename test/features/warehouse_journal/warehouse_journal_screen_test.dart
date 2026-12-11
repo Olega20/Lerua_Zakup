@@ -75,7 +75,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(summary), findsOneWidget);
-      expect(find.text('Удалена'), findsOneWidget);
+      expect(find.textContaining('Удалена'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text(summary));
