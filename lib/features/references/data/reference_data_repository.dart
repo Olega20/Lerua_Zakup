@@ -1927,8 +1927,11 @@ class ReferenceDataRepository {
       if (line is! Map) throw ArgumentError('Некорректная позиция приёмки.');
       final quantityValue = item['displayQuantity'];
       final amountValue = item['totalAmount'];
+      final amountCentsValue = item['totalAmountCents'];
       final displayQuantity = (quantityValue as num?)?.toDouble();
-      final totalAmount = (amountValue as num?)?.toDouble();
+      final totalAmountCents = amountCentsValue is int
+          ? amountCentsValue
+          : _parseReceiptAmountCents(amountValue);
       final lineId = (line['id'] ?? line['line_id']) as int?;
       final organizationId =
           (line['organization_moysklad_id_snapshot'] ??
@@ -1957,9 +1960,8 @@ class ReferenceDataRepository {
       if (displayQuantity == null ||
           !displayQuantity.isFinite ||
           displayQuantity <= 0 ||
-          totalAmount == null ||
-          !totalAmount.isFinite ||
-          totalAmount < 0) {
+          totalAmountCents == null ||
+          totalAmountCents < 0) {
         throw ArgumentError('Проверьте количество и общую сумму позиции.');
       }
       final useBaseUnit = item['useBaseUnit'] == true;
@@ -1979,7 +1981,8 @@ class ReferenceDataRepository {
         'productId': productId,
         'kind': kind,
         'quantity': quantity,
-        'totalAmount': totalAmount,
+        'totalAmountCents': totalAmountCents,
+        'totalAmount': totalAmountCents / 100.0,
         'useBaseUnit': useBaseUnit,
       });
     }
@@ -2019,12 +2022,15 @@ class ReferenceDataRepository {
       final warehouseId = first['warehouseId'] as String;
       final positions = group.map((item) {
         final quantity = item['quantity'] as double;
-        final amount = item['totalAmount'] as double;
         final productId = item['productId'] as String;
         final kind = item['kind'] as String;
         return <String, Object?>{
           'quantity': quantity,
-          'price': (amount / quantity * 100).round(),
+          // MoySklad accepts a floating-point unit price in kopecks.
+          // Keep fractional kopecks here: rounding the unit price changes
+          // the user-entered line total whenever amountCents / quantity
+          // is not an integer.
+          'price': (item['totalAmountCents'] as int) / quantity,
           'assortment': {
             'meta': {
               'href':
@@ -2191,4 +2197,16 @@ class ReferenceDataRepository {
           [id],
         ),
       ));
+}
+
+int? _parseReceiptAmountCents(Object? raw) {
+  if (raw is! num || !raw.isFinite || raw < 0) return null;
+  final text = raw.toString();
+  final match = RegExp(r'^(\\d+)(?:\\.(\\d{1,2}))?$').firstMatch(text);
+  if (match == null) return null;
+  final whole = int.tryParse(match.group(1)!);
+  if (whole == null) return null;
+  final fraction = (match.group(2) ?? '').padRight(2, '0');
+  final cents = fraction.isEmpty ? 0 : int.parse(fraction);
+  return whole * 100 + cents;
 }
