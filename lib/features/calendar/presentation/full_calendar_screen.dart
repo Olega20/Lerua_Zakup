@@ -1672,7 +1672,6 @@ String _weekTitle(List<DateTime> days) {
       '${last.day} ${months[last.month - 1]} ${last.year}';
 }
 
-
 int? _parseMoneyCents(String raw) {
   final normalized = raw.trim().replaceAll(',', '.');
   final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(normalized);

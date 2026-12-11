@@ -380,8 +380,14 @@ void main() {
         expect(secondPrice, 625.05);
         // MoySklad's unit price is expressed in kopecks. Fractional
         // kopecks are required to preserve an exact entered line total.
-        expect(firstPrice * (positions[0]['quantity'] as num), closeTo(12500, 0.0000001));
-        expect(secondPrice * (positions[1]['quantity'] as num), closeTo(12501, 0.0000001));
+        expect(
+          firstPrice * (positions[0]['quantity'] as num),
+          closeTo(12500, 0.0000001),
+        );
+        expect(
+          secondPrice * (positions[1]['quantity'] as num),
+          closeTo(12501, 0.0000001),
+        );
         final saved = await sql.query(
           'business_operation_lines',
           where: 'id IN (?,?)',
