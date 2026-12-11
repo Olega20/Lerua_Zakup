@@ -246,4 +246,50 @@ void main() {
       }
     },
   );
+
+  test('keeps the live database when a crash happens before backup rename', () async {
+    final directory = await Directory.systemTemp.createTemp('lerua-db-marker-');
+    final path = '${directory.path}${Platform.pathSeparator}lerua_zakup.db';
+    final initial = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    try {
+      final db = await initial.database;
+      await db.insert('products', {
+        'moysklad_id': 'untouched-product',
+        'name': 'Нетронутая база',
+        'kind': 'product',
+        'stock': 1,
+        'uom_name': 'шт',
+        'relevance_status': 'relevant',
+        'is_archived': 0,
+        'is_present': 1,
+      });
+      await initial.close();
+      await File('$path.replacement_in_progress').writeAsString(
+        'lerua_zakup.db.before_compaction_999',
+        flush: true,
+      );
+
+      final reopened = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: path,
+      );
+      final recovered = await reopened.database;
+      final products = await recovered.query('products');
+      expect(products, hasLength(1));
+      expect(products.single['moysklad_id'], 'untouched-product');
+      expect(
+        await File('$path.replacement_in_progress').exists(),
+        isFalse,
+      );
+      await reopened.close();
+    } finally {
+      await initial.close();
+      if (await directory.exists()) await directory.delete(recursive: true);
+    }
+  });
+
+
 }
