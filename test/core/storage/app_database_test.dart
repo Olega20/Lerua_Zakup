@@ -62,6 +62,18 @@ void main() {
       expect(product.single['moysklad_id'], 'existing-product');
       expect(stockTable, hasLength(1));
       expect(supplierTable, hasLength(1));
+      final migratedIndexes = (await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='index'",
+      )).map((row) => row['name']).toSet();
+      expect(
+        migratedIndexes,
+        containsAll([
+          'business_operations_calendar_idx',
+          'business_operation_lines_calendar_idx',
+          'business_operation_supplier_cards_supplier_date_idx',
+          'sync_runs_reference_status_finished_idx',
+        ]),
+      );
 
       final migrationVersions = await db.query(
         'schema_migrations',
@@ -72,6 +84,7 @@ void main() {
         migrationVersions.map((row) => row['version']),
         containsAll(List<int>.generate(12, (index) => index + 5)),
       );
+      expect(migrationVersions.map((row) => row['version']), contains(18));
       final productsColumns = await db.rawQuery('PRAGMA table_info(products)');
       expect(
         productsColumns.map((row) => row['name']),
