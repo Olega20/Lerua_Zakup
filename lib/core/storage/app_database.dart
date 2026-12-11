@@ -372,8 +372,9 @@ class AppDatabase {
     final directory = p.dirname(currentPath);
     final expectedPrefix = '${p.basename(currentPath)}.before_compaction_';
     final restoreBackupName = '${p.basename(currentPath)}.pre_restore';
-    if (backupName != restoreBackupName &&
-        !backupName.startsWith(expectedPrefix)) {
+    if (p.basename(backupName) != backupName ||
+        (backupName != restoreBackupName &&
+            !backupName.startsWith(expectedPrefix))) {
       throw StateError('Некорректный маркер восстановления базы данных');
     }
 
@@ -422,7 +423,9 @@ class AppDatabase {
     }
     _pending = null;
     await _deleteDatabaseSidecars(currentPath);
-    await marker.writeAsString(p.basename(backupPath), flush: true);
+    final markerTemp = File('${marker.path}.tmp');
+    await markerTemp.writeAsString(p.basename(backupPath), flush: true);
+    await markerTemp.rename(marker.path);
     try {
       await original.rename(backupPath);
       await snapshot.rename(currentPath);
