@@ -1729,23 +1729,11 @@ String _quantityLabel(Object? raw, Object? uom) {
       : quantity;
   return 'Количество: $value ${uom ?? ''}'.trim();
 }
-).firstMatch(normalized);
-  if (match == null) return null;
-  final whole = int.tryParse(match.group(1)!);
-  if (whole == null) return null;
-  final fraction = (match.group(2) ?? '').padRight(2, '0');
-  return whole * 100 + (fraction.isEmpty ? 0 : int.parse(fraction));
-}
-
 String _formatMoney(double value) {
   if (!value.isFinite) return '0,00';
   return value.toStringAsFixed(2).replaceAll('.', ',');
 }
 
-double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
-  final estimate = _estimateCost(lines);
-  return estimate.missingPrices > 0 ? null : estimate.amount;
-}
 
 String _formatRequestQuantity(Object? raw) {
   final value = (raw as num?)?.toDouble() ?? 0;
