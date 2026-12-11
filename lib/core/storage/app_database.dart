@@ -175,6 +175,10 @@ class AppDatabase {
             );
             await db.execute(
               'CREATE INDEX business_operation_supplier_cards_date_idx ON business_operation_supplier_cards(calendar_date,supplier_id)',
+    'CREATE INDEX business_operations_calendar_idx ON business_operations(business_status,calendar_date,operation_type)',
+    'CREATE INDEX business_operation_lines_calendar_idx ON business_operation_lines(operation_id,supplier_id,quantity)',
+    'CREATE INDEX business_operation_supplier_cards_supplier_date_idx ON business_operation_supplier_cards(supplier_id,calendar_date)',
+    'CREATE INDEX sync_runs_reference_status_finished_idx ON sync_runs(reference_type,status,finished_at DESC)',
             );
             await db.insert('schema_migrations', {
               'version': 10,
@@ -306,6 +310,24 @@ class AppDatabase {
             }
             await db.insert('schema_migrations', {
               'version': 17,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
+          if (oldVersion < 18) {
+            await db.execute(
+              'CREATE INDEX business_operations_calendar_idx ON business_operations(business_status,calendar_date,operation_type)',
+            );
+            await db.execute(
+              'CREATE INDEX business_operation_lines_calendar_idx ON business_operation_lines(operation_id,supplier_id,quantity)',
+            );
+            await db.execute(
+              'CREATE INDEX business_operation_supplier_cards_supplier_date_idx ON business_operation_supplier_cards(supplier_id,calendar_date)',
+            );
+            await db.execute(
+              'CREATE INDEX sync_runs_reference_status_finished_idx ON sync_runs(reference_type,status,finished_at DESC)',
+            );
+            await db.insert('schema_migrations', {
+              'version': 18,
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
           }
