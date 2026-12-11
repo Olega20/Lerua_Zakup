@@ -222,6 +222,22 @@ void main() {
       expect(await File('$path.replacement_in_progress').exists(), isFalse);
       expect(await File(backupPath).exists(), isFalse);
       await recoveredDatabase.close();
+
+      // Compatibility with a crash from an older version that did not have
+      // an explicit replacement marker: a missing live file is restored
+      // from the newest pre-compaction copy instead of being recreated empty.
+      final legacyBackupPath = '$path.before_compaction_456';
+      await File(path).copy(legacyBackupPath);
+      await File(path).delete();
+      final legacyRecoveryDatabase = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: path,
+      );
+      final legacyRecovered = await legacyRecoveryDatabase.database;
+      final legacyProducts = await legacyRecovered.query('products');
+      expect(legacyProducts, hasLength(1));
+      expect(legacyProducts.single['moysklad_id'], 'recovery-product');
+      await legacyRecoveryDatabase.close();
     } finally {
       await database.close();
       if (await directory.exists()) await directory.delete(recursive: true);
