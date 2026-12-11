@@ -1273,177 +1273,199 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       resizeToAvoidBottomInset: false,
       appBar: AppBar(title: const Text('Приёмка записи')),
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: Column(
-                children: [
-                  Text(
-                    first['supplier_name_snapshot']?.toString() ?? 'Поставщик',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge,
-                    textAlign: TextAlign.center,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compactLayout = constraints.maxHeight < 600;
+            return Column(
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    compactLayout ? 2 : 8,
+                    16,
+                    compactLayout ? 2 : 4,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${widget.lines.length} позиций • $warehouseCount ${_warehouseWord(warehouseCount)}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Укажите количество и общую стоимость каждой позиции. Подтверждение отправит все документы одной операцией.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                itemCount: widget.lines.length,
-                itemBuilder: (context, index) {
-                  final line = widget.lines[index];
-                  final unit =
-                      (useBaseUnitModes[index]
-                              ? line['uom_name_snapshot']
-                              : line['custom_uom_name_snapshot'] ??
-                                    line['calendar_uom_name_snapshot'] ??
-                                    line['display_uom_name_snapshot'] ??
-                                    line['uom_name_snapshot'] ??
-                                    '')
-                          .toString();
-                  final active = activeIndex == index;
-                  return Card(
-                    key: lineKeys[index],
-                    margin: const EdgeInsets.symmetric(vertical: 5),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            line['product_name_snapshot']?.toString() ?? '',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Основные единицы',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              Checkbox(
-                                key: ValueKey('receiving-base-unit-$index'),
-                                value: useBaseUnitModes[index],
-                                onChanged: saving
-                                    ? null
-                                    : (value) => _toggleUnitMode(
-                                        index,
-                                        value ?? false,
-                                      ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${line['warehouse_name_snapshot'] ?? 'Без склада'} • ${_operationLabel(line['operation_type'])}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _ReceivingInput(
-                                  label: 'Количество',
-                                  value: quantityControllers[index].text,
-                                  suffix: unit,
-                                  selected: active && !amountActive,
-                                  onTap: () => _selectField(index, false),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _ReceivingInput(
-                                  label: 'Общая сумма',
-                                  value: amountControllers[index].text,
-                                  suffix: '₽',
-                                  selected: active && amountActive,
-                                  onTap: () => _selectField(index, true),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                  child: Column(
+                    children: [
+                      Text(
+                        first['supplier_name_snapshot']?.toString() ??
+                            'Поставщик',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: compactLayout
+                            ? Theme.of(context).textTheme.titleMedium
+                            : Theme.of(context).textTheme.titleLarge,
+                        textAlign: TextAlign.center,
                       ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            QuantityKeyboard(
-              controller: activeController,
-              enabled: !saving,
-              onChanged: _onKeyboardChanged,
-            ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        TextButton.icon(
-                          onPressed:
-                              saving || (activeIndex == 0 && !amountActive)
-                              ? null
-                              : () => _moveField(-1),
-                          icon: const Icon(Icons.chevron_left, size: 18),
-                          label: const Text('Назад'),
+                      SizedBox(height: compactLayout ? 2 : 4),
+                      Text(
+                        '${widget.lines.length} позиций • $warehouseCount ${_warehouseWord(warehouseCount)}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (!compactLayout) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Укажите количество и общую стоимость каждой позиции. Подтверждение отправит все документы одной операцией.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        const SizedBox(width: 20),
-                        TextButton.icon(
-                          onPressed:
-                              saving ||
-                                  (activeIndex == widget.lines.length - 1 &&
-                                      amountActive)
-                              ? null
-                              : () => _moveField(1),
-                          icon: const Icon(Icons.chevron_right, size: 18),
-                          label: const Text('Далее'),
-                          iconAlignment: IconAlignment.end,
+                      ],
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    itemCount: widget.lines.length,
+                    itemBuilder: (context, index) {
+                      final line = widget.lines[index];
+                      final unit =
+                          (useBaseUnitModes[index]
+                                  ? line['uom_name_snapshot']
+                                  : line['custom_uom_name_snapshot'] ??
+                                        line['calendar_uom_name_snapshot'] ??
+                                        line['display_uom_name_snapshot'] ??
+                                        line['uom_name_snapshot'] ??
+                                        '')
+                              .toString();
+                      final active = activeIndex == index;
+                      return Card(
+                        key: lineKeys[index],
+                        margin: const EdgeInsets.symmetric(vertical: 5),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                line['product_name_snapshot']?.toString() ??
+                                    '',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'Основные единицы',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Checkbox(
+                                    key: ValueKey(
+                                      'receiving-base-unit-$index',
+                                    ),
+                                    value: useBaseUnitModes[index],
+                                    onChanged: saving
+                                        ? null
+                                        : (value) => _toggleUnitMode(
+                                            index,
+                                            value ?? false,
+                                          ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${line['warehouse_name_snapshot'] ?? 'Без склада'} • ${_operationLabel(line['operation_type'])}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _ReceivingInput(
+                                      label: 'Количество',
+                                      value: quantityControllers[index].text,
+                                      suffix: unit,
+                                      selected: active && !amountActive,
+                                      onTap: () => _selectField(index, false),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: _ReceivingInput(
+                                      label: 'Общая сумма',
+                                      value: amountControllers[index].text,
+                                      suffix: '₽',
+                                      selected: active && amountActive,
+                                      onTap: () => _selectField(index, true),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                QuantityKeyboard(
+                  controller: activeController,
+                  enabled: !saving,
+                  height: compactLayout ? 200 : 276,
+                  onChanged: _onKeyboardChanged,
+                ),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: compactLayout
+                        ? const EdgeInsets.fromLTRB(8, 0, 8, 4)
+                        : const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            TextButton.icon(
+                              onPressed:
+                                  saving ||
+                                      (activeIndex == 0 && !amountActive)
+                                  ? null
+                                  : () => _moveField(-1),
+                              icon: const Icon(Icons.chevron_left, size: 18),
+                              label: const Text('Назад'),
+                            ),
+                            SizedBox(width: compactLayout ? 8 : 20),
+                            TextButton.icon(
+                              onPressed:
+                                  saving ||
+                                      (activeIndex == widget.lines.length - 1 &&
+                                          amountActive)
+                                  ? null
+                                  : () => _moveField(1),
+                              icon: const Icon(Icons.chevron_right, size: 18),
+                              label: const Text('Далее'),
+                              iconAlignment: IconAlignment.end,
+                            ),
+                          ],
+                        ),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: saving ? null : _confirm,
+                            child: Text(
+                              saving
+                                  ? 'Отправка и проверка…'
+                                  : 'Подтвердить приёмку записи',
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: saving ? null : _confirm,
-                        child: Text(
-                          saving
-                              ? 'Отправка и проверка…'
-                              : 'Подтвердить приёмку записи',
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
-      ),
+      )
     );
   }
 }
