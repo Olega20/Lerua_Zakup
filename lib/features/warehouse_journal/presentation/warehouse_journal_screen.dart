@@ -49,7 +49,7 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
                     child: ListTile(
                       title: Text(e['message'] as String),
                       subtitle: Text(
-                        '${_journalEventLabel(e['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(e['created_at'] as int).toLocal()}',
+                        '${journalEventLabel(e['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(e['created_at'] as int).toLocal()}',
                       ),
                     ),
                   ),
@@ -85,7 +85,7 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
                     child: ListTile(
                       title: Text(r['summary'] as String),
                       subtitle: Text(
-                        '${_entryTypeLabel(r['entry_type'])} • ${_journalStateLabel(r['state'])}',
+                        '${journalEntryTypeLabel(r['entry_type'])} • ${journalStateLabel(r['state'])}',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => details(r),
@@ -97,7 +97,7 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
   );
 }
 
-String _entryTypeLabel(Object? value) => switch (value?.toString()) {
+String journalEntryTypeLabel(Object? value) => switch (value?.toString()) {
   'inventory' => 'Инвентаризация',
   'purchase' => 'Закупка',
   'order' => 'Заказ',
@@ -105,7 +105,7 @@ String _entryTypeLabel(Object? value) => switch (value?.toString()) {
   _ => value?.toString() ?? 'Операция',
 };
 
-String _journalStateLabel(Object? value) => switch (value?.toString()) {
+String journalStateLabel(Object? value) => switch (value?.toString()) {
   'draft' => 'Локальный черновик',
   'prepared' => 'Подготовлена',
   'queued' => 'Ожидает отправки',
@@ -120,7 +120,7 @@ String _journalStateLabel(Object? value) => switch (value?.toString()) {
   _ => value?.toString() ?? 'Неизвестно',
 };
 
-String _journalEventLabel(Object? value) => switch (value?.toString()) {
+String journalEventLabel(Object? value) => switch (value?.toString()) {
   'draft_created' => 'Создан локальный черновик',
   'draft_deleted' => 'Черновик удалён',
   'sent_to_moysklad' => 'Отправлена в МойСклад',
