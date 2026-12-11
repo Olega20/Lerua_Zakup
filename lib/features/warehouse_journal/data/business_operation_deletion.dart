@@ -26,64 +26,71 @@ Future<void> deleteBusinessOperation({
       'warehouse_journal_entries',
       where: 'operation_id = ?',
       whereArgs: [operationId],
-      limit: 1,
+      orderBy: 'id',
     );
 
     if (journalEntries.isNotEmpty) {
-      final journal = journalEntries.single;
-      final journalId = journal['id'] as int;
       final lines = await txn.query(
         'business_operation_lines',
         where: 'operation_id = ?',
         whereArgs: [operationId],
         orderBy: 'id',
       );
-
-      Map<String, Object?> previousSnapshot = {};
-      final rawSnapshot = journal['snapshot_json'];
-      if (rawSnapshot is String && rawSnapshot.isNotEmpty) {
-        try {
-          final decoded = jsonDecode(rawSnapshot);
-          if (decoded is Map<String, dynamic>) {
-            previousSnapshot = Map<String, Object?>.from(decoded);
-          }
-        } on FormatException {
-          // Preserve malformed legacy content as an opaque value below.
-          previousSnapshot = {'legacy_snapshot_raw': rawSnapshot};
-        }
-      }
-
       final now = DateTime.now().millisecondsSinceEpoch;
-      final snapshot = {
-        ...previousSnapshot,
-        'deleted_operation': operation,
-        'deleted_lines': lines,
-      };
-      await txn.update(
-        'warehouse_journal_entries',
-        {
-          'operation_id': null,
-          'state': 'deleted',
-          'snapshot_json': jsonEncode(snapshot),
-          'updated_at': now,
-        },
-        where: 'id = ?',
-        whereArgs: [journalId],
-      );
-      await txn.insert('warehouse_journal_events', {
-        'journal_entry_id': journalId,
-        'event_type': 'operation_deleted',
-        'from_state': journal['state']?.toString(),
-        'to_state': 'deleted',
-        'level': 'info',
-        'message': 'Операция удалена; снимок операции и её позиций сохранён в Журнале склада.',
-        'details_json': jsonEncode({
-          'operation_id': operationId,
-          'operation_uid': operation['operation_uid'],
-          'line_count': lines.length,
-        }),
-        'created_at': now,
-      });
+
+      // A legacy or manually repaired database can contain more than one
+      // journal row for an operation. Detach every row before deleting the
+      // operation because the journal FK intentionally uses ON DELETE RESTRICT.
+      for (final journal in journalEntries) {
+        final journalId = journal['id'] as int;
+        Map<String, Object?> previousSnapshot = {};
+        final rawSnapshot = journal['snapshot_json'];
+        if (rawSnapshot is String && rawSnapshot.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(rawSnapshot);
+            if (decoded is Map<String, dynamic>) {
+              previousSnapshot = Map<String, Object?>.from(decoded);
+            } else {
+              // Preserve valid JSON scalars/arrays too; snapshots are not
+              // guaranteed to have been objects in older app versions.
+              previousSnapshot = {'legacy_snapshot_value': decoded};
+            }
+          } on FormatException {
+            previousSnapshot = {'legacy_snapshot_raw': rawSnapshot};
+          }
+        }
+
+        final snapshot = {
+          ...previousSnapshot,
+          'deleted_operation': operation,
+          'deleted_lines': lines,
+        };
+        await txn.update(
+          'warehouse_journal_entries',
+          {
+            'operation_id': null,
+            'state': 'deleted',
+            'snapshot_json': jsonEncode(snapshot),
+            'updated_at': now,
+          },
+          where: 'id = ?',
+          whereArgs: [journalId],
+        );
+        await txn.insert('warehouse_journal_events', {
+          'journal_entry_id': journalId,
+          'event_type': 'operation_deleted',
+          'from_state': journal['state']?.toString(),
+          'to_state': 'deleted',
+          'level': 'info',
+          'message': 'Операция удалена; снимок операции и её позиций сохранён в Журнале склада.',
+          'details_json': jsonEncode({
+            'operation_id': operationId,
+            'operation_uid': operation['operation_uid'],
+            'line_count': lines.length,
+          }),
+          'created_at': now,
+        });
+      }
     }
 
     final changed = await txn.delete(
