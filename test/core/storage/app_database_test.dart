@@ -292,4 +292,43 @@ void main() {
   });
 
 
+
+  test('rolls back a replacement that cannot be opened', () async {
+    final directory = await Directory.systemTemp.createTemp('lerua-db-rollback-');
+    final path = '${directory.path}${Platform.pathSeparator}lerua_zakup.db';
+    final snapshotPath = '${directory.path}${Platform.pathSeparator}broken-snapshot.db';
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    try {
+      final db = await database.database;
+      await db.insert('products', {
+        'moysklad_id': 'rollback-product',
+        'name': 'Рабочая база',
+        'kind': 'product',
+        'stock': 1,
+        'uom_name': 'шт',
+        'relevance_status': 'relevant',
+        'is_archived': 0,
+        'is_present': 1,
+      });
+      await File(snapshotPath).writeAsString('not a SQLite database');
+      await expectLater(
+        database.replaceWithSnapshot(snapshotPath),
+        throwsA(anything),
+      );
+
+      final restored = await (await database.database).query('products');
+      expect(restored, hasLength(1));
+      expect(restored.single['moysklad_id'], 'rollback-product');
+      expect(restored.single['name'], 'Рабочая база');
+      expect(await File('$path.replacement_in_progress').exists(), isFalse);
+    } finally {
+      await database.close();
+      if (await directory.exists()) await directory.delete(recursive: true);
+    }
+  });
+
+
 }
