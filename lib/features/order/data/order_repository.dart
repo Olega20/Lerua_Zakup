@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
+import '../../warehouse_journal/data/business_operation_deletion.dart';
 
 /// Local lifecycle and immutable snapshots for order drafts and records.
 class OrderRepository {
@@ -234,18 +235,15 @@ class OrderRepository {
 
   Future<void> deleteOrder(int operationId) async {
     try {
-      final db = await _db;
-      final changed = await db.delete(
-        'business_operations',
-        where: "id = ? AND operation_type = 'order' AND business_status IN ('draft', 'completed')",
-        whereArgs: [operationId],
+      await deleteBusinessOperation(
+        database: await _db,
+        operationId: operationId,
+        operationType: 'order',
+        notFoundMessage: 'Заказ не найден или его нельзя удалить.',
       );
-      if (changed != 1) {
-        throw StateError('Заказ не найден или её нельзя удалить.');
-      }
     } catch (error) {
       if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure('Удаление заказа', error);
+        await warehouseJournal?.recordFailure('Удаление order', error);
       }
       rethrow;
     }
