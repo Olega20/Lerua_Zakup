@@ -402,6 +402,13 @@ class AppDatabase {
     final backupPath = p.join(directory, backupName);
     final backup = File(backupPath);
     if (!await backup.exists()) {
+      // The process may have stopped immediately after publishing the marker
+      // but before moving the original file. In that case the live database
+      // is still untouched and must remain usable.
+      if (await File(currentPath).exists()) {
+        await marker.delete();
+        return;
+      }
       throw StateError(
         'Обнаружено незавершённое восстановление базы данных, '
         'но исходная копия не найдена: $backupName',
