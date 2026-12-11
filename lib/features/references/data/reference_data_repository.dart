@@ -293,42 +293,64 @@ class ReferenceDataRepository {
       }
       var unarchivedCount = 0;
       await db.transaction((t) async {
-        await t.update('products', {'is_present': 0});
-        for (final r in normalized) {
-          final old = await t.query(
+        // Read existing product identities in bounded chunks instead of one
+        // SELECT per remote row. SQLite builds may have a 999 bind limit.
+        final existingByMoyskladId = <String, Map<String, Object?>>{};
+        final ids = normalized
+            .map((row) => row['moysklad_id'] as String)
+            .toSet()
+            .toList(growable: false);
+        const lookupChunkSize = 900;
+        for (var offset = 0; offset < ids.length; offset += lookupChunkSize) {
+          final chunk = ids.skip(offset).take(lookupChunkSize).toList();
+          final existing = await t.query(
             'products',
-            columns: ['id', 'relevance_status', 'is_archived'],
-            where: 'moysklad_id=?',
-            whereArgs: [r['moysklad_id']],
-            limit: 1,
+            columns: ['id', 'moysklad_id', 'relevance_status', 'is_archived'],
+            where: 'moysklad_id IN (${List.filled(chunk.length, '?').join(',')})',
+            whereArgs: chunk,
           );
-          if (old.isNotEmpty &&
-              old.first['is_archived'] == 1 &&
-              r['is_archived'] == 0) {
+          for (final row in existing) {
+            existingByMoyskladId[row['moysklad_id'] as String] = row;
+          }
+        }
+
+        final processedIds = <String>{};
+        final productBatch = t.batch();
+        for (final row in normalized) {
+          final moyskladId = row['moysklad_id'] as String;
+          // A malformed/duplicated remote page must not create duplicate rows.
+          if (!processedIds.add(moyskladId)) continue;
+          final old = existingByMoyskladId[moyskladId];
+          if (old != null &&
+              old['is_archived'] == 1 &&
+              row['is_archived'] == 0) {
             unarchivedCount++;
           }
-          final values = {
-            ...r,
+          final values = <String, Object?>{
+            ...row,
             'is_present': 1,
             'last_synced_at': started,
             'relevance_status':
-                r['is_archived'] == 1 ||
-                    old.isEmpty ||
-                    old.first['is_archived'] == 1
+                row['is_archived'] == 1 ||
+                    old == null ||
+                    old['is_archived'] == 1
                 ? 'unassigned'
-                : old.first['relevance_status'],
+                : old['relevance_status'],
           };
-          if (old.isEmpty) {
-            await t.insert('products', values);
+          if (old == null) {
+            productBatch.insert('products', values);
           } else {
-            await t.update(
+            productBatch.update(
               'products',
               values,
               where: 'id = ?',
-              whereArgs: [old.first['id']],
+              whereArgs: [old['id']],
             );
           }
         }
+        await t.update('products', {'is_present': 0});
+        await productBatch.commit(noResult: true);
+
         final storeStockSnapshot = stockByStoreRows;
         if (storeStockSnapshot != null) {
           await t.delete('product_warehouse_stock');
@@ -342,6 +364,7 @@ class ReferenceDataRepository {
               product['moysklad_id'] as String: product['id'] as int,
           };
           final stockUpdatedAt = DateTime.now().millisecondsSinceEpoch;
+          final stockBatch = t.batch();
           for (final stockRow in storeStockSnapshot) {
             final productMeta = stockRow['meta'];
             final productHref = productMeta is Map
@@ -372,15 +395,20 @@ class ReferenceDataRepository {
               if (storeId == null || storeName == null || quantity == null) {
                 continue;
               }
-              await t.insert('product_warehouse_stock', {
-                'product_id': productId,
-                'warehouse_moysklad_id': storeId,
-                'warehouse_name': storeName,
-                'stock': quantity,
-                'updated_at': stockUpdatedAt,
-              }, conflictAlgorithm: ConflictAlgorithm.replace);
+              stockBatch.insert(
+                'product_warehouse_stock',
+                {
+                  'product_id': productId,
+                  'warehouse_moysklad_id': storeId,
+                  'warehouse_name': storeName,
+                  'stock': quantity,
+                  'updated_at': stockUpdatedAt,
+                },
+                conflictAlgorithm: ConflictAlgorithm.replace,
+              );
             }
           }
+          await stockBatch.commit(noResult: true);
         }
         await t.insert('app_settings', {
           'key': 'products_unarchived_count',
