@@ -55,18 +55,19 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.text('Закупка • Удалена'), findsOneWidget);
         expect(find.text('Заказ • Удалена'), findsOneWidget);
         expect(find.text('Перемещение • Удалена'), findsOneWidget);
 
         await tester.tap(find.text('Перемещение • Склад 1 → Склад 2'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.textContaining('Операция удалена'), findsOneWidget);
       } finally {
         await database.close();
       }
     },
+    timeout: const Timeout(Duration(seconds: 30)),
   );
 }
