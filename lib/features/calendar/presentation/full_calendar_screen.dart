@@ -1338,8 +1338,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                line['product_name_snapshot']?.toString() ??
-                                    '',
+                                line['product_name_snapshot']?.toString() ?? '',
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.titleSmall,
@@ -1354,9 +1353,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                     ),
                                   ),
                                   Checkbox(
-                                    key: ValueKey(
-                                      'receiving-base-unit-$index',
-                                    ),
+                                    key: ValueKey('receiving-base-unit-$index'),
                                     value: useBaseUnitModes[index],
                                     onChanged: saving
                                         ? null
@@ -1425,8 +1422,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           children: [
                             TextButton.icon(
                               onPressed:
-                                  saving ||
-                                      (activeIndex == 0 && !amountActive)
+                                  saving || (activeIndex == 0 && !amountActive)
                                   ? null
                                   : () => _moveField(-1),
                               icon: const Icon(Icons.chevron_left, size: 18),
@@ -1465,7 +1461,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
             );
           },
         ),
-      )
+      ),
     );
   }
 }
