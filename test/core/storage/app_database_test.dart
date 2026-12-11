@@ -178,7 +178,51 @@ void main() {
         'attempt_number',
       ]),
     );
+    final indexNames = (await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='index'",
+    )).map((row) => row['name']).toSet();
+    expect(
+      indexNames,
+      containsAll([
+        'business_operations_calendar_idx',
+        'business_operation_lines_calendar_idx',
+        'business_operation_supplier_cards_supplier_date_idx',
+        'sync_runs_reference_status_finished_idx',
+      ]),
+    );
+    expect(migrationVersions.map((row) => row['version']), contains(18));
     await appDatabase.close();
+  });
+
+  test('calendar and sync queries use their dedicated indexes', () async {
+    final appDatabase = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await appDatabase.database;
+      final plans = <String, String>{};
+      final queries = <String, String>{
+        'operations': "SELECT id FROM business_operations WHERE business_status='completed' AND calendar_date='2026-12-12' AND operation_type='purchase'",
+        'lines': 'SELECT id FROM business_operation_lines WHERE operation_id=1 AND supplier_id=1 AND quantity > 0',
+        'supplier_cards': "SELECT id FROM business_operation_supplier_cards WHERE supplier_id=1 AND calendar_date='2026-12-12'",
+        'sync_runs': "SELECT id FROM sync_runs WHERE reference_type='products' AND status='succeeded' ORDER BY finished_at DESC LIMIT 1",
+      };
+      for (final entry in queries.entries) {
+        final rows = await db.rawQuery('EXPLAIN QUERY PLAN ${entry.value}');
+        plans[entry.key] = rows.map((row) => row['detail'].toString()).join(' ');
+      }
+
+      expect(plans['operations'], contains('business_operations_calendar_idx'));
+      expect(plans['lines'], contains('business_operation_lines_calendar_idx'));
+      expect(
+        plans['supplier_cards'],
+        contains('business_operation_supplier_cards_supplier_date_idx'),
+      );
+      expect(plans['sync_runs'], contains('sync_runs_reference_status_finished_idx'));
+    } finally {
+      await appDatabase.close();
+    }
   });
 
   test(
