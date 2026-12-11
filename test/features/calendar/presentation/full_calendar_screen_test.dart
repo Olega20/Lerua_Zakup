@@ -131,10 +131,9 @@ void main() {
       final amountText = find.text('100,00 ₽');
       await tester.ensureVisible(amountText);
       await tester.pumpAndSettle();
-      final amountField = find.ancestor(
-        of: amountText,
-        matching: find.byType(InkWell),
-      ).first;
+      final amountField = find
+          .ancestor(of: amountText, matching: find.byType(InkWell))
+          .first;
       tester.widget<InkWell>(amountField).onTap!();
       await tester.pump();
       final keyboard = tester.widget<QuantityKeyboard>(
