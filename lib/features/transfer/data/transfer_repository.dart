@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
+import '../../warehouse_journal/data/business_operation_deletion.dart';
 
 /// Local lifecycle and immutable snapshots for transfer drafts and records.
 class TransferRepository {
@@ -353,18 +354,15 @@ class TransferRepository {
 
   Future<void> deleteTransfer(int operationId) async {
     try {
-      final db = await _db;
-      final changed = await db.delete(
-        'business_operations',
-        where: "id = ? AND operation_type = 'transfer' AND business_status IN ('draft', 'completed')",
-        whereArgs: [operationId],
+      await deleteBusinessOperation(
+        database: await _db,
+        operationId: operationId,
+        operationType: 'transfer',
+        notFoundMessage: 'Перемещение не найдено или его нельзя удалить.',
       );
-      if (changed != 1) {
-        throw StateError('Перемещение не найдено или его нельзя удалить.');
-      }
     } catch (error) {
       if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure('Удаление перемещения', error);
+        await warehouseJournal?.recordFailure('Удаление transfer', error);
       }
       rethrow;
     }
