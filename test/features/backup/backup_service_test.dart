@@ -229,7 +229,7 @@ void main() {
 
       // A provider that reports the expected size but returns truncated bytes
       // must not cause the current database to be closed or replaced.
-      await compactedDb.update('products', {'name': 'База до сбоя чтения'});
+      await (await database.database).update('products', {'name': 'База до сбоя чтения'});
       partialRestoreRead = true;
       await expectLater(
         service.restoreSelectedBackup(),
