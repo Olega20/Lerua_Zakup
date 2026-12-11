@@ -217,7 +217,7 @@ void main() {
       final db = await appDatabase.database;
       final plans = <String, String>{};
       final queries = <String, String>{
-        'operations': "SELECT id FROM business_operations WHERE business_status='completed' AND calendar_date='2026-12-12' AND operation_type='purchase'",
+        'operations': "SELECT id FROM business_operations WHERE business_status='completed' AND (calendar_date='2026-12-12' OR (calendar_date IS NULL AND DATE('now')='2026-12-12'))",
         'lines': 'SELECT id FROM business_operation_lines WHERE operation_id=1 AND supplier_id=1 AND quantity > 0',
         'supplier_cards': "SELECT id FROM business_operation_supplier_cards WHERE supplier_id=1 AND calendar_date='2026-12-12'",
         'sync_runs': "SELECT id FROM sync_runs WHERE reference_type='products' AND status='succeeded' ORDER BY finished_at DESC LIMIT 1",
