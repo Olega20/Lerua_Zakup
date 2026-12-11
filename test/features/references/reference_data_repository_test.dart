@@ -70,6 +70,8 @@ class _FakeApi extends ApiTaskDispatcher {
       );
   bool failService = false;
   bool omitProductUomName = false;
+  List<Map<String, dynamic>>? productRows;
+  int productPageRequests = 0;
   int supplierSearchRequests = 0;
   int warehouseRequests = 0;
   int inventoryRequests = 0;
@@ -168,28 +170,35 @@ class _FakeApi extends ApiTaskDispatcher {
     if (failService && path == '/entity/service') {
       throw StateError('network');
     }
-    if (path == '/entity/product' && query['filter'] == 'archived=false') {
-      return {
-        'rows': [
-          {
-            'id': 'p-1',
-            'name': 'Крепёж',
-            'archived': false,
-            'productType': 'GOOD',
-            'uom': omitProductUomName
-                ? {
+    if (path == '/entity/product') {
+      productPageRequests++;
+      final source = productRows ??
+          (query['filter'] == 'archived=false'
+              ? [
+                  {
+                    'id': 'p-1',
+                    'name': 'Крепёж',
+                    'archived': false,
+                    'productType': 'GOOD',
+                    'uom': omitProductUomName
+                        ? {
+                            'meta': {
+                              'href': 'https://api.moysklad.ru/api/remap/1.2/entity/uom/uom-1',
+                            },
+                          }
+                        : {'name': 'шт'},
                     'meta': {
-                      'href': 'https://api.moysklad.ru/api/remap/1.2/entity/uom/uom-1',
+                      'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/p-1',
                     },
-                  }
-                : {'name': '\u0448\u0442'},
-            'meta': {
-              'href':
-                  'https://api.moysklad.ru/api/remap/1.2/entity/product/p-1',
-            },
-          },
-        ],
-        'meta': {'size': 1},
+                  },
+                ]
+              : <Map<String, dynamic>>[]);
+      final offset = int.tryParse(query['offset'] ?? '0') ?? 0;
+      final limit = int.tryParse(query['limit'] ?? '100') ?? 100;
+      final page = source.skip(offset).take(limit).toList();
+      return {
+        'rows': page,
+        'meta': {'size': source.length},
       };
     }
     if (path == '/entity/counterparty') {
@@ -1182,6 +1191,55 @@ void main() {
 
       final products = await repository.products();
       expect(products.single['uom_name'], '\u0448\u0442');
+    },
+  );
+
+  test(
+    'large product refresh paginates and persists rows without duplicates',
+    () async {
+      api.productRows = List.generate(
+        1205,
+        (index) => {
+          'id': 'bulk-$index',
+          'name': 'Товар $index',
+          'archived': false,
+          'productType': 'GOOD',
+          'stock': index.toDouble(),
+          'uom': {'name': 'шт'},
+          'meta': {
+            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/bulk-$index',
+          },
+        },
+      );
+
+      await repository.syncProducts();
+
+      var products = await repository.products();
+      expect(products, hasLength(1205));
+      expect(api.productPageRequests, 13);
+      final preservedProduct = products.singleWhere(
+        (row) => row['moysklad_id'] == 'bulk-700',
+      );
+      await repository.setProductStatus(
+        [preservedProduct['id'] as int],
+        'relevant',
+      );
+
+      api.productPageRequests = 0;
+      await repository.syncProducts();
+
+      products = await repository.products();
+      expect(products, hasLength(1205));
+      expect(api.productPageRequests, 13);
+      expect(
+        products.where((row) => row['moysklad_id'] == 'bulk-700').single['relevance_status'],
+        'relevant',
+      );
+      final sql = await db.database;
+      final count = Sqflite.firstIntValue(
+        await sql.rawQuery('SELECT COUNT(*) FROM products WHERE is_present=1'),
+      );
+      expect(count, 1205);
     },
   );
 
