@@ -20,8 +20,9 @@ class CalendarRepository {
     }
   }
 
-  Future<void> _ensureSupplierCards(dynamic db) async {
-    await db.execute('''
+  Future<void> _ensureSupplierCards(dynamic db, String dateKey) async {
+    await db.execute(
+      '''
       INSERT OR IGNORE INTO business_operation_supplier_cards
         (operation_id,supplier_id,calendar_date,request_status)
       SELECT DISTINCT o.id,l.supplier_id,COALESCE(o.calendar_date,DATE('now')),
@@ -34,15 +35,20 @@ class CalendarRepository {
         ),'not_sent')
       FROM business_operations o
       JOIN business_operation_lines l ON l.operation_id=o.id
-      WHERE o.business_status='completed' AND l.supplier_id IS NOT NULL AND l.quantity > 0
-    ''');
+      WHERE o.business_status='completed'
+        AND l.supplier_id IS NOT NULL
+        AND l.quantity > 0
+        AND COALESCE(o.calendar_date,DATE('now'))=?
+      ''',
+      [dateKey],
+    );
   }
 
   Future<List<Map<String, Object?>>> operationsForDate(DateTime date) {
     return _guard('Загрузка календаря', () async {
       final db = await database.database;
-      await _ensureSupplierCards(db);
       final dateKey = _dateKey(date);
+      await _ensureSupplierCards(db, dateKey);
       return await db.rawQuery(
         '''
       SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
