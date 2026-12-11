@@ -190,7 +190,8 @@ void main() {
         'sync_runs_reference_status_finished_idx',
       ]),
     );
-    expect(migrationVersions.map((row) => row['version']), contains(18));
+    final currentMigration = await db.query('schema_migrations', where: 'version = ?', whereArgs: [18]);
+    expect(currentMigration, hasLength(1));
     await appDatabase.close();
   });
 
