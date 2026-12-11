@@ -19,7 +19,9 @@ class AppDatabase {
       databasePath ??
       p.join(await _factory.getDatabasesPath(), 'lerua_zakup.db');
 
-  Future<sqflite.Database> _open({bool recoverInterruptedReplacement = true}) async {
+  Future<sqflite.Database> _open({
+    bool recoverInterruptedReplacement = true,
+  }) async {
     final path = await databaseFilePath;
     if (recoverInterruptedReplacement) {
       await _recoverInterruptedReplacement(path);
@@ -375,8 +377,10 @@ class AppDatabase {
       final prefix = '${p.basename(currentPath)}.before_compaction_';
       final candidates = await directory
           .list()
-          .where((entity) =>
-              entity is File && p.basename(entity.path).startsWith(prefix))
+          .where(
+            (entity) =>
+                entity is File && p.basename(entity.path).startsWith(prefix),
+          )
           .cast<File>()
           .toList();
       candidates.sort((a, b) => a.path.compareTo(b.path));

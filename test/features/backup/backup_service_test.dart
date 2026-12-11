@@ -22,7 +22,7 @@ void main() {
       databasePath: dbPath,
     );
     Uint8List? backupBytes;
-  var partialRestoreRead = false;
+    var partialRestoreRead = false;
     Uint8List? exportBytes;
     final written = <String>[];
     final targetFolders = <String>[];
@@ -54,7 +54,9 @@ void main() {
               if (bytes == null) return 0;
               final destination = File(args['destinationPath'] as String);
               await destination.writeAsBytes(
-                partialRestoreRead ? bytes.take(bytes.length ~/ 2).toList() : bytes,
+                partialRestoreRead
+                    ? bytes.take(bytes.length ~/ 2).toList()
+                    : bytes,
                 flush: true,
               );
               return bytes.length;
@@ -197,10 +199,10 @@ void main() {
       final compactedDb = await database.database;
       final retainedTasks = await compactedDb.query('api_tasks');
       expect(retainedTasks, hasLength(1));
-      expect(retainedTasks.map((row) => row['task_uid']), containsAll([
-        'queue-pending',
-        'queue-failed',
-      ]));
+      expect(
+        retainedTasks.map((row) => row['task_uid']),
+        containsAll(['queue-pending', 'queue-failed']),
+      );
       final retainedAttempts = await compactedDb.query('api_task_attempts');
       expect(retainedAttempts, hasLength(1));
       expect(
@@ -229,14 +231,18 @@ void main() {
 
       // A provider that reports the expected size but returns truncated bytes
       // must not cause the current database to be closed or replaced.
-      await (await database.database).update('products', {'name': 'База до сбоя чтения'});
+      await (await database.database).update('products', {
+        'name': 'База до сбоя чтения',
+      });
       partialRestoreRead = true;
       await expectLater(
         service.restoreSelectedBackup(),
         throwsA(isA<FormatException>()),
       );
       partialRestoreRead = false;
-      final afterPartialRead = await (await database.database).query('products');
+      final afterPartialRead = await (await database.database).query(
+        'products',
+      );
       expect(afterPartialRead.single['name'], 'База до сбоя чтения');
 
       // A structurally incomplete SQLite file must not be "repaired" by

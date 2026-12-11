@@ -935,7 +935,6 @@ class BackupService {
       await _deleteDatabaseSidecars(temp.path);
     }
   }
-
 }
 
 /// Copies a table from the attached source database while tolerating columns
