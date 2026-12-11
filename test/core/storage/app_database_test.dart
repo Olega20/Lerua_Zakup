@@ -180,4 +180,53 @@ void main() {
     );
     await appDatabase.close();
   });
+
+  test('recovers the original database after an interrupted file replacement', () async {
+    final directory = await Directory.systemTemp.createTemp('lerua-db-recovery-');
+    final path = '${directory.path}${Platform.pathSeparator}lerua_zakup.db';
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    try {
+      final db = await database.database;
+      await db.insert('products', {
+        'moysklad_id': 'recovery-product',
+        'name': 'Исходный товар',
+        'kind': 'product',
+        'stock': 1,
+        'uom_name': 'шт',
+        'relevance_status': 'relevant',
+        'is_archived': 0,
+        'is_present': 1,
+      });
+      await database.close();
+
+      final backupPath = '$path.before_compaction_123';
+      await File(path).copy(backupPath);
+      await File('$path.replacement_in_progress').writeAsString(
+        'lerua_zakup.db.before_compaction_123',
+        flush: true,
+      );
+      await File(path).writeAsString('incomplete replacement', flush: true);
+
+      final recoveredDatabase = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: path,
+      );
+      final recovered = await recoveredDatabase.database;
+      final products = await recovered.query('products');
+      expect(products, hasLength(1));
+      expect(products.single['moysklad_id'], 'recovery-product');
+      expect(products.single['name'], 'Исходный товар');
+      expect(await File('$path.replacement_in_progress').exists(), isFalse);
+      expect(await File(backupPath).exists(), isFalse);
+      await recoveredDatabase.close();
+    } finally {
+      await database.close();
+      if (await directory.exists()) await directory.delete(recursive: true);
+    }
+  });
+
+
 }
