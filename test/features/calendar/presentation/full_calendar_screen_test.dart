@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
 import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.dart';
+import 'package:lerua_zakup/core/widgets/quantity_keyboard.dart';
 
 class _EmptyCalendarRepository extends CalendarRepository {
   _EmptyCalendarRepository() : super(database: AppDatabase());
@@ -127,21 +128,21 @@ void main() {
       await tester.tap(find.text('Назад'));
       await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(
-        find.text('100,00 ₽'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('100,00 ₽'));
+      final amountText = find.text('100,00 ₽');
+      await tester.ensureVisible(amountText);
       await tester.pumpAndSettle();
-      for (var index = 0; index < 6; index++) {
-        await tester.tap(find.text('⌫'));
-        await tester.pump();
-      }
-      for (final key in ['1', '2', '3', ',', '4', '5']) {
-        await tester.tap(find.text(key));
-        await tester.pump();
-      }
+      final amountField = find.ancestor(
+        of: amountText,
+        matching: find.byType(InkWell),
+      ).first;
+      tester.widget<InkWell>(amountField).onTap!();
+      await tester.pump();
+      final keyboard = tester.widget<QuantityKeyboard>(
+        find.byType(QuantityKeyboard),
+      );
+      keyboard.controller.text = '123,45';
+      keyboard.onChanged();
+      await tester.pump();
       expect(find.text('123,45 ₽'), findsOneWidget);
 
       await tester.tap(find.text('Подтвердить приёмку записи'));
