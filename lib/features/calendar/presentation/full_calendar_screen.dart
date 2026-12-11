@@ -1258,6 +1258,12 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.lines.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Приёмка записи')),
+        body: const Center(child: Text('Нет позиций для приёмки')),
+      );
+    }
     final first = widget.lines.first;
     final warehouseCount = widget.lines
         .map((line) => line['warehouse_moysklad_id_snapshot'])
@@ -1275,6 +1281,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 children: [
                   Text(
                     first['supplier_name_snapshot']?.toString() ?? 'Поставщик',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleLarge,
                     textAlign: TextAlign.center,
                   ),
@@ -1318,11 +1326,19 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                         children: [
                           Text(
                             line['product_name_snapshot']?.toString() ?? '',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           Row(
                             children: [
-                              const Expanded(child: Text('Основные единицы')),
+                              const Expanded(
+                                child: Text(
+                                  'Основные единицы',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                               Checkbox(
                                 key: ValueKey('receiving-base-unit-$index'),
                                 value: useBaseUnitModes[index],
@@ -1338,6 +1354,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           const SizedBox(height: 2),
                           Text(
                             '${line['warehouse_name_snapshot'] ?? 'Без склада'} • ${_operationLabel(line['operation_type'])}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                           const SizedBox(height: 8),
@@ -1617,10 +1635,20 @@ class _CalendarTotals extends StatelessWidget {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
-        Text(
-          amount,
-          textAlign: TextAlign.end,
-          style: Theme.of(context).textTheme.titleSmall,
+        Flexible(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                amount,
+                maxLines: 1,
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          ),
         ),
       ],
     );
