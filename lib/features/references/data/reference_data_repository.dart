@@ -2202,7 +2202,15 @@ class ReferenceDataRepository {
 int? _parseReceiptAmountCents(Object? raw) {
   if (raw is! num || !raw.isFinite || raw < 0) return null;
   final text = raw.toString();
-  final match = RegExp(r'^(\\d+)(?:\\.(\\d{1,2}))?$').firstMatch(text);
+  final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?.firstMatch(text);
+  if (match == null) return null;
+  final whole = int.tryParse(match.group(1)!);
+  if (whole == null) return null;
+  final fraction = (match.group(2) ?? '').padRight(2, '0');
+  final cents = fraction.isEmpty ? 0 : int.parse(fraction);
+  return whole * 100 + cents;
+}
+).firstMatch(text);
   if (match == null) return null;
   final whole = int.tryParse(match.group(1)!);
   if (whole == null) return null;
