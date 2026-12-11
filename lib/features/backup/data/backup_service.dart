@@ -803,26 +803,37 @@ class BackupService {
       if (includeQueueData) {
         const retained =
             "'pending','running','retry_wait','uncertain','failed'";
-        final checks = <String, String>{
+        final sourceQueries = <String, String>{
           'api_tasks':
-              "SELECT COUNT(*) AS count FROM source.api_tasks WHERE status IN ($retained)",
+              "SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,CASE WHEN length(response_json)>2000 THEN substr(response_json,1,2000) ELSE response_json END,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM source.api_tasks WHERE status IN ($retained)",
           'api_task_attempts':
-              "SELECT COUNT(*) AS count FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retained) AND a.outcome <> 'succeeded'",
+              "SELECT a.id,a.task_id,a.attempt_number,a.started_at,a.finished_at,a.http_status_code,a.outcome,a.safe_error_code,a.safe_error_message,CASE WHEN length(a.response_excerpt)>2000 THEN substr(a.response_excerpt,1,2000) ELSE a.response_excerpt END FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retained) AND a.outcome <> 'succeeded'",
           'api_task_events':
-              "SELECT COUNT(*) AS count FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retained)",
-          'api_queue_state':
-              'SELECT COUNT(*) AS count FROM source.api_queue_state',
+              "SELECT e.* FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retained)",
+          'api_queue_state': 'SELECT * FROM source.api_queue_state',
           'journal_api_task_links':
-              "SELECT COUNT(*) AS count FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retained)",
+              "SELECT l.* FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retained)",
         };
-        for (final entry in checks.entries) {
-          final sourceCount = await check.rawQuery(entry.value);
-          final targetCount = await check.rawQuery(
-            'SELECT COUNT(*) AS count FROM main."${entry.key}"',
+        final targetQueries = <String, String>{
+          'api_tasks': 'SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,response_json,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM main.api_tasks',
+          'api_task_attempts': 'SELECT id,task_id,attempt_number,started_at,finished_at,http_status_code,outcome,safe_error_code,safe_error_message,response_excerpt FROM main.api_task_attempts',
+          'api_task_events': 'SELECT * FROM main.api_task_events',
+          'api_queue_state': 'SELECT * FROM main.api_queue_state',
+          'journal_api_task_links': 'SELECT * FROM main.journal_api_task_links',
+        };
+        for (final table in sourceQueries.keys) {
+          final sourceRows = sourceQueries[table]!;
+          final targetRows = targetQueries[table]!;
+          final missingRows = await check.rawQuery(
+            'SELECT COUNT(*) AS count FROM ($sourceRows EXCEPT $targetRows)',
           );
-          if (sourceCount.single['count'] != targetCount.single['count']) {
+          final extraRows = await check.rawQuery(
+            'SELECT COUNT(*) AS count FROM ($targetRows EXCEPT $sourceRows)',
+          );
+          if ((missingRows.single['count'] as num).toInt() != 0 ||
+              (extraRows.single['count'] as num).toInt() != 0) {
             throw FormatException(
-              'Потеряны записи очереди API в таблице ${entry.key}',
+              'Содержимое сохранённых задач API не совпадает с исходной базой: $table',
             );
           }
         }
