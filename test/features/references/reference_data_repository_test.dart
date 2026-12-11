@@ -346,8 +346,8 @@ void main() {
                   'conversion_factor_snapshot': index == 0 ? 12.0 : 10.0,
                   'product_name_snapshot': 'Товар приёмки $index',
                 },
-                'displayQuantity': 2.0,
-                'totalAmount': 125.0,
+                'displayQuantity': index == 0 ? 3.0 : 2.0,
+                'totalAmountCents': index == 0 ? 12500 : 12501,
                 'useBaseUnit': index == 0,
               },
           ],
@@ -372,8 +372,16 @@ void main() {
         );
         expect(body['positions'], hasLength(2));
         final positions = body['positions'] as List;
-        expect(positions[0]['quantity'], 2.0);
+        expect(positions[0]['quantity'], 3.0);
         expect(positions[1]['quantity'], 20.0);
+        final firstPrice = positions[0]['price'] as num;
+        final secondPrice = positions[1]['price'] as num;
+        expect(firstPrice, closeTo(12500 / 3, 0.0000001));
+        expect(secondPrice, 625.05);
+        // MoySklad's unit price is expressed in kopecks. Fractional
+        // kopecks are required to preserve an exact entered line total.
+        expect(firstPrice * (positions[0]['quantity'] as num), closeTo(12500, 0.0000001));
+        expect(secondPrice * (positions[1]['quantity'] as num), closeTo(12501, 0.0000001));
         final saved = await sql.query(
           'business_operation_lines',
           where: 'id IN (?,?)',
@@ -389,6 +397,8 @@ void main() {
         final savedById = {for (final line in saved) line['id']: line};
         expect(savedById[lineIds[0]]?['receipt_use_base_unit'], 1);
         expect(savedById[lineIds[1]]?['receipt_use_base_unit'], 0);
+        expect(savedById[lineIds[0]]?['receipt_amount'], 125.0);
+        expect(savedById[lineIds[1]]?['receipt_amount'], 125.01);
       } finally {
         await dispatcher.dispose();
       }
