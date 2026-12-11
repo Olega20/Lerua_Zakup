@@ -146,7 +146,7 @@ void main() {
         'outcome': 'failed',
         'safe_error_code': 'HTTP_ERROR',
         'safe_error_message': 'Request failed',
-        'response_excerpt': 'x' * 3000,
+        'response_excerpt': List<String>.filled(3000, 'x').join(),
       });
       await db.insert('api_task_events', {
         'task_id': failedTaskId,
