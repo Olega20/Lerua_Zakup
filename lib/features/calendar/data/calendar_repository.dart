@@ -38,9 +38,10 @@ class CalendarRepository {
       WHERE o.business_status='completed'
         AND l.supplier_id IS NOT NULL
         AND l.quantity > 0
-        AND COALESCE(o.calendar_date,DATE('now'))=?
+        AND (o.calendar_date=? OR
+             (o.calendar_date IS NULL AND DATE('now')=?))
       ''',
-      [dateKey],
+      [dateKey, dateKey],
     );
   }
 
