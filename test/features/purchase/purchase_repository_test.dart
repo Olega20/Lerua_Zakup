@@ -299,7 +299,8 @@ void main() {
         ) as Map<String, dynamic>;
         expect(snapshot['deleted_operation'], isA<Map<String, dynamic>>());
         expect(snapshot['deleted_lines'], isA<List<dynamic>>());
-        final deletedCards = snapshot['deleted_supplier_cards'] as List<dynamic>;
+        final deletedCards =
+            snapshot['deleted_supplier_cards'] as List<dynamic>;
         expect(deletedCards, hasLength(1));
         expect(deletedCards.single['request_status'], 'confirmed');
         expect(deletedCards.single['calendar_date'], '2026-12-11');
