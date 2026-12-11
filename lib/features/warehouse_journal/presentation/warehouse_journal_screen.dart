@@ -38,7 +38,11 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
     await showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(row['summary'] as String),
+        title: Text(
+          row['summary'] as String,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         content: SizedBox(
           width: 400,
           child: ListView(
@@ -47,9 +51,15 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
                 .map(
                   (e) => Card(
                     child: ListTile(
-                      title: Text(e['message'] as String),
+                      title: Text(
+                        e['message'] as String,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       subtitle: Text(
                         '${journalEventLabel(e['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(e['created_at'] as int).toLocal()}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),
@@ -83,9 +93,15 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
                 .map(
                   (r) => Card(
                     child: ListTile(
-                      title: Text(r['summary'] as String),
+                      title: Text(
+                        r['summary'] as String,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       subtitle: Text(
                         '${journalEntryTypeLabel(r['entry_type'])} • ${journalStateLabel(r['state'])}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => details(r),
