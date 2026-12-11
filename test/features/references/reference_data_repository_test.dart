@@ -195,7 +195,8 @@ class _FakeApi extends ApiTaskDispatcher {
                 : <Map<String, dynamic>>[])
           : productRows!
                 .where(
-                  (row) => row['archived'] == (query['filter'] == 'archived=true'),
+                  (row) =>
+                      row['archived'] == (query['filter'] == 'archived=true'),
                 )
                 .toList();
       final offset = int.tryParse(query['offset'] ?? '0') ?? 0;
@@ -1199,54 +1200,53 @@ void main() {
     },
   );
 
-  test(
-    'large product refresh paginates and persists rows without duplicates',
-    () async {
-      api.productRows = List.generate(
-        1205,
-        (index) => {
-          'id': 'bulk-$index',
-          'name': 'Товар $index',
-          'archived': false,
-          'productType': 'GOOD',
-          'stock': index.toDouble(),
-          'uom': {'name': 'шт'},
-          'meta': {
-            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/bulk-$index',
-          },
+  test('large product refresh paginates and persists rows without duplicates', () async {
+    api.productRows = List.generate(
+      1205,
+      (index) => {
+        'id': 'bulk-$index',
+        'name': 'Товар $index',
+        'archived': false,
+        'productType': 'GOOD',
+        'stock': index.toDouble(),
+        'uom': {'name': 'шт'},
+        'meta': {
+          'href':
+              'https://api.moysklad.ru/api/remap/1.2/entity/product/bulk-$index',
         },
-      );
+      },
+    );
 
-      await repository.syncProducts();
+    await repository.syncProducts();
 
-      var products = await repository.products();
-      expect(products, hasLength(1205));
-      expect(api.productPageRequests, 13);
-      final preservedProduct = products.singleWhere(
-        (row) => row['moysklad_id'] == 'bulk-700',
-      );
-      await repository.setProductStatus(
-        [preservedProduct['id'] as int],
-        'relevant',
-      );
+    var products = await repository.products();
+    expect(products, hasLength(1205));
+    expect(api.productPageRequests, 13);
+    final preservedProduct = products.singleWhere(
+      (row) => row['moysklad_id'] == 'bulk-700',
+    );
+    await repository.setProductStatus([
+      preservedProduct['id'] as int,
+    ], 'relevant');
 
-      api.productPageRequests = 0;
-      await repository.syncProducts();
+    api.productPageRequests = 0;
+    await repository.syncProducts();
 
-      products = await repository.products();
-      expect(products, hasLength(1205));
-      expect(api.productPageRequests, 13);
-      expect(
-        products.where((row) => row['moysklad_id'] == 'bulk-700').single['relevance_status'],
-        'relevant',
-      );
-      final sql = await db.database;
-      final countRows = await sql.rawQuery(
-        'SELECT COUNT(*) AS count FROM products WHERE is_present=1',
-      );
-      expect(countRows.single['count'], 1205);
-    },
-  );
+    products = await repository.products();
+    expect(products, hasLength(1205));
+    expect(api.productPageRequests, 13);
+    expect(
+      products
+          .where((row) => row['moysklad_id'] == 'bulk-700')
+          .single['relevance_status'],
+      'relevant',
+    );
+    final sql = await db.database;
+    final countRows = await sql.rawQuery(
+      'SELECT COUNT(*) AS count FROM products WHERE is_present=1',
+    );
+    expect(countRows.single['count'], 1205);
+  });
 
   test(
     'warehouse overview combines stock rows and local storage-only assignments',

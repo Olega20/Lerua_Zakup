@@ -306,7 +306,8 @@ class ReferenceDataRepository {
           final existing = await t.query(
             'products',
             columns: ['id', 'moysklad_id', 'relevance_status', 'is_archived'],
-            where: 'moysklad_id IN (${List.filled(chunk.length, '?').join(',')})',
+            where:
+                'moysklad_id IN (${List.filled(chunk.length, '?').join(',')})',
             whereArgs: chunk,
           );
           for (final row in existing) {
@@ -395,17 +396,13 @@ class ReferenceDataRepository {
               if (storeId == null || storeName == null || quantity == null) {
                 continue;
               }
-              stockBatch.insert(
-                'product_warehouse_stock',
-                {
-                  'product_id': productId,
-                  'warehouse_moysklad_id': storeId,
-                  'warehouse_name': storeName,
-                  'stock': quantity,
-                  'updated_at': stockUpdatedAt,
-                },
-                conflictAlgorithm: ConflictAlgorithm.replace,
-              );
+              stockBatch.insert('product_warehouse_stock', {
+                'product_id': productId,
+                'warehouse_moysklad_id': storeId,
+                'warehouse_name': storeName,
+                'stock': quantity,
+                'updated_at': stockUpdatedAt,
+              }, conflictAlgorithm: ConflictAlgorithm.replace);
             }
           }
           await stockBatch.commit(noResult: true);
