@@ -198,7 +198,7 @@ void main() {
       await filtered.close();
       final compactedDb = await database.database;
       final retainedTasks = await compactedDb.query('api_tasks');
-      expect(retainedTasks, hasLength(1));
+      expect(retainedTasks, hasLength(2));
       expect(
         retainedTasks.map((row) => row['task_uid']),
         containsAll(['queue-pending', 'queue-failed']),
