@@ -81,7 +81,7 @@ void main() {
       await tester.tap(find.text(summary));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Операция удалена'), findsOneWidget);
+      expect(find.textContaining('полная история'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
