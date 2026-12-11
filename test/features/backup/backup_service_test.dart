@@ -116,6 +116,40 @@ void main() {
         'message': 'created',
         'created_at': 1,
       });
+      await db.insert('api_tasks', {
+        'task_uid': 'queue-failed',
+        'task_type': 'products',
+        'logical_queue': 'catalog',
+        'status': 'failed',
+        'fifo_sequence': 3,
+        'request_json': '{"method":"POST","path":"/entity/product"}',
+        'response_json': '{"error":"failed"}',
+        'attempts_count': 1,
+        'created_at': 4,
+        'updated_at': 5,
+      });
+      final failedTask = (await db.query(
+        'api_tasks',
+        where: 'task_uid = ?',
+        whereArgs: ['queue-failed'],
+      )).single;
+      final failedTaskId = failedTask['id'] as int;
+      await db.insert('api_task_attempts', {
+        'task_id': failedTaskId,
+        'attempt_number': 1,
+        'started_at': 4,
+        'finished_at': 5,
+        'outcome': 'failed',
+        'safe_error_code': 'HTTP_ERROR',
+        'safe_error_message': 'Request failed',
+        'response_excerpt': 'x' * 3000,
+      });
+      await db.insert('api_task_events', {
+        'task_id': failedTaskId,
+        'event_type': 'failed',
+        'message': 'Request failed',
+        'created_at': 5,
+      });
       await db.insert('api_queue_state', {
         'logical_queue': 'catalog',
         'is_paused': 0,
@@ -159,8 +193,22 @@ void main() {
       final compactedDb = await database.database;
       final retainedTasks = await compactedDb.query('api_tasks');
       expect(retainedTasks, hasLength(1));
-      expect(retainedTasks.single['task_uid'], 'queue-pending');
-      expect(await compactedDb.query('api_task_attempts'), isEmpty);
+      expect(retainedTasks.map((row) => row['task_uid']), containsAll([
+        'queue-pending',
+        'queue-failed',
+      ]));
+      final retainedAttempts = await compactedDb.query('api_task_attempts');
+      expect(retainedAttempts, hasLength(1));
+      expect(
+        (retainedAttempts.single['response_excerpt'] as String).length,
+        2000,
+      );
+      final retainedEvents = await compactedDb.query(
+        'api_task_events',
+        where: 'task_id = ?',
+        whereArgs: [failedTaskId],
+      );
+      expect(retainedEvents, hasLength(1));
       expect(await service.lastBackupAt(), isNotNull);
       await service.shareBackup(backupName);
 
