@@ -914,6 +914,16 @@ class BackupService {
       stagingPath =
           '$targetPath.restore_staging_${DateTime.now().microsecondsSinceEpoch}.db';
       await temp.copy(stagingPath);
+      final staging = File(stagingPath);
+      if (!await staging.exists() || await staging.length() != copiedBytes) {
+        throw const FormatException(
+          'Не удалось полностью подготовить файл для восстановления',
+        );
+      }
+      await _validateBackupDatabaseFile(
+        stagingPath,
+        expectedSchemaPath: targetPath,
+      );
       await database.replaceWithSnapshot(stagingPath);
     } finally {
       if (stagingPath != null) {
