@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/order/data/order_repository.dart';
@@ -73,10 +74,13 @@ void main() {
         'assigned_at': DateTime.now().millisecondsSinceEpoch,
       });
     }
-    return (database, OrderRepository(
-      database: database,
-      warehouseJournal: WarehouseJournalRepository(database: database),
-    ));
+    return (
+      database,
+      OrderRepository(
+        database: database,
+        warehouseJournal: WarehouseJournalRepository(database: database),
+      ),
+    );
   }
 
   test('draft contains all and only current relevant products marked for order', () async {
