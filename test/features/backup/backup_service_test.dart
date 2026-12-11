@@ -22,6 +22,7 @@ void main() {
       databasePath: dbPath,
     );
     Uint8List? backupBytes;
+  var partialRestoreRead = false;
     Uint8List? exportBytes;
     final written = <String>[];
     final targetFolders = <String>[];
@@ -52,7 +53,10 @@ void main() {
               final bytes = backupBytes;
               if (bytes == null) return 0;
               final destination = File(args['destinationPath'] as String);
-              await destination.writeAsBytes(bytes, flush: true);
+              await destination.writeAsBytes(
+                partialRestoreRead ? bytes.take(bytes.length ~/ 2).toList() : bytes,
+                flush: true,
+              );
               return bytes.length;
             case 'deleteBackupFile':
             case 'shareBackupFile':
@@ -222,6 +226,18 @@ void main() {
       await service.restoreSelectedBackup();
       final restored = await (await database.database).query('products');
       expect(restored.single['name'], 'Тестовый товар');
+
+      // A provider that reports the expected size but returns truncated bytes
+      // must not cause the current database to be closed or replaced.
+      await compactedDb.update('products', {'name': 'База до сбоя чтения'});
+      partialRestoreRead = true;
+      await expectLater(
+        service.restoreSelectedBackup(),
+        throwsA(isA<FormatException>()),
+      );
+      partialRestoreRead = false;
+      final afterPartialRead = await (await database.database).query('products');
+      expect(afterPartialRead.single['name'], 'База до сбоя чтения');
 
       // A structurally incomplete SQLite file must not be "repaired" by
       // AppDatabase migrations and must never replace the working database.
