@@ -366,7 +366,24 @@ class AppDatabase {
   /// after the replacement has opened successfully.
   Future<void> _recoverInterruptedReplacement(String currentPath) async {
     final marker = File('$currentPath.replacement_in_progress');
-    if (!await marker.exists()) return;
+    if (!await marker.exists()) {
+      // Older app versions did not write a marker. If a process died after
+      // renaming the original away, the missing live file is still recoverable
+      // from the newest pre-compaction copy.
+      if (await File(currentPath).exists()) return;
+      final directory = Directory(p.dirname(currentPath));
+      final prefix = '${p.basename(currentPath)}.before_compaction_';
+      final candidates = await directory
+          .list()
+          .where((entity) =>
+              entity is File && p.basename(entity.path).startsWith(prefix))
+          .cast<File>()
+          .toList();
+      candidates.sort((a, b) => a.path.compareTo(b.path));
+      if (candidates.isEmpty) return;
+      await candidates.last.rename(currentPath);
+      return;
+    }
 
     final backupName = (await marker.readAsString()).trim();
     final directory = p.dirname(currentPath);
