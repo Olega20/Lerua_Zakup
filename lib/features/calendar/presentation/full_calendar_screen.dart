@@ -1683,57 +1683,15 @@ int? _parseMoneyCents(String raw) {
   return whole * 100 + (fraction.isEmpty ? 0 : int.parse(fraction));
 }
 
-double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
-  final estimate = _estimateCost(lines);
-  return estimate.missingPrices > 0 ? null : estimate.amount;
-}
-
-String _formatRequestQuantity(Object? raw) {
-  final value = (raw as num?)?.toDouble() ?? 0;
-  if (!value.isFinite) return '0';
-  return value == value.roundToDouble()
-      ? value.toInt().toString()
-      : value.toString();
-}
-
-String _dateLabel(DateTime date) =>
-    '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
-
-String _warehouseWord(int count) {
-  if (count % 10 == 1 && count % 100 != 11) return 'склад';
-  if (count % 10 >= 2 &&
-      count % 10 <= 4 &&
-      (count % 100 < 12 || count % 100 > 14)) {
-    return 'склада';
-  }
-  return 'складов';
-}
-
-String _requestStatusLabel(Object? status) => switch (status) {
-  'confirmed' => 'Заявка подтверждена',
-  'not_confirmed' => 'Заявка не подтверждена',
-  _ => 'Заявка не отправлена',
-};
-
-String _operationLabel(Object? type) => switch (type) {
-  'purchase' => 'Закупка',
-  'order' => 'Заказ',
-  'transfer' => 'Перемещение',
-  _ => 'Операция',
-};
-
-String _quantityLabel(Object? raw, Object? uom) {
-  final quantity = (raw as num?)?.toString() ?? '0';
-  final value = quantity.endsWith('.0')
-      ? quantity.substring(0, quantity.length - 2)
-      : quantity;
-  return 'Количество: $value ${uom ?? ''}'.trim();
-}
 String _formatMoney(double value) {
   if (!value.isFinite) return '0,00';
   return value.toStringAsFixed(2).replaceAll('.', ',');
 }
 
+double? _supplierEstimatedCost(List<Map<String, Object?>> lines) {
+  final estimate = _estimateCost(lines);
+  return estimate.missingPrices > 0 ? null : estimate.amount;
+}
 
 String _formatRequestQuantity(Object? raw) {
   final value = (raw as num?)?.toDouble() ?? 0;
