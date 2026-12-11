@@ -1221,7 +1221,8 @@ void main() {
 
     var products = await repository.products();
     expect(products, hasLength(1205));
-    expect(api.productPageRequests, 13);
+    // 13 active pages plus one empty archived-products request.
+    expect(api.productPageRequests, 14);
     final preservedProduct = products.singleWhere(
       (row) => row['moysklad_id'] == 'bulk-700',
     );
@@ -1234,7 +1235,8 @@ void main() {
 
     products = await repository.products();
     expect(products, hasLength(1205));
-    expect(api.productPageRequests, 13);
+    // 13 active pages plus one empty archived-products request.
+    expect(api.productPageRequests, 14);
     expect(
       products
           .where((row) => row['moysklad_id'] == 'bulk-700')
