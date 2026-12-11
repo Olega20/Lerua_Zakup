@@ -886,51 +886,35 @@ class BackupService {
         'Файл резервной копии пуст или скопирован не полностью',
       );
     }
+
+    String? stagingPath;
     try {
-      // Validate without AppDatabase: migrations must not mask a broken file.
+      // Validate before touching the live database. AppDatabase migrations
+      // must never be allowed to make a damaged backup look valid.
+      final targetPath = await database.databaseFilePath;
       await _validateBackupDatabaseFile(
         temp.path,
-        expectedSchemaPath: await database.databaseFilePath,
+        expectedSchemaPath: targetPath,
       );
-      await database.close();
-      final target = await database.databaseFilePath;
-      final backup = File('$target.pre_restore');
-      final original = File(target);
-      await _deleteDatabaseSidecars(target);
-      if (await backup.exists()) await backup.delete();
-      if (await original.exists()) await original.copy(backup.path);
-      try {
-        await temp.copy(target);
-        await _deleteDatabaseSidecars(target);
-        await database.database;
-        // Close AppDatabase before opening the same path with the raw
-        // validator; sqflite factories may reuse the same native connection.
-        await database.close();
-        await _validateBackupDatabaseFile(
-          target,
-          expectedSchemaPath: await backup.exists() ? backup.path : null,
-        );
-        await database.database;
-        // Keep the original until the replacement has passed final validation.
-        if (await backup.exists()) await backup.delete();
-      } catch (_) {
-        await database.close();
-        await _deleteDatabaseSidecars(target);
-        final replacement = File(target);
-        if (await replacement.exists()) await replacement.delete();
-        if (await backup.exists()) {
-          await backup.copy(target);
-          await backup.delete();
-        }
-        await _deleteDatabaseSidecars(target);
-        await database.database;
-        rethrow;
-      }
+
+      // Stage beside the live database so the final rename is on the same
+      // filesystem. replaceWithSnapshot keeps a recoverable original until
+      // the replacement has opened successfully.
+      stagingPath =
+          '$targetPath.restore_staging_${DateTime.now().microsecondsSinceEpoch}.db';
+      await temp.copy(stagingPath);
+      await database.replaceWithSnapshot(stagingPath);
     } finally {
+      if (stagingPath != null) {
+        await _deleteDatabaseSidecars(stagingPath);
+        final staging = File(stagingPath);
+        if (await staging.exists()) await staging.delete();
+      }
       if (await temp.exists()) await temp.delete();
       await _deleteDatabaseSidecars(temp.path);
     }
   }
+
 }
 
 /// Copies a table from the attached source database while tolerating columns
