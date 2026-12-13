@@ -102,6 +102,7 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
   String search = '';
   String? status;
   bool loading = true, sequential = false;
+  Object? loadError;
   List<Map<String, Object?>> warehouseRows = [];
   final Map<int, List<Map<String, Object?>>> warehouseOverview = {};
   String? warehouseFilter;
@@ -138,6 +139,7 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
       if (mounted && request == _loadGeneration) {
         setState(() {
           products = result;
+          loadError = null;
           warehouseOverview
             ..clear()
             ..addAll(grouped);
@@ -146,10 +148,10 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
       }
     } catch (error) {
       if (mounted && request == _loadGeneration) {
-        setState(() => loading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось загрузить товары: $error')),
-        );
+        setState(() {
+          loadError = error;
+          loading = false;
+        });
       }
     }
   }
@@ -393,7 +395,31 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
         if (loading) const LinearProgressIndicator(),
         const SizedBox(height: 8),
         Expanded(
-          child: ListView.separated(
+          child: loadError != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline, size: 40),
+                        const SizedBox(height: 12),
+                        const Text('Не удалось загрузить каталог товаров'),
+                        const SizedBox(height: 8),
+                        Text(loadError.toString(), textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: load,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Повторить'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : products.isEmpty && !loading
+              ? const Center(child: Text('Товары не найдены'))
+              : ListView.separated(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             itemCount: products.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
@@ -1070,7 +1096,17 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               if (detailsError != null)
-                Text('Не удалось загрузить данные товара: $detailsError'),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Не удалось загрузить данные товара: $detailsError'),
+                    TextButton.icon(
+                      onPressed: loadProductDetails,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Повторить загрузку'),
+                    ),
+                  ],
+                ),
               if (warehouseOverview.isEmpty)
                 const Text('Детализация по складам пока не загружена')
               else
@@ -1288,6 +1324,7 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
   Timer? timer;
   List<Map<String, dynamic>> results = [];
   bool loading = false;
+  String? searchError;
   int generation = 0;
 
   void search(String value) {
@@ -1296,12 +1333,14 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
     if (value.trim().length < 2) {
       setState(() {
         results = [];
+        searchError = null;
         loading = false;
       });
       return;
     }
     setState(() {
       results = [];
+      searchError = null;
       loading = true;
     });
     timer = Timer(const Duration(milliseconds: 500), () async {
@@ -1312,13 +1351,7 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
         }
       } catch (error) {
         if (mounted && request == generation) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '\u041f\u043e\u0438\u0441\u043a \u043f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a\u043e\u0432 \u043d\u0435 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d: $error',
-              ),
-            ),
-          );
+          setState(() => searchError = error.toString());
         }
       } finally {
         if (mounted && request == generation) {
@@ -1360,6 +1393,21 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
                 ? const Center(
                     child: Text(
                       '\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043d\u0435 \u043c\u0435\u043d\u0435\u0435 \u0434\u0432\u0443\u0445 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432',
+                    ),
+                  )
+                : searchError != null
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Не удалось выполнить поиск поставщиков'),
+                        Text(searchError!, textAlign: TextAlign.center),
+                        TextButton.icon(
+                          onPressed: () => search(controller.text),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Повторить'),
+                        ),
+                      ],
                     ),
                   )
                 : results.isEmpty && !loading
