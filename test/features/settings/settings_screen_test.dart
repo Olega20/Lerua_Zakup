@@ -103,16 +103,30 @@ void main() {
     themeChanges = [];
   });
 
-  Widget app() => MaterialApp(
-    home: SettingsScreen(
-      repository: repository,
-      appVersion: '1.0.0+1',
-      onThemeChanged: themeChanges.add,
-      onSeedColorChanged: (_) {},
-    ),
+  Widget app({MediaQueryData? media}) => MaterialApp(
+    home: media == null
+        ? SettingsScreen(
+            repository: repository,
+            appVersion: '1.0.0+1',
+            onThemeChanged: themeChanges.add,
+            onSeedColorChanged: (_) {},
+          )
+        : MediaQuery(
+            data: media,
+            child: SettingsScreen(
+              repository: repository,
+              appVersion: '1.0.0+1',
+              onThemeChanged: themeChanges.add,
+              onSeedColorChanged: (_) {},
+            ),
+          ),
   );
 
   testWidgets('opens storage usage report from settings', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     const channel = MethodChannel('lerua_zakup/platform');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -122,7 +136,7 @@ void main() {
               'categories': [
                 {
                   'name': 'База данных',
-                  'description': 'SQLite',
+                  'description': 'SQLite — очень длинное описание базы данных для проверки переноса текста на узком экране с увеличенным размером шрифта',
                   'bytes': 1024 * 1024 * 1024,
                   'tables': [
                     {
@@ -144,7 +158,9 @@ void main() {
           }
           return null;
         });
-    await tester.pumpWidget(app());
+    await tester.pumpWidget(
+      app(media: const MediaQueryData(textScaler: TextScaler.linear(1.3))),
+    );
     await tester.pumpAndSettle();
     final tile = find.byKey(const ValueKey('storage-usage-setting'));
     await tester.scrollUntilVisible(
@@ -471,4 +487,32 @@ void main() {
       expect(find.text('Не удалось сохранить API-токен'), findsOneWidget);
     },
   );
+  testWidgets('settings remains scrollable on a compact enlarged-text screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      app(
+        media: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Настройки'), findsOneWidget);
+    expect(find.text('Тема оформления'), findsOneWidget);
+    final storage = find.byKey(const ValueKey('storage-usage-setting'));
+    await tester.scrollUntilVisible(
+      storage,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(storage, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+
 }
