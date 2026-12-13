@@ -20,6 +20,12 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
   }
 
   Future<void> load() async {
+    if (mounted && !loading) {
+      setState(() {
+        loading = true;
+        loadError = null;
+      });
+    }
     try {
       final r = await widget.repository.latestEntries();
       if (mounted) {
@@ -103,7 +109,10 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
                   const SizedBox(height: 12),
                   const Text('Не удалось загрузить журнал операций'),
                   const SizedBox(height: 8),
-                  Text(loadError.toString(), textAlign: TextAlign.center),
+                  const Text(
+                    'Не удалось прочитать локальный журнал. Повторите попытку.',
+                    textAlign: TextAlign.center,
+                  ),
                   const SizedBox(height: 16),
                   FilledButton.icon(
                     onPressed: load,
