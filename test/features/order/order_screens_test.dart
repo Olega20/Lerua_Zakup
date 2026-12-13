@@ -91,6 +91,13 @@ class _FailingMemoryOrderRepository extends _MemoryOrderRepository {
   Future<List<Map<String, Object?>>> completedOrders() async => [];
 }
 
+class _FailingMemoryOrderRepositoryLines extends _MemoryOrderRepository {
+  @override
+  Future<List<Map<String, Object?>>> lines(int operationId) async {
+    throw StateError('draft lines unavailable');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -279,4 +286,24 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('order editor shows a retryable load error', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrderDraftScreen(
+          repository: _FailingMemoryOrderRepositoryLines(),
+          operationId: 1,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Не удалось открыть черновик'), findsOneWidget);
+    expect(find.text('draft lines unavailable'), findsOneWidget);
+    expect(find.text('Повторить'), findsOneWidget);
+    expect(find.text('В черновике нет товаров'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+
 }
