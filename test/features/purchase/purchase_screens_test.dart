@@ -81,7 +81,6 @@ Future<void> _pumpSeveral(WidgetTester tester) async {
   }
 }
 
-
 class _FailingMemoryPurchaseRepository extends _MemoryPurchaseRepository {
   @override
   Future<List<Map<String, Object?>>> drafts() async {
@@ -272,21 +271,24 @@ void main() {
     expect(find.byTooltip('Сохранить и выйти'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('закупки list shows a retryable load error instead of an empty state', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(home: PurchaseHomeScreen(repository: _FailingMemoryPurchaseRepository())),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+  testWidgets(
+    'закупки list shows a retryable load error instead of an empty state',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PurchaseHomeScreen(
+            repository: _FailingMemoryPurchaseRepository(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Не удалось загрузить закупки'), findsOneWidget);
-    expect(find.text('local database unavailable'), findsOneWidget);
-    expect(find.text('Повторить'), findsOneWidget);
-    expect(find.text('Завершённых закупки пока нет'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-
+      expect(find.text('Не удалось загрузить закупки'), findsOneWidget);
+      expect(find.text('local database unavailable'), findsOneWidget);
+      expect(find.text('Повторить'), findsOneWidget);
+      expect(find.text('Завершённых закупки пока нет'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

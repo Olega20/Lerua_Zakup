@@ -496,9 +496,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      app(
-        media: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
-      ),
+      app(media: const MediaQueryData(textScaler: TextScaler.linear(1.3))),
     );
     await tester.pumpAndSettle();
 
@@ -513,6 +511,4 @@ void main() {
     expect(storage, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-
 }

@@ -168,6 +168,4 @@ void main() {
     expect(find.byType(QuantityKeyboard), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-
 }
