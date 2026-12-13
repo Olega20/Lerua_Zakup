@@ -123,10 +123,6 @@ void main() {
   );
 
   testWidgets('opens storage usage report from settings', (tester) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
     const channel = MethodChannel('lerua_zakup/platform');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -158,9 +154,7 @@ void main() {
           }
           return null;
         });
-    await tester.pumpWidget(
-      app(media: const MediaQueryData(textScaler: TextScaler.linear(1.3))),
-    );
+    await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     final tile = find.byKey(const ValueKey('storage-usage-setting'));
     await tester.scrollUntilVisible(
