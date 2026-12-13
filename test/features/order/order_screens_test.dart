@@ -280,7 +280,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.text('Не удалось загрузить заказы'), findsOneWidget);
-      expect(find.text('Bad state: local database unavailable'), findsOneWidget);
+      expect(
+        find.text('Bad state: local database unavailable'),
+        findsOneWidget,
+      );
       expect(find.text('Повторить'), findsOneWidget);
       expect(find.text('Завершённых заказы пока нет'), findsNothing);
       expect(tester.takeException(), isNull);
