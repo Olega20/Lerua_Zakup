@@ -71,6 +71,13 @@ class _MemoryInventoryRepository extends ReferenceDataRepository {
   }
 }
 
+class _FailingInventoryRepository extends _MemoryInventoryRepository {
+  @override
+  Future<List<Map<String, Object?>>> inventoryLines(int sessionId) async {
+    throw StateError('inventory database unavailable');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -114,4 +121,53 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
+  testWidgets('inventory session shows a retryable load error', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: InventorySessionScreen(
+          repository: _FailingInventoryRepository(),
+          sessionId: 42,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Не удалось загрузить инвентаризацию'), findsOneWidget);
+    expect(find.text('inventory database unavailable'), findsOneWidget);
+    expect(find.text('Повторить'), findsOneWidget);
+    expect(find.text('В инвентаризации нет товаров'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('inventory editor fits a compact screen with enlarged text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repository = _MemoryInventoryRepository();
+    const productName =
+        'Длинное наименование товара для проверки компактного экрана и переноса строк';
+    repository.lines.single['product_name_snapshot'] = productName;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: InventorySessionScreen(repository: repository, sessionId: 42),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text(productName), findsOneWidget);
+    expect(find.byType(QuantityKeyboard), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+
 }
