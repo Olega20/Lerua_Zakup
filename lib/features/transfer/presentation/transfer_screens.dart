@@ -21,6 +21,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
   List<Map<String, Object?>> drafts = [];
   List<Map<String, Object?>> completed = [];
   bool loading = true;
+  Object? loadError;
   bool creating = false;
 
   @override
@@ -39,11 +40,15 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
       setState(() {
         drafts = values[0];
         completed = values[1];
+        loadError = null;
         loading = false;
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => loading = false);
+      setState(() {
+        loadError = error;
+        loading = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Не удалось загрузить перемещения: $error')),
       );
@@ -293,6 +298,28 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
+        : loadError != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, size: 40),
+                  const SizedBox(height: 12),
+                  Text('Не удалось загрузить перемещения'),
+                  const SizedBox(height: 8),
+                  Text(loadError.toString(), textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: load,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Повторить'),
+                  ),
+                ],
+              ),
+            ),
+          )
         : ListView(
             padding: const EdgeInsets.fromLTRB(8, 12, 8, 88),
             children: [
