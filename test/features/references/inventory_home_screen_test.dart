@@ -156,4 +156,31 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
+  testWidgets('inventory home remains usable on a compact enlarged-text screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: InventoryHomeScreen(
+            repository: _MemoryInventoryHomeRepository(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Инвентаризация'), findsOneWidget);
+    expect(find.text('Новая'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+
 }
