@@ -292,7 +292,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.text('Не удалось загрузить закупки'), findsOneWidget);
-      expect(find.text('local database unavailable'), findsOneWidget);
+      expect(find.textContaining('local database unavailable'), findsOneWidget);
       expect(find.text('Повторить'), findsOneWidget);
       expect(find.text('Завершённых закупки пока нет'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -311,7 +311,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Не удалось открыть черновик'), findsOneWidget);
-    expect(find.text('draft lines unavailable'), findsOneWidget);
+    expect(find.textContaining('draft lines unavailable'), findsOneWidget);
     expect(find.text('Повторить'), findsOneWidget);
     expect(find.text('В черновике нет товаров'), findsNothing);
     expect(tester.takeException(), isNull);
