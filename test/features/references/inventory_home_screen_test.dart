@@ -189,24 +189,26 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('inventory home distinguishes local load errors from an empty list', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: InventoryHomeScreen(
-          repository: _FailingInventoryHomeRepository(),
+  testWidgets(
+    'inventory home distinguishes local load errors from an empty list',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: InventoryHomeScreen(
+            repository: _FailingInventoryHomeRepository(),
+          ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Не удалось загрузить локальные данные'), findsOneWidget);
-    expect(find.text('local inventory database unavailable'), findsOneWidget);
-    expect(find.text('Повторить'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-
+      expect(
+        find.text('Не удалось загрузить локальные данные'),
+        findsOneWidget,
+      );
+      expect(find.text('local inventory database unavailable'), findsOneWidget);
+      expect(find.text('Повторить'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

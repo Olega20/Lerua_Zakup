@@ -420,102 +420,105 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
               : products.isEmpty && !loading
               ? const Center(child: Text('Товары не найдены'))
               : ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            itemCount: products.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final p = products[index], id = p['id'] as int;
-              final isSelected = selected.contains(id);
-              return ListTile(
-                selected: isSelected,
-                leading: sequential
-                    ? CircleAvatar(child: Text('${index + 1}'))
-                    : selected.isNotEmpty
-                    ? Checkbox(
-                        value: isSelected,
-                        onChanged: (v) => setState(() {
-                          if (v == true) {
-                            selected.add(id);
-                          } else {
-                            selected.remove(id);
-                          }
-                        }),
-                      )
-                    : const Icon(Icons.inventory_2_outlined),
-                title: Text(p['name'] as String),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        _productMarkerChip(
-                          statusName(p['relevance_status'] as String?),
-                        ),
-                        if (p['is_purchase'] == 1)
-                          _productMarkerChip('Закупка'),
-                        if (p['is_order'] == 1) _productMarkerChip('Заказ'),
-                        if (p['is_transfer'] == 1)
-                          _productMarkerChip('Перемещение'),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Поставщик: ${p['supplier_name'] ?? 'Не назначен'}',
-                      style:
-                          p['supplier_name'] == null ||
-                              (p['supplier_name'] as String).trim().isEmpty
-                          ? TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  itemCount: products.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final p = products[index], id = p['id'] as int;
+                    final isSelected = selected.contains(id);
+                    return ListTile(
+                      selected: isSelected,
+                      leading: sequential
+                          ? CircleAvatar(child: Text('${index + 1}'))
+                          : selected.isNotEmpty
+                          ? Checkbox(
+                              value: isSelected,
+                              onChanged: (v) => setState(() {
+                                if (v == true) {
+                                  selected.add(id);
+                                } else {
+                                  selected.remove(id);
+                                }
+                              }),
                             )
-                          : null,
-                    ),
-                    ProductWarehouseOverview(
-                      rows: warehouseOverview[id] ?? const [],
-                      unit: p['uom_name']?.toString() ?? '',
-                    ),
-                  ],
+                          : const Icon(Icons.inventory_2_outlined),
+                      title: Text(p['name'] as String),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              _productMarkerChip(
+                                statusName(p['relevance_status'] as String?),
+                              ),
+                              if (p['is_purchase'] == 1)
+                                _productMarkerChip('Закупка'),
+                              if (p['is_order'] == 1)
+                                _productMarkerChip('Заказ'),
+                              if (p['is_transfer'] == 1)
+                                _productMarkerChip('Перемещение'),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Поставщик: ${p['supplier_name'] ?? 'Не назначен'}',
+                            style:
+                                p['supplier_name'] == null ||
+                                    (p['supplier_name'] as String)
+                                        .trim()
+                                        .isEmpty
+                                ? TextStyle(
+                                    color: Theme.of(context).colorScheme.error,
+                                  )
+                                : null,
+                          ),
+                          ProductWarehouseOverview(
+                            rows: warehouseOverview[id] ?? const [],
+                            unit: p['uom_name']?.toString() ?? '',
+                          ),
+                        ],
+                      ),
+                      onLongPress: sequential
+                          ? null
+                          : () => setState(() => selected.add(id)),
+                      onTap: () {
+                        if (selected.isNotEmpty) {
+                          setState(() {
+                            if (isSelected) {
+                              selected.remove(id);
+                            } else {
+                              selected.add(id);
+                            }
+                          });
+                        } else if (sequential) {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => ProductSequenceScreen(
+                                repository: widget.repository,
+                                items: products,
+                                index: index,
+                              ),
+                            ),
+                          ).then((_) => load());
+                        } else {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => ProductDetailScreen(
+                                repository: widget.repository,
+                                product: p,
+                              ),
+                            ),
+                          ).then((_) => load());
+                        }
+                      },
+                    );
+                  },
                 ),
-                onLongPress: sequential
-                    ? null
-                    : () => setState(() => selected.add(id)),
-                onTap: () {
-                  if (selected.isNotEmpty) {
-                    setState(() {
-                      if (isSelected) {
-                        selected.remove(id);
-                      } else {
-                        selected.add(id);
-                      }
-                    });
-                  } else if (sequential) {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => ProductSequenceScreen(
-                          repository: widget.repository,
-                          items: products,
-                          index: index,
-                        ),
-                      ),
-                    ).then((_) => load());
-                  } else {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => ProductDetailScreen(
-                          repository: widget.repository,
-                          product: p,
-                        ),
-                      ),
-                    ).then((_) => load());
-                  }
-                },
-              );
-            },
-          ),
         ),
       ],
     ),
