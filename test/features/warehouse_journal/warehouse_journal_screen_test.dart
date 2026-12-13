@@ -13,7 +13,7 @@ class _FakeJournalRepository extends WarehouseJournalRepository {
 
   final List<Map<String, Object?>> rows;
   final List<Map<String, Object?>> eventRows;
-  final bool failLoad;
+  bool failLoad;
 
   @override
   Future<List<Map<String, Object?>>> latestEntries({int limit = 300}) async {
@@ -106,9 +106,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Не удалось загрузить журнал операций'), findsOneWidget);
-    expect(find.text('database unavailable'), findsOneWidget);
+    expect(
+      find.text(
+        'Не удалось прочитать локальный журнал. Повторите попытку.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('database unavailable'), findsNothing);
     expect(find.text('Повторить'), findsOneWidget);
     expect(find.text('Операций пока нет'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    repository.failLoad = false;
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Операций пока нет'), findsOneWidget);
+    expect(find.text('Не удалось загрузить журнал операций'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
