@@ -9,8 +9,7 @@ class _FakeJournalRepository extends WarehouseJournalRepository {
     required this.rows,
     required this.eventRows,
     this.failLoad = false,
-  })
-    : super(database: AppDatabase());
+  }) : super(database: AppDatabase());
 
   final List<Map<String, Object?>> rows;
   final List<Map<String, Object?>> eventRows;
@@ -93,7 +92,9 @@ void main() {
     },
   );
 
-  testWidgets('journal shows an error state and retries failed loading', (tester) async {
+  testWidgets('journal shows an error state and retries failed loading', (
+    tester,
+  ) async {
     final repository = _FakeJournalRepository(
       rows: [],
       eventRows: [],
@@ -122,5 +123,3 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
-
-
