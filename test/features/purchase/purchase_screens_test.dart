@@ -207,6 +207,7 @@ void main() {
       await tester.tap(find.text('Открыть приёмку закупки'));
       await _pumpSeveral(tester);
 
+      expect(find.text('Редактирование закупки'), findsOneWidget);
       expect(find.textContaining('3 пак'), findsOneWidget);
       await tester.tap(find.byTooltip('Поштучный режим'));
       await _pumpSeveral(tester);
