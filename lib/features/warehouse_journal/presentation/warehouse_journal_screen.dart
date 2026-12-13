@@ -12,6 +12,7 @@ class WarehouseJournalScreen extends StatefulWidget {
 class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
   List<Map<String, Object?>> rows = [];
   bool loading = true;
+  Object? loadError;
   @override
   void initState() {
     super.initState();
@@ -24,11 +25,17 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
       if (mounted) {
         setState(() {
           rows = r;
+          loadError = null;
           loading = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => loading = false);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          loadError = error;
+          loading = false;
+        });
+      }
     }
   }
 
@@ -85,6 +92,28 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
+        : loadError != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, size: 40),
+                  const SizedBox(height: 12),
+                  const Text('Не удалось загрузить журнал операций'),
+                  const SizedBox(height: 8),
+                  Text(loadError.toString(), textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: load,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Повторить'),
+                  ),
+                ],
+              ),
+            ),
+          )
         : rows.isEmpty
         ? const Center(child: Text('Операций пока нет'))
         : ListView(
