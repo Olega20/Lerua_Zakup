@@ -807,7 +807,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
               Text('${index + 1} из ${lines.length}'),
               Text(
                 widget.isCompletedRecord
-                    ? 'Редактирование закупку'
+                    ? 'Редактирование закупки'
                     : 'Закупка • Ввод количества',
                 style: Theme.of(context).textTheme.labelSmall,
                 maxLines: 1,
