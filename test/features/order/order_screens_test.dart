@@ -81,6 +81,17 @@ Future<void> _pumpSeveral(WidgetTester tester) async {
   }
 }
 
+
+class _FailingMemoryOrderRepository extends _MemoryOrderRepository {
+  @override
+  Future<List<Map<String, Object?>>> drafts() async {
+    throw StateError('local database unavailable');
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> completedOrders() async => [];
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -251,4 +262,21 @@ void main() {
     expect(find.byTooltip('Сохранить и выйти'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('заказы list shows a retryable load error instead of an empty state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(home: OrderHomeScreen(repository: _FailingMemoryOrderRepository())),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Не удалось загрузить заказы'), findsOneWidget);
+    expect(find.text('local database unavailable'), findsOneWidget);
+    expect(find.text('Повторить'), findsOneWidget);
+    expect(find.text('Завершённых заказы пока нет'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+
 }
