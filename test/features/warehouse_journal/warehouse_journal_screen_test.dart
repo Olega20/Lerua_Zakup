@@ -5,15 +5,22 @@ import 'package:lerua_zakup/features/warehouse_journal/data/warehouse_journal_re
 import 'package:lerua_zakup/features/warehouse_journal/presentation/warehouse_journal_screen.dart';
 
 class _FakeJournalRepository extends WarehouseJournalRepository {
-  _FakeJournalRepository({required this.rows, required this.eventRows})
+  _FakeJournalRepository({
+    required this.rows,
+    required this.eventRows,
+    this.failLoad = false,
+  })
     : super(database: AppDatabase());
 
   final List<Map<String, Object?>> rows;
   final List<Map<String, Object?>> eventRows;
+  final bool failLoad;
 
   @override
-  Future<List<Map<String, Object?>>> latestEntries({int limit = 300}) async =>
-      rows;
+  Future<List<Map<String, Object?>>> latestEntries({int limit = 300}) async {
+    if (failLoad) throw StateError('database unavailable');
+    return rows;
+  }
 
   @override
   Future<List<Map<String, Object?>>> events(int journalEntryId) async =>
@@ -86,6 +93,24 @@ void main() {
     },
   );
 
+  testWidgets('journal shows an error state and retries failed loading', (tester) async {
+    final repository = _FakeJournalRepository(
+      rows: [],
+      eventRows: [],
+      failLoad: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: WarehouseJournalScreen(repository: repository)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Не удалось загрузить журнал операций'), findsOneWidget);
+    expect(find.text('database unavailable'), findsOneWidget);
+    expect(find.text('Повторить'), findsOneWidget);
+    expect(find.text('Операций пока нет'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('journal displays a dedicated empty state', (tester) async {
     final repository = _FakeJournalRepository(rows: [], eventRows: []);
     await tester.pumpWidget(
@@ -97,3 +122,5 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+
