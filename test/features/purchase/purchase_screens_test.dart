@@ -233,4 +233,32 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
+  testWidgets('purchase editor fits a compact screen with enlarged text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repository = _MemoryPurchaseRepository();
+    const productName =
+        'Длинное наименование товара для проверки компактного экрана и переноса строк';
+    repository.testLines[0]['product_name_snapshot'] = productName;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: PurchaseDraftScreen(repository: repository, operationId: 1),
+        ),
+      ),
+    );
+    await _pumpSeveral(tester);
+
+    expect(find.text(productName), findsOneWidget);
+    expect(find.byType(QuantityKeyboard), findsOneWidget);
+    expect(find.byTooltip('Сохранить и выйти'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
