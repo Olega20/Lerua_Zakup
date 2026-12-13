@@ -332,6 +332,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
   List<Map<String, Object?>> lines = [];
   Future<void> saveQueue = Future<void>.value();
   bool loading = true;
+  Object? loadError;
   bool saving = false;
   bool leaving = false;
   bool allowPop = false;
@@ -393,16 +394,17 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       if (!mounted) return;
       setState(() {
         lines = preparedRows;
+        loadError = null;
         loading = false;
         if (widget.isCompletedRecord) listMode = true;
       });
       _showCurrentValue();
     } catch (error) {
       if (!mounted) return;
-      setState(() => loading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось открыть черновик: $error')),
-      );
+      setState(() {
+        loadError = error;
+        loading = false;
+      });
     }
   }
 
@@ -794,6 +796,32 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
   Widget build(BuildContext context) {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (loadError != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Закупка')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 40),
+                const SizedBox(height: 12),
+                const Text('Не удалось открыть черновик'),
+                const SizedBox(height: 8),
+                Text(loadError.toString(), textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: load,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Повторить'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
     if (lines.isEmpty) {
       return Scaffold(
