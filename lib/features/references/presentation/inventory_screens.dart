@@ -21,6 +21,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
   List<Map<String, Object?>> organizations = [];
   List<Map<String, Object?>> warehouses = [];
   bool loading = true;
+  Object? localLoadError;
   bool refreshing = false;
   bool remoteLoaded = false;
   Future<void>? _initialLocalLoad;
@@ -43,6 +44,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
       ]);
       if (!mounted) return;
       setState(() {
+        localLoadError = null;
         sessions = values[0]
             .where((session) => session['status'] != 'completed')
             .toList();
@@ -52,7 +54,10 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => loading = false);
+      setState(() {
+        localLoadError = error;
+        loading = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Не удалось загрузить локальные данные: $error'),
@@ -263,6 +268,28 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
+        : localLoadError != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, size: 40),
+                  const SizedBox(height: 12),
+                  const Text('Не удалось загрузить локальные данные'),
+                  const SizedBox(height: 8),
+                  Text(localLoadError.toString(), textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: load,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Повторить'),
+                  ),
+                ],
+              ),
+            ),
+          )
         : ListView(
             padding: const EdgeInsets.fromLTRB(8, 12, 8, 88),
             children: [
@@ -614,6 +641,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
   Map<String, Object?>? session;
   int index = 0;
   bool loading = true;
+  Object? loadError;
   bool listMode = false;
   bool syncing = false;
   Future<void> _saveQueue = Future<void>.value();
@@ -627,21 +655,35 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
   }
 
   Future<void> load() async {
-    final values = await Future.wait([
-      widget.repository.inventoryLines(widget.sessionId),
-      widget.repository.inventorySessions(),
-    ]);
-    if (!mounted) return;
-    final allSessions = values[1];
-    final found = allSessions.cast<Map<String, Object?>>().where(
-      (row) => row['id'] == widget.sessionId,
-    );
     setState(() {
-      lines = values[0].map((line) => Map<String, Object?>.from(line)).toList();
-      session = found.isEmpty ? null : found.first;
-      loading = false;
+      loading = true;
+      loadError = null;
     });
-    _showCurrentValue();
+    try {
+      final values = await Future.wait([
+        widget.repository.inventoryLines(widget.sessionId),
+        widget.repository.inventorySessions(),
+      ]);
+      if (!mounted) return;
+      final allSessions = values[1];
+      final found = allSessions.cast<Map<String, Object?>>().where(
+        (row) => row['id'] == widget.sessionId,
+      );
+      setState(() {
+        lines = values[0]
+            .map((line) => Map<String, Object?>.from(line))
+            .toList();
+        session = found.isEmpty ? null : found.first;
+        loading = false;
+      });
+      _showCurrentValue();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        loadError = error;
+        loading = false;
+      });
+    }
   }
 
   void _showCurrentValue() {
@@ -837,6 +879,32 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
   Widget build(BuildContext context) {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (loadError != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Инвентаризация')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 40),
+                const SizedBox(height: 12),
+                const Text('Не удалось загрузить инвентаризацию'),
+                const SizedBox(height: 8),
+                Text(loadError.toString(), textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: load,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Повторить'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
     if (session == null || lines.isEmpty) {
       return Scaffold(
