@@ -206,7 +206,10 @@ void main() {
         find.text('Не удалось загрузить локальные данные'),
         findsOneWidget,
       );
-      expect(find.textContaining('local inventory database unavailable'), findsOneWidget);
+      expect(
+        find.textContaining('local inventory database unavailable'),
+        findsOneWidget,
+      );
       expect(find.text('Повторить'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

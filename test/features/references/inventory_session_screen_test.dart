@@ -135,7 +135,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Не удалось загрузить инвентаризацию'), findsOneWidget);
-    expect(find.textContaining('inventory database unavailable'), findsOneWidget);
+    expect(
+      find.textContaining('inventory database unavailable'),
+      findsOneWidget,
+    );
     expect(find.text('Повторить'), findsOneWidget);
     expect(find.text('В инвентаризации нет товаров'), findsNothing);
     expect(tester.takeException(), isNull);
