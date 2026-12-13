@@ -207,7 +207,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('local inventory database unavailable'),
+        find.text('Bad state: local inventory database unavailable'),
         findsOneWidget,
       );
       expect(find.text('Повторить'), findsOneWidget);
