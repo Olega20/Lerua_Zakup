@@ -803,7 +803,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
               Text('${index + 1} из ${lines.length}'),
               Text(
                 widget.isCompletedRecord
-                    ? 'Редактирование заказ'
+                    ? 'Редактирование заказа'
                     : 'Заказ • Ввод количества',
                 style: Theme.of(context).textTheme.labelSmall,
                 maxLines: 1,
