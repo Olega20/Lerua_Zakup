@@ -91,6 +91,13 @@ class _FailingMemoryPurchaseRepository extends _MemoryPurchaseRepository {
   Future<List<Map<String, Object?>>> completedPurchases() async => [];
 }
 
+class _FailingMemoryPurchaseRepositoryLines extends _MemoryPurchaseRepository {
+  @override
+  Future<List<Map<String, Object?>>> lines(int operationId) async {
+    throw StateError('draft lines unavailable');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -291,4 +298,24 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('purchase editor shows a retryable load error', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PurchaseDraftScreen(
+          repository: _FailingMemoryPurchaseRepositoryLines(),
+          operationId: 1,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Не удалось открыть черновик'), findsOneWidget);
+    expect(find.text('draft lines unavailable'), findsOneWidget);
+    expect(find.text('Повторить'), findsOneWidget);
+    expect(find.text('В черновике нет товаров'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+
 }
