@@ -107,9 +107,7 @@ void main() {
 
     expect(find.text('Не удалось загрузить журнал операций'), findsOneWidget);
     expect(
-      find.text(
-        'Не удалось прочитать локальный журнал. Повторите попытку.',
-      ),
+      find.text('Не удалось прочитать локальный журнал. Повторите попытку.'),
       findsOneWidget,
     );
     expect(find.text('database unavailable'), findsNothing);
