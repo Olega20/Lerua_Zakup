@@ -304,6 +304,4 @@ void main() {
     expect(find.text('В черновике нет товаров'), findsNothing);
     expect(tester.takeException(), isNull);
   });
-
-
 }
