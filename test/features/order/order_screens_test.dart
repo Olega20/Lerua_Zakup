@@ -196,6 +196,7 @@ void main() {
       await tester.tap(find.text('Открыть приёмку'));
       await _pumpSeveral(tester);
 
+      expect(find.text('Редактирование заказа'), findsOneWidget);
       expect(find.textContaining('3 пак'), findsOneWidget);
       expect(find.textContaining('30 кг'), findsNothing);
       await tester.tap(find.byType(Checkbox));
