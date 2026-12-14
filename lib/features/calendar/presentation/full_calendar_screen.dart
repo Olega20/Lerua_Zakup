@@ -128,6 +128,26 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     await _reloadOperations();
   }
 
+  Future<void> _callSupplier(String? rawPhone) async {
+    final phone = rawPhone?.trim() ?? '';
+    if (phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('У поставщика не указан номер телефона')),
+      );
+      return;
+    }
+    try {
+      await const MethodChannel('lerua_zakup/platform')
+          .invokeMethod<bool>('openSupplierDialer', {'phone': phone});
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось открыть звонилку')),
+        );
+      }
+    }
+  }
+
   Future<void> _shareSupplierCard(Map<String, Object?> card) async {
     final cardId = card['supplier_card_id'] as int;
     final lines = await widget.repository.linesForSupplierCard(cardId);
@@ -814,6 +834,21 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                   value,
                                                 );
                                             },
+                                          ),
+                                        if ((card['supplier_phone']
+                                                ?.toString()
+                                                .trim()
+                                                .isNotEmpty ??
+                                            false))
+                                          IconButton(
+                                            tooltip: 'Позвонить поставщику',
+                                            onPressed: () => _callSupplier(
+                                              card['supplier_phone']
+                                                  ?.toString(),
+                                            ),
+                                            icon: const Icon(
+                                              Icons.call_outlined,
+                                            ),
                                           ),
                                         if (hasSupplierCard)
                                           IconButton(

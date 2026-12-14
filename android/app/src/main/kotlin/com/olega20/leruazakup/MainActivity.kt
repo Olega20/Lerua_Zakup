@@ -389,6 +389,19 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "openSupplierDialer" -> {
+                        try {
+                            val phone = call.argument<String>("phone")?.trim().orEmpty()
+                            if (phone.isBlank()) {
+                                result.error("supplier_phone_missing", "Номер телефона не указан", null)
+                            } else {
+                                startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
+                                result.success(true)
+                            }
+                        } catch (error: Exception) {
+                            result.error("supplier_dialer_unavailable", error.message, null)
+                        }
+                    }
                     "sendSupplierMessage" -> {
                         try {
                             val method = call.argument<String>("method") ?: "share"
@@ -403,14 +416,30 @@ class MainActivity : FlutterActivity() {
                                     openSmsWithSim(phone, message, subscriptionId, slotIndex, result)
                                 }
                             } else {
-                                val intent = when (method) {
-                                    "telegram" -> Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?phone=${Uri.encode(phone)}&text=${Uri.encode(message)}"))
-                                    else -> Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, message) }
+                                if (method == "telegram") {
+                                    val normalizedPhone = phone.filter { it.isDigit() }
+                                    if (normalizedPhone.isBlank()) {
+                                        result.error("supplier_phone_missing", "Для поиска в Telegram нужен номер телефона", null)
+                                    } else {
+                                        val intent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("tg://resolve?phone=$normalizedPhone&text=${Uri.encode(message)}")
+                                        )
+                                        try {
+                                            startActivity(intent)
+                                            result.success(true)
+                                        } catch (_: Exception) {
+                                            result.error("telegram_unavailable", "Не удалось открыть Telegram по номеру телефона", null)
+                                        }
+                                    }
+                                } else {
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, message)
+                                    }
+                                    startActivity(Intent.createChooser(intent, "Поделиться заявкой"))
+                                    result.success(true)
                                 }
-                                if (method == "share") startActivity(Intent.createChooser(intent, "Поделиться заявкой"))
-                                else try { startActivity(intent) } catch (_: Exception) {
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+$phone?text=${Uri.encode(message)}")))                                }
-                                result.success(true)
                             }
                         } catch (error: Exception) { result.error("supplier_message_failed", error.message, null) }
                     }

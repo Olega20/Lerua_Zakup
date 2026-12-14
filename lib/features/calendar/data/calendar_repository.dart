@@ -1,7 +1,16 @@
+import 'dart:async';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
+
+bool _isSqliteBusy(Object error) {
+  final message = error.toString().toUpperCase();
+  return message.contains('SQLITE_BUSY') ||
+      message.contains('DATABASE IS LOCKED') ||
+      message.contains('CODE 5');
+}
 
 class CalendarRepository {
   CalendarRepository({required this.database, this.warehouseJournal});
@@ -13,16 +22,42 @@ class CalendarRepository {
     try {
       return await action();
     } catch (error) {
-      if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure(component, error);
+      if (error is DatabaseException && !_isSqliteBusy(error)) {
+        // A diagnostic write must never make an already locked database even
+        // busier or replace the original exception.
+        try {
+          await warehouseJournal?.recordFailure(component, error);
+        } catch (_) {
+          // Preserve the operation's original failure.
+        }
       }
       rethrow;
     }
   }
 
-  Future<void> _ensureSupplierCards(dynamic db, String dateKey) async {
-    await db.execute(
+  Future<void> _ensureSupplierCards(Database db, String dateKey) async {
+    // Most calendar opens are reads. Avoid starting a write transaction at all
+    // when cards for this date have already been materialized.
+    final missingCards = await db.rawQuery(
       '''
+      SELECT 1
+      FROM business_operations o
+      JOIN business_operation_lines l ON l.operation_id=o.id
+      LEFT JOIN business_operation_supplier_cards c
+        ON c.operation_id=o.id AND c.supplier_id=l.supplier_id
+      WHERE o.business_status='completed'
+        AND l.supplier_id IS NOT NULL
+        AND l.quantity > 0
+        AND (o.calendar_date=? OR
+             (o.calendar_date IS NULL AND DATE('now')=?))
+        AND c.id IS NULL
+      LIMIT 1
+      ''',
+      [dateKey, dateKey],
+    );
+    if (missingCards.isEmpty) return;
+
+    const sql = '''
       INSERT OR IGNORE INTO business_operation_supplier_cards
         (operation_id,supplier_id,calendar_date,request_status)
       SELECT DISTINCT o.id,l.supplier_id,COALESCE(o.calendar_date,DATE('now')),
@@ -40,9 +75,20 @@ class CalendarRepository {
         AND l.quantity > 0
         AND (o.calendar_date=? OR
              (o.calendar_date IS NULL AND DATE('now')=?))
-      ''',
-      [dateKey, dateKey],
-    );
+      ''';
+    for (var attempt = 0; ; attempt++) {
+      try {
+        // Keep the insert atomic. Multiple calendar loads may ask for the
+        // same date concurrently, so a conflict is expected and harmless.
+        await db.transaction((txn) => txn.execute(sql, [dateKey, dateKey]));
+        return;
+      } catch (error) {
+        if (!_isSqliteBusy(error) || attempt >= 4) rethrow;
+        await Future<void>.delayed(
+          Duration(milliseconds: 100 * (1 << attempt)),
+        );
+      }
+    }
   }
 
   Future<List<Map<String, Object?>>> operationsForDate(DateTime date) {
