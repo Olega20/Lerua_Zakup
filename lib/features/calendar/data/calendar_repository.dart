@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
@@ -20,9 +22,8 @@ class CalendarRepository {
     }
   }
 
-  Future<void> _ensureSupplierCards(dynamic db, String dateKey) async {
-    await db.execute(
-      '''
+  Future<void> _ensureSupplierCards(Database db, String dateKey) async {
+    const sql = '''
       INSERT OR IGNORE INTO business_operation_supplier_cards
         (operation_id,supplier_id,calendar_date,request_status)
       SELECT DISTINCT o.id,l.supplier_id,COALESCE(o.calendar_date,DATE('now')),
@@ -40,9 +41,26 @@ class CalendarRepository {
         AND l.quantity > 0
         AND (o.calendar_date=? OR
              (o.calendar_date IS NULL AND DATE('now')=?))
-      ''',
-      [dateKey, dateKey],
-    );
+      ''';
+    for (var attempt = 0; ; attempt++) {
+      try {
+        // Keep the insert atomic. Multiple calendar loads may ask for the
+        // same date concurrently, so a conflict is expected and harmless.
+        await db.transaction(
+          (txn) => txn.execute(sql, [dateKey, dateKey]),
+        );
+        return;
+      } catch (error) {
+        final message = error.toString().toUpperCase();
+        final isBusy = message.contains('SQLITE_BUSY') ||
+            message.contains('DATABASE IS LOCKED') ||
+            message.contains('CODE 5');
+        if (!isBusy || attempt >= 4) rethrow;
+        await Future<void>.delayed(
+          Duration(milliseconds: 100 * (1 << attempt)),
+        );
+      }
+    }
   }
 
   Future<List<Map<String, Object?>>> operationsForDate(DateTime date) {
