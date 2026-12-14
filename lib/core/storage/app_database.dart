@@ -31,6 +31,9 @@ class AppDatabase {
       options: sqflite.OpenDatabaseOptions(
         version: 18,
         onConfigure: (db) async {
+          // Wait briefly for maintenance or another connection to finish its
+          // short write transaction instead of surfacing SQLITE_BUSY to UI.
+          await db.execute('PRAGMA busy_timeout = 10000');
           await db.execute('PRAGMA foreign_keys = ON');
           await db.execute('PRAGMA journal_mode = WAL');
         },
