@@ -5,6 +5,13 @@ import 'package:sqflite/sqflite.dart';
 import '../../../core/storage/app_database.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
 
+bool _isSqliteBusy(Object error) {
+  final message = error.toString().toUpperCase();
+  return message.contains('SQLITE_BUSY') ||
+      message.contains('DATABASE IS LOCKED') ||
+      message.contains('CODE 5');
+}
+
 class CalendarRepository {
   CalendarRepository({required this.database, this.warehouseJournal});
 
@@ -15,8 +22,14 @@ class CalendarRepository {
     try {
       return await action();
     } catch (error) {
-      if (error is DatabaseException) {
-        await warehouseJournal?.recordFailure(component, error);
+      if (error is DatabaseException && !_isSqliteBusy(error)) {
+        // A diagnostic write must never make an already locked database even
+        // busier or replace the original exception.
+        try {
+          await warehouseJournal?.recordFailure(component, error);
+        } catch (_) {
+          // Preserve the operation's original failure.
+        }
       }
       rethrow;
     }
@@ -72,11 +85,7 @@ class CalendarRepository {
         );
         return;
       } catch (error) {
-        final message = error.toString().toUpperCase();
-        final isBusy = message.contains('SQLITE_BUSY') ||
-            message.contains('DATABASE IS LOCKED') ||
-            message.contains('CODE 5');
-        if (!isBusy || attempt >= 4) rethrow;
+        if (!_isSqliteBusy(error) || attempt >= 4) rethrow;
         await Future<void>.delayed(
           Duration(milliseconds: 100 * (1 << attempt)),
         );
