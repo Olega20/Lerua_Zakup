@@ -23,6 +23,27 @@ class CalendarRepository {
   }
 
   Future<void> _ensureSupplierCards(Database db, String dateKey) async {
+    // Most calendar opens are reads. Avoid starting a write transaction at all
+    // when cards for this date have already been materialized.
+    final missingCards = await db.rawQuery(
+      '''
+      SELECT 1
+      FROM business_operations o
+      JOIN business_operation_lines l ON l.operation_id=o.id
+      LEFT JOIN business_operation_supplier_cards c
+        ON c.operation_id=o.id AND c.supplier_id=l.supplier_id
+      WHERE o.business_status='completed'
+        AND l.supplier_id IS NOT NULL
+        AND l.quantity > 0
+        AND (o.calendar_date=? OR
+             (o.calendar_date IS NULL AND DATE('now')=?))
+        AND c.id IS NULL
+      LIMIT 1
+      ''',
+      [dateKey, dateKey],
+    );
+    if (missingCards.isEmpty) return;
+
     const sql = '''
       INSERT OR IGNORE INTO business_operation_supplier_cards
         (operation_id,supplier_id,calendar_date,request_status)
