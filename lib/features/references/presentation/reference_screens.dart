@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/app_theme.dart';
 import '../../../core/widgets/app_menu_item.dart';
@@ -1233,6 +1234,28 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
     }
   }
 
+  Future<void> _callSupplier(String? rawPhone) async {
+    final phone = rawPhone?.trim() ?? '';
+    if (phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('У поставщика не указан номер телефона')),
+      );
+      return;
+    }
+    try {
+      await const MethodChannel('lerua_zakup/platform').invokeMethod<bool>(
+        'openSupplierDialer',
+        {'phone': phone},
+      );
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось открыть звонилку')),
+        );
+      }
+    }
+  }
+
   Widget _supplierInfo(Map r) {
     final phone = r['phone']?.toString().trim() ?? '';
     final organization = r['organization_name']?.toString().trim() ?? '';
@@ -1300,6 +1323,13 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                               child: ListTile(
                                 title: Text(r['name']?.toString() ?? ''),
                                 subtitle: _supplierInfo(r),
+                                trailing: IconButton(
+                                  tooltip: 'Позвонить поставщику',
+                                  onPressed: (r['phone']?.toString().trim().isNotEmpty ?? false)
+                                      ? () => _callSupplier(r['phone']?.toString())
+                                      : null,
+                                  icon: const Icon(Icons.call_outlined),
+                                ),
                                 onTap: () => open(r),
                               ),
                             ),
@@ -1337,6 +1367,13 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                         child: ListTile(
                           title: Text(r['name'] as String),
                           subtitle: _supplierInfo(r),
+                          trailing: IconButton(
+                            tooltip: 'Позвонить поставщику',
+                            onPressed: (r['phone']?.toString().trim().isNotEmpty ?? false)
+                                ? () => _callSupplier(r['phone']?.toString())
+                                : null,
+                            icon: const Icon(Icons.call_outlined),
+                          ),
                           onTap: () => openLocal(r),
                         ),
                       ),
