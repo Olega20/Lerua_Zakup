@@ -137,10 +137,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       return;
     }
     try {
-      await const MethodChannel('lerua_zakup/platform').invokeMethod<bool>(
-        'openSupplierDialer',
-        {'phone': phone},
-      );
+      await const MethodChannel('lerua_zakup/platform')
+          .invokeMethod<bool>('openSupplierDialer', {'phone': phone});
     } on PlatformException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -837,13 +835,20 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                 );
                                             },
                                           ),
-                                        if ((card['supplier_phone']?.toString().trim().isNotEmpty ?? false))
+                                        if ((card['supplier_phone']
+                                                ?.toString()
+                                                .trim()
+                                                .isNotEmpty ??
+                                            false))
                                           IconButton(
                                             tooltip: 'Позвонить поставщику',
                                             onPressed: () => _callSupplier(
-                                              card['supplier_phone']?.toString(),
+                                              card['supplier_phone']
+                                                  ?.toString(),
                                             ),
-                                            icon: const Icon(Icons.call_outlined),
+                                            icon: const Icon(
+                                              Icons.call_outlined,
+                                            ),
                                           ),
                                         if (hasSupplierCard)
                                           IconButton(

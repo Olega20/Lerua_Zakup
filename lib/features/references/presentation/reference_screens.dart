@@ -1243,10 +1243,8 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
       return;
     }
     try {
-      await const MethodChannel('lerua_zakup/platform').invokeMethod<bool>(
-        'openSupplierDialer',
-        {'phone': phone},
-      );
+      await const MethodChannel('lerua_zakup/platform')
+          .invokeMethod<bool>('openSupplierDialer', {'phone': phone});
     } on PlatformException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1325,8 +1323,15 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                                 subtitle: _supplierInfo(r),
                                 trailing: IconButton(
                                   tooltip: 'Позвонить поставщику',
-                                  onPressed: (r['phone']?.toString().trim().isNotEmpty ?? false)
-                                      ? () => _callSupplier(r['phone']?.toString())
+                                  onPressed:
+                                      (r['phone']
+                                              ?.toString()
+                                              .trim()
+                                              .isNotEmpty ??
+                                          false)
+                                      ? () => _callSupplier(
+                                          r['phone']?.toString(),
+                                        )
                                       : null,
                                   icon: const Icon(Icons.call_outlined),
                                 ),
@@ -1369,7 +1374,9 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                           subtitle: _supplierInfo(r),
                           trailing: IconButton(
                             tooltip: 'Позвонить поставщику',
-                            onPressed: (r['phone']?.toString().trim().isNotEmpty ?? false)
+                            onPressed:
+                                (r['phone']?.toString().trim().isNotEmpty ??
+                                    false)
                                 ? () => _callSupplier(r['phone']?.toString())
                                 : null,
                             icon: const Icon(Icons.call_outlined),

@@ -80,9 +80,7 @@ class CalendarRepository {
       try {
         // Keep the insert atomic. Multiple calendar loads may ask for the
         // same date concurrently, so a conflict is expected and harmless.
-        await db.transaction(
-          (txn) => txn.execute(sql, [dateKey, dateKey]),
-        );
+        await db.transaction((txn) => txn.execute(sql, [dateKey, dateKey]));
         return;
       } catch (error) {
         if (!_isSqliteBusy(error) || attempt >= 4) rethrow;

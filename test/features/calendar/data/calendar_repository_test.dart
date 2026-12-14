@@ -403,7 +403,9 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 30)));
 
   test('parallel calendar loads on separate connections tolerate SQLite write contention', () async {
-    final directory = await Directory.systemTemp.createTemp('lerua-calendar-busy-');
+    final directory = await Directory.systemTemp.createTemp(
+      'lerua-calendar-busy-',
+    );
     final path = '${directory.path}${Platform.pathSeparator}calendar.db';
     final firstDatabase = AppDatabase(
       databaseFactory: databaseFactoryFfi,
