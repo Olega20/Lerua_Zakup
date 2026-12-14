@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
@@ -397,6 +399,67 @@ void main() {
       ]);
     } finally {
       await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('parallel calendar loads on separate connections tolerate SQLite write contention', () async {
+    final directory = await Directory.systemTemp.createTemp('lerua-calendar-busy-');
+    final path = '${directory.path}${Platform.pathSeparator}calendar.db';
+    final firstDatabase = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    final secondDatabase = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    try {
+      final db = await firstDatabase.database;
+      await secondDatabase.database;
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'busy-calendar-supplier',
+        'name': 'Поставщик для параллельной загрузки',
+      });
+      final operationId = await db.insert('business_operations', {
+        'operation_uid': 'busy-calendar-operation',
+        'operation_type': 'purchase',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'calendar_date': '2026-12-14',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': operationId,
+        'product_moysklad_id_snapshot': 'busy-calendar-product',
+        'product_name_snapshot': 'Товар',
+        'quantity': 1,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик для параллельной загрузки',
+      });
+
+      final firstRepository = CalendarRepository(database: firstDatabase);
+      final secondRepository = CalendarRepository(database: secondDatabase);
+      final results = await Future.wait(
+        List.generate(
+          12,
+          (index) => (index.isEven ? firstRepository : secondRepository)
+              .operationsForDate(DateTime(2026, 12, 14)),
+        ),
+      );
+
+      expect(results, everyElement(hasLength(1)));
+      final cards = await db.query(
+        'business_operation_supplier_cards',
+        where: 'supplier_id=? AND calendar_date=?',
+        whereArgs: [supplierId, '2026-12-14'],
+      );
+      expect(cards, hasLength(1));
+    } finally {
+      await firstDatabase.close();
+      await secondDatabase.close();
+      await directory.delete(recursive: true);
     }
   }, timeout: const Timeout(Duration(seconds: 30)));
 }
