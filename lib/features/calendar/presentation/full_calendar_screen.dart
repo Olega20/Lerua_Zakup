@@ -349,7 +349,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         } catch (error) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Не удалось удалить товар из записи: $error')),
+            SnackBar(
+              content: Text('Не удалось удалить товар из записи: $error'),
+            ),
           );
         }
       }
