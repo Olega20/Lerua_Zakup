@@ -386,7 +386,8 @@ class ReferenceDataRepository {
         final localProducts = await db.query(
           'products',
           columns: ['id', 'moysklad_id'],
-          where: 'is_present=1',
+          where: 'last_synced_at=?',
+          whereArgs: [started],
         );
         final localProductIds = {
           for (final product in localProducts)
