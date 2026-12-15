@@ -328,13 +328,17 @@ void main() {
           });
           await releaseWriter.future;
         });
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+        final releaseTimer = Future<void>.delayed(
+          const Duration(milliseconds: 150),
+        ).then((_) {
+          if (!releaseWriter.isCompleted) releaseWriter.complete();
+        });
 
         await ReferenceDataRepository(
           database: first,
           api: api,
         ).updateReceiptUnitMode(lineId: lineId, useBaseUnit: true);
-        releaseWriter.complete();
+        await releaseTimer;
         await writer;
 
         final saved = await firstDb.query(
