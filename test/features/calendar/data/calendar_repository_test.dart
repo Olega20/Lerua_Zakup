@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,70 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
+
+  test('calendar line deletion waits for a concurrent SQLite writer', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'lerua-calendar-delete-busy-',
+    );
+    final path = '${directory.path}${Platform.pathSeparator}calendar.db';
+    final first = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    final second = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    final releaseWriter = Completer<void>();
+    try {
+      final firstDb = await first.database;
+      final secondDb = await second.database;
+      final operationId = await firstDb.insert('business_operations', {
+        'operation_uid': 'calendar-delete-busy',
+        'operation_type': 'purchase',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      final lineId = await firstDb.insert('business_operation_lines', {
+        'operation_id': operationId,
+        'product_moysklad_id_snapshot': 'calendar-delete-product',
+        'product_name_snapshot': 'Товар для удаления',
+        'quantity': 1,
+        'uom_name_snapshot': 'шт',
+      });
+
+      final writer = secondDb.transaction((txn) async {
+        await txn.insert('app_settings', {
+          'key': 'hold_calendar_delete_write',
+          'value': '1',
+          'updated_at': 1,
+        });
+        await releaseWriter.future;
+      });
+      final releaseTimer =
+          Future<void>.delayed(const Duration(milliseconds: 150)).then((_) {
+            if (!releaseWriter.isCompleted) releaseWriter.complete();
+          });
+
+      await CalendarRepository(database: first).deleteLine(lineId);
+      await releaseTimer;
+      await writer;
+
+      final remaining = await firstDb.query(
+        'business_operation_lines',
+        where: 'id=?',
+        whereArgs: [lineId],
+      );
+      expect(remaining, isEmpty);
+    } finally {
+      if (!releaseWriter.isCompleted) releaseWriter.complete();
+      await first.close();
+      await second.close();
+      await directory.delete(recursive: true);
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   test('receiving marks only selected purchase/order lines and preserves unreceived lines', () async {
     final database = AppDatabase(

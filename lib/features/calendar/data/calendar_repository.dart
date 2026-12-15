@@ -453,11 +453,15 @@ class CalendarRepository {
 
   Future<void> deleteLine(int lineId) {
     return _guard('Удаление строки календарной операции', () async {
-      final db = await database.database;
-      await db.delete(
-        'business_operation_lines',
-        where: 'id=?',
-        whereArgs: [lineId],
+      await database.trackOperation(
+        'Calendar: delete business_operation_lines line=$lineId',
+        () async {
+          await (await database.database).delete(
+            'business_operation_lines',
+            where: 'id=?',
+            whereArgs: [lineId],
+          );
+        },
       );
     });
   }

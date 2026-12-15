@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
+
+import '../diagnostics/emergency_diagnostic_sink.dart';
 
 /// Единственная SQLite-база приложения. Модули разделены таблицами и репозиториями.
 class AppDatabase {
@@ -15,6 +18,63 @@ class AppDatabase {
       AppDatabase(databaseFactory: _factory, databasePath: path);
   Future<sqflite.Database>? _pending;
   Future<sqflite.Database> get database => _pending ??= _open();
+
+  /// Runs a database operation with diagnostics that do not write to SQLite.
+  /// This is deliberately observational: it never retries or hides lock errors.
+  Future<T> trackOperation<T>(
+    String component,
+    Future<T> Function() action, {
+    Duration warningThreshold = const Duration(seconds: 2),
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    var finished = false;
+    final timer = Timer(warningThreshold, () {
+      if (!finished) {
+        unawaited(
+          EmergencyDiagnosticSink.record(
+            'SQLite still active: $component after ${warningThreshold.inMilliseconds}ms',
+            TimeoutException('SQLite operation exceeded diagnostic threshold'),
+          ),
+        );
+      }
+    });
+    try {
+      return await action();
+    } catch (error) {
+      final details = error.toString().toUpperCase();
+      if (details.contains('SQLITE_BUSY') ||
+          details.contains('DATABASE IS LOCKED') ||
+          details.contains('CODE 5')) {
+        unawaited(
+          EmergencyDiagnosticSink.record('SQLite busy: $component', error),
+        );
+      }
+      rethrow;
+    } finally {
+      finished = true;
+      timer.cancel();
+      stopwatch.stop();
+      if (stopwatch.elapsed >= warningThreshold) {
+        unawaited(
+          EmergencyDiagnosticSink.record(
+            'SQLite slow: $component ${stopwatch.elapsedMilliseconds}ms',
+            TimeoutException('SQLite operation completed slowly'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<T> trackedTransaction<T>(
+    String component,
+    Future<T> Function(sqflite.Transaction txn) action, {
+    Duration warningThreshold = const Duration(seconds: 2),
+  }) => trackOperation(
+    component,
+    () async => (await database).transaction(action),
+    warningThreshold: warningThreshold,
+  );
+
   Future<String> get databaseFilePath async =>
       databasePath ??
       p.join(await _factory.getDatabasesPath(), 'lerua_zakup.db');

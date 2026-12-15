@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -283,6 +284,77 @@ void main() {
   tearDown(() async {
     await db.close();
   });
+
+  test(
+    'receipt unit mode update waits for a concurrent SQLite writer',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'lerua-receipt-unit-busy-',
+      );
+      final path = '${directory.path}${Platform.pathSeparator}receipt.db';
+      final first = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: path,
+      );
+      final second = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: path,
+      );
+      final releaseWriter = Completer<void>();
+      try {
+        final firstDb = await first.database;
+        final secondDb = await second.database;
+        final operationId = await firstDb.insert('business_operations', {
+          'operation_uid': 'receipt-unit-busy',
+          'operation_type': 'purchase',
+          'business_status': 'completed',
+          'payload_json': '{}',
+          'created_at': 1,
+          'updated_at': 1,
+        });
+        final lineId = await firstDb.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'product_moysklad_id_snapshot': 'receipt-unit-product',
+          'product_name_snapshot': 'Товар',
+          'quantity': 1,
+          'uom_name_snapshot': 'шт',
+        });
+
+        final writer = secondDb.transaction((txn) async {
+          await txn.insert('app_settings', {
+            'key': 'hold_receipt_unit_write',
+            'value': '1',
+            'updated_at': 1,
+          });
+          await releaseWriter.future;
+        });
+        final releaseTimer =
+            Future<void>.delayed(const Duration(milliseconds: 150)).then((_) {
+              if (!releaseWriter.isCompleted) releaseWriter.complete();
+            });
+
+        await ReferenceDataRepository(
+          database: first,
+          api: api,
+        ).updateReceiptUnitMode(lineId: lineId, useBaseUnit: true);
+        await releaseTimer;
+        await writer;
+
+        final saved = await firstDb.query(
+          'business_operation_lines',
+          where: 'id=?',
+          whereArgs: [lineId],
+        );
+        expect(saved.single['receipt_use_base_unit'], 1);
+      } finally {
+        if (!releaseWriter.isCompleted) releaseWriter.complete();
+        await first.close();
+        await second.close();
+        await directory.delete(recursive: true);
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   test(
     'batch supplier receipt sends one supply with store and formatted moment',

@@ -35,6 +35,7 @@ class ApiTaskDispatcher {
   bool _hasConnectivityState = false;
   bool _ready = false;
   bool _pumping = false;
+  bool _watchdogRunning = false;
   bool _pumpRequested = false;
   bool _disposed = false;
   Future<void> _connectivityUpdate = Future<void>.value();
@@ -89,6 +90,10 @@ class ApiTaskDispatcher {
       (_) => unawaited(pump()),
     );
     _watchdogTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
+      // Timer.periodic does not await its async callback. Without this guard,
+      // a slow watchdog transaction could overlap the next timer tick.
+      if (_watchdogRunning || _disposed) return;
+      _watchdogRunning = true;
       try {
         await repository.markStaleRunningUncertain(clock: _clock);
       } catch (error) {
@@ -96,6 +101,8 @@ class ApiTaskDispatcher {
           'ApiTaskDispatcher.watchdog',
           error,
         );
+      } finally {
+        _watchdogRunning = false;
       }
     });
   }

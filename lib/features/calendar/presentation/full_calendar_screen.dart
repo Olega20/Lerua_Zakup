@@ -343,8 +343,17 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         ),
       );
       if (confirmed == true) {
-        await widget.repository.deleteLine(lineId);
-        await _reloadOperations();
+        try {
+          await widget.repository.deleteLine(lineId);
+          await _reloadOperations();
+        } catch (error) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Не удалось удалить товар из записи: $error'),
+            ),
+          );
+        }
       }
       return;
     }

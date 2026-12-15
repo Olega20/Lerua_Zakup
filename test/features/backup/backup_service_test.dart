@@ -167,7 +167,20 @@ void main() {
       expect(await service.journalRetentionDays(), 30);
       await service.setJournalRetentionDays(60);
       expect(await service.journalRetentionDays(), 60);
-      final backupName = await service.createBackup();
+      final firstBackup = service.createBackup();
+      final concurrentBackup = service.createBackup();
+      final backupName = await firstBackup;
+      expect(await concurrentBackup, backupName);
+      expect(
+        written.where((name) => name.endsWith('.db')).length,
+        1,
+        reason: 'Concurrent backup requests must share one backup operation',
+      );
+      expect(
+        identical(db, await database.database),
+        isTrue,
+        reason: 'A backup must not close or replace the live database handle',
+      );
       expect(backupName, endsWith('.db'));
       expect(backupBytes, isNotNull);
       expect(targetFolders, contains('content://test/tree'));
