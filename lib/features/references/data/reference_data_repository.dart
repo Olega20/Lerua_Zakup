@@ -293,144 +293,215 @@ class ReferenceDataRepository {
           'raw_sync_json': jsonEncode(r),
         });
       }
+      // Deduplicate remote rows before touching SQLite. Apply bounded chunks
+      // so a large catalog cannot hold the write lock for one long transaction.
+      final uniqueById = <String, Map<String, Object?>>{};
+      for (final row in normalized) {
+        uniqueById.putIfAbsent(row['moysklad_id'] as String, () => row);
+      }
+      final uniqueRows = uniqueById.values.toList(growable: false);
       var unarchivedCount = 0;
-      await database.trackedTransaction(
-        'Reference sync: products rows=${normalized.length}',
-        (t) async {
-        // Read existing product identities in bounded chunks instead of one
-        // SELECT per remote row. SQLite builds may have a 999 bind limit.
-        final existingByMoyskladId = <String, Map<String, Object?>>{};
-        final ids = normalized
-            .map((row) => row['moysklad_id'] as String)
-            .toSet()
-            .toList(growable: false);
-        const lookupChunkSize = 900;
-        for (var offset = 0; offset < ids.length; offset += lookupChunkSize) {
-          final chunk = ids.skip(offset).take(lookupChunkSize).toList();
-          final existing = await t.query(
-            'products',
-            columns: ['id', 'moysklad_id', 'relevance_status', 'is_archived'],
-            where:
-                'moysklad_id IN (${List.filled(chunk.length, '?').join(',')})',
-            whereArgs: chunk,
-          );
-          for (final row in existing) {
-            existingByMoyskladId[row['moysklad_id'] as String] = row;
-          }
-        }
-
-        final processedIds = <String>{};
-        final productBatch = t.batch();
-        for (final row in normalized) {
-          final moyskladId = row['moysklad_id'] as String;
-          // A malformed/duplicated remote page must not create duplicate rows.
-          if (!processedIds.add(moyskladId)) continue;
-          final old = existingByMoyskladId[moyskladId];
-          if (old != null &&
-              old['is_archived'] == 1 &&
-              row['is_archived'] == 0) {
-            unarchivedCount++;
-          }
-          final values = <String, Object?>{
-            ...row,
-            'is_present': 1,
-            'last_synced_at': started,
-            'relevance_status':
-                row['is_archived'] == 1 ||
-                    old == null ||
-                    old['is_archived'] == 1
-                ? 'unassigned'
-                : old['relevance_status'],
-          };
-          if (old == null) {
-            productBatch.insert('products', values);
-          } else {
-            productBatch.update(
+      const productChunkSize = 250;
+      for (
+        var offset = 0;
+        offset < uniqueRows.length;
+        offset += productChunkSize
+      ) {
+        final chunk = uniqueRows.skip(offset).take(productChunkSize).toList();
+        await database.trackedTransaction(
+          'Reference sync: products chunk ${offset ~/ productChunkSize + 1}',
+          (txn) async {
+            final ids = chunk
+                .map((row) => row['moysklad_id'] as String)
+                .toList(growable: false);
+            final existingRows = await txn.query(
               'products',
-              values,
-              where: 'id = ?',
-              whereArgs: [old['id']],
+              columns: [
+                'id',
+                'moysklad_id',
+                'relevance_status',
+                'is_archived',
+              ],
+              where:
+                  'moysklad_id IN (${List.filled(ids.length, '?').join(',')})',
+              whereArgs: ids,
             );
-          }
-        }
-        await t.update('products', {'is_present': 0});
-        await productBatch.commit(noResult: true);
+            final existingById = {
+              for (final row in existingRows)
+                row['moysklad_id'] as String: row,
+            };
+            final batch = txn.batch();
+            for (final row in chunk) {
+              final moyskladId = row['moysklad_id'] as String;
+              final old = existingById[moyskladId];
+              if (old != null &&
+                  old['is_archived'] == 1 &&
+                  row['is_archived'] == 0) {
+                unarchivedCount++;
+              }
+              final values = <String, Object?>{
+                ...row,
+                'is_present': 1,
+                'last_synced_at': started,
+                'relevance_status':
+                    row['is_archived'] == 1 ||
+                        old == null ||
+                        old['is_archived'] == 1
+                    ? 'unassigned'
+                    : old['relevance_status'],
+              };
+              if (old == null) {
+                batch.insert('products', values);
+              } else {
+                batch.update(
+                  'products',
+                  values,
+                  where: 'id = ?',
+                  whereArgs: [old['id']],
+                );
+              }
+            }
+            await batch.commit(noResult: true);
+          },
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
 
-        final storeStockSnapshot = stockByStoreRows;
-        if (storeStockSnapshot != null) {
-          await t.delete('product_warehouse_stock');
-          final localProducts = await t.query(
-            'products',
-            columns: ['id', 'moysklad_id'],
-            where: 'is_present=1',
-          );
-          final localProductIds = {
-            for (final product in localProducts)
-              product['moysklad_id'] as String: product['id'] as int,
-          };
-          final stockUpdatedAt = DateTime.now().millisecondsSinceEpoch;
-          final stockBatch = t.batch();
-          for (final stockRow in storeStockSnapshot) {
-            final productMeta = stockRow['meta'];
-            final productHref = productMeta is Map
-                ? productMeta['href']?.toString()
+      // Build the per-warehouse stock snapshot in a temporary table using
+      // bounded writes. Existing stock remains untouched until the complete
+      // replacement snapshot is ready.
+      var hasStagedStock = false;
+      if (stockByStoreRows != null) {
+        await db.execute('''
+          CREATE TEMP TABLE IF NOT EXISTS _product_warehouse_stock_stage (
+            product_id INTEGER NOT NULL,
+            warehouse_moysklad_id TEXT NOT NULL,
+            warehouse_name TEXT NOT NULL,
+            stock REAL NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY(product_id, warehouse_moysklad_id)
+          )
+        ''');
+        await db.delete('_product_warehouse_stock_stage');
+        final localProducts = await db.query(
+          'products',
+          columns: ['id', 'moysklad_id'],
+          where: 'is_present=1',
+        );
+        final localProductIds = {
+          for (final product in localProducts)
+            product['moysklad_id'] as String: product['id'] as int,
+        };
+        final stockUpdatedAt = DateTime.now().millisecondsSinceEpoch;
+        final stagedRows = <Map<String, Object?>>[];
+        for (final stockRow in stockByStoreRows) {
+          final productMeta = stockRow['meta'];
+          final productHref = productMeta is Map
+              ? productMeta['href']?.toString()
+              : null;
+          final productMoyskladId = productHref == null
+              ? null
+              : Uri.tryParse(productHref)?.pathSegments
+                    .where((segment) => segment.isNotEmpty)
+                    .lastOrNull;
+          final productId = productMoyskladId == null
+              ? null
+              : localProductIds[productMoyskladId];
+          final storeRows = stockRow['stockByStore'];
+          if (productId == null || storeRows is! List) continue;
+          for (final storeRow in storeRows.whereType<Map>()) {
+            final storeMeta = storeRow['meta'];
+            final storeHref = storeMeta is Map
+                ? storeMeta['href']?.toString()
                 : null;
-            final productMoyskladId = productHref == null
+            final storeId = storeHref == null
                 ? null
-                : Uri.tryParse(productHref)?.pathSegments
+                : Uri.tryParse(storeHref)?.pathSegments
                       .where((segment) => segment.isNotEmpty)
                       .lastOrNull;
-            final productId = productMoyskladId == null
-                ? null
-                : localProductIds[productMoyskladId];
-            final storeRows = stockRow['stockByStore'];
-            if (productId == null || storeRows is! List) continue;
-            for (final storeRow in storeRows.whereType<Map>()) {
-              final storeMeta = storeRow['meta'];
-              final storeHref = storeMeta is Map
-                  ? storeMeta['href']?.toString()
-                  : null;
-              final storeId = storeHref == null
-                  ? null
-                  : Uri.tryParse(storeHref)?.pathSegments
-                        .where((segment) => segment.isNotEmpty)
-                        .lastOrNull;
-              final storeName = storeRow['name']?.toString();
-              final quantity = (storeRow['stock'] as num?)?.toDouble();
-              if (storeId == null || storeName == null || quantity == null) {
-                continue;
-              }
-              stockBatch.insert('product_warehouse_stock', {
-                'product_id': productId,
-                'warehouse_moysklad_id': storeId,
-                'warehouse_name': storeName,
-                'stock': quantity,
-                'updated_at': stockUpdatedAt,
-              }, conflictAlgorithm: ConflictAlgorithm.replace);
+            final storeName = storeRow['name']?.toString();
+            final quantity = (storeRow['stock'] as num?)?.toDouble();
+            if (storeId == null || storeName == null || quantity == null) {
+              continue;
             }
+            stagedRows.add({
+              'product_id': productId,
+              'warehouse_moysklad_id': storeId,
+              'warehouse_name': storeName,
+              'stock': quantity,
+              'updated_at': stockUpdatedAt,
+            });
           }
-          await stockBatch.commit(noResult: true);
         }
-        await t.insert('app_settings', {
-          'key': 'products_unarchived_count',
-          'value': '$unarchivedCount',
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-        await t.update(
-          'sync_runs',
-          {
-            'finished_at': DateTime.now().millisecondsSinceEpoch,
-            'status': stockByStoreError == null ? 'succeeded' : 'partial',
-            'is_complete': stockByStoreError == null ? 1 : 0,
-            'safe_error_code': stockByStoreError == null
-                ? null
-                : 'WAREHOUSE_STOCK_REFRESH_FAILED',
-            'safe_error_message': stockByStoreError == null ? null : 'Каталог обновлён, но остатки по складам не обновились. Показаны предыдущие данные.',
-          },
-          where: 'id=?',
-          whereArgs: [run],
-        );
-      },
+        const stockChunkSize = 300;
+        for (
+          var offset = 0;
+          offset < stagedRows.length;
+          offset += stockChunkSize
+        ) {
+          final chunk = stagedRows.skip(offset).take(stockChunkSize);
+          await database.trackedTransaction(
+            'Reference sync: stage warehouse stock chunk',
+            (txn) async {
+              final batch = txn.batch();
+              for (final row in chunk) {
+                batch.insert(
+                  '_product_warehouse_stock_stage',
+                  row,
+                  conflictAlgorithm: ConflictAlgorithm.replace,
+                );
+              }
+              await batch.commit(noResult: true);
+            },
+          );
+          await Future<void>.delayed(Duration.zero);
+        }
+        hasStagedStock = true;
+      }
+
+      await database.trackedTransaction(
+        'Reference sync: finalize products and stock',
+        (txn) async {
+          // Products not seen in this completed snapshot become absent only
+          // after every product chunk has been committed successfully.
+          await txn.update(
+            'products',
+            {'is_present': 0},
+            where: 'last_synced_at IS NULL OR last_synced_at <> ?',
+            whereArgs: [started],
+          );
+          if (hasStagedStock) {
+            await txn.delete('product_warehouse_stock');
+            await txn.execute('''
+              INSERT INTO product_warehouse_stock
+                (product_id,warehouse_moysklad_id,warehouse_name,stock,updated_at)
+              SELECT product_id,warehouse_moysklad_id,warehouse_name,stock,updated_at
+              FROM _product_warehouse_stock_stage
+            ''');
+            await txn.delete('_product_warehouse_stock_stage');
+          }
+          await txn.insert('app_settings', {
+            'key': 'products_unarchived_count',
+            'value': '$unarchivedCount',
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+          await txn.update(
+            'sync_runs',
+            {
+              'finished_at': DateTime.now().millisecondsSinceEpoch,
+              'status': stockByStoreError == null ? 'succeeded' : 'partial',
+              'is_complete': stockByStoreError == null ? 1 : 0,
+              'safe_error_code': stockByStoreError == null
+                  ? null
+                  : 'WAREHOUSE_STOCK_REFRESH_FAILED',
+              'safe_error_message': stockByStoreError == null
+                  ? null
+                  : 'Каталог обновлён, но остатки по складам не обновились. Показаны предыдущие данные.',
+            },
+            where: 'id=?',
+            whereArgs: [run],
+          );
+        },
       );
       if (stockByStoreError != null) {
         await _recordError(
