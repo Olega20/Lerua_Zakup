@@ -337,59 +337,60 @@ class ApiTaskRepository {
     return _database.trackedTransaction(
       'API dispatcher watchdog: mark stale requests uncertain',
       (txn) async {
-      var changedCount = 0;
-      final rows = await txn.query(
-        'api_tasks',
-        where: "status = 'running' AND started_at <= ?",
-        whereArgs: [cutoff],
-      );
-      for (final row in rows) {
-        final id = row['id'] as int;
-        final changed = await txn.update(
+        var changedCount = 0;
+        final rows = await txn.query(
           'api_tasks',
-          {
-            'status': 'uncertain',
-            'finished_at': now.millisecondsSinceEpoch,
-            'updated_at': now.millisecondsSinceEpoch,
-          },
-          where: "id = ? AND status = 'running'",
-          whereArgs: [id],
+          where: "status = 'running' AND started_at <= ?",
+          whereArgs: [cutoff],
         );
-        if (changed != 1) continue;
-        changedCount++;
-        await txn.update(
-          'api_task_attempts',
-          {
-            'finished_at': now.millisecondsSinceEpoch,
-            'outcome': 'uncertain',
-            'safe_error_code': 'WATCHDOG_TIMEOUT',
-            'safe_error_message': 'Задача выполнялась дольше пяти минут',
-          },
-          where: 'task_id = ? AND attempt_number = ?',
-          whereArgs: [id, row['attempts_count']],
-        );
-        await txn.insert('api_task_events', {
-          'task_id': id,
-          'event_type': 'watchdog_uncertain',
-          'from_state': 'running',
-          'to_state': 'uncertain',
-          'message': 'Превышен порог watchdog; автоматический повтор запрещён',
-          'created_at': now.millisecondsSinceEpoch,
-        });
-        await txn.insert('warehouse_log', {
-          'timestamp': now.millisecondsSinceEpoch,
-          'level': 'error',
-          'event_type': 'apiTaskUncertain',
-          'description': 'Задача выполнялась дольше пяти минут; результат запроса неизвестен.',
-          'component': 'Менеджер API',
-          'error_code': 'WATCHDOG_TIMEOUT',
-          'recommended_action': 'Проверьте результат в МойСклад вручную. Не запускайте автоматический повтор.',
-          'task_id': row['task_uid'],
-          'attempt_number': row['attempts_count'],
-        });
-        await _trimWarehouseLog(txn);
-      }
-      return changedCount;
+        for (final row in rows) {
+          final id = row['id'] as int;
+          final changed = await txn.update(
+            'api_tasks',
+            {
+              'status': 'uncertain',
+              'finished_at': now.millisecondsSinceEpoch,
+              'updated_at': now.millisecondsSinceEpoch,
+            },
+            where: "id = ? AND status = 'running'",
+            whereArgs: [id],
+          );
+          if (changed != 1) continue;
+          changedCount++;
+          await txn.update(
+            'api_task_attempts',
+            {
+              'finished_at': now.millisecondsSinceEpoch,
+              'outcome': 'uncertain',
+              'safe_error_code': 'WATCHDOG_TIMEOUT',
+              'safe_error_message': 'Задача выполнялась дольше пяти минут',
+            },
+            where: 'task_id = ? AND attempt_number = ?',
+            whereArgs: [id, row['attempts_count']],
+          );
+          await txn.insert('api_task_events', {
+            'task_id': id,
+            'event_type': 'watchdog_uncertain',
+            'from_state': 'running',
+            'to_state': 'uncertain',
+            'message':
+                'Превышен порог watchdog; автоматический повтор запрещён',
+            'created_at': now.millisecondsSinceEpoch,
+          });
+          await txn.insert('warehouse_log', {
+            'timestamp': now.millisecondsSinceEpoch,
+            'level': 'error',
+            'event_type': 'apiTaskUncertain',
+            'description': 'Задача выполнялась дольше пяти минут; результат запроса неизвестен.',
+            'component': 'Менеджер API',
+            'error_code': 'WATCHDOG_TIMEOUT',
+            'recommended_action': 'Проверьте результат в МойСклад вручную. Не запускайте автоматический повтор.',
+            'task_id': row['task_uid'],
+            'attempt_number': row['attempts_count'],
+          });
+          await _trimWarehouseLog(txn);
+        }
+        return changedCount;
       },
     );
   }
@@ -399,9 +400,9 @@ class ApiTaskRepository {
   /// The dispatcher clears persisted pauses after recovery; pending tasks resume automatically.
   Future<int> recoverAfterProcessRestart({DateTime Function()? clock}) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
-    return _database.trackedTransaction(
-      'API dispatcher startup recovery',
-      (txn) async {
+    return _database.trackedTransaction('API dispatcher startup recovery', (
+      txn,
+    ) async {
       final activeTasks = await txn.query(
         'api_tasks',
         where: "status IN ('pending', 'retry_wait', 'running')",
@@ -461,8 +462,7 @@ class ApiTaskRepository {
         }, conflictAlgorithm: sqflite.ConflictAlgorithm.replace);
       }
       return running.length;
-      },
-    );
+    });
   }
 
   /// Clears all persisted queue pauses when the application starts.

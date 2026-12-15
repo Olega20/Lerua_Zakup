@@ -18,6 +18,7 @@ class AppDatabase {
       AppDatabase(databaseFactory: _factory, databasePath: path);
   Future<sqflite.Database>? _pending;
   Future<sqflite.Database> get database => _pending ??= _open();
+
   /// Runs a database operation with diagnostics that do not write to SQLite.
   /// This is deliberately observational: it never retries or hides lock errors.
   Future<T> trackOperation<T>(

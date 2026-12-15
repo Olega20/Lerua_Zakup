@@ -494,7 +494,8 @@ class BackupService {
     await deleteInBatches(
       table: 'api_tasks',
       idColumn: 'id',
-      where: "status IN ('succeeded','failed','cancelled') "
+      where:
+          "status IN ('succeeded','failed','cancelled') "
           'AND finished_at IS NOT NULL AND finished_at < ?',
       whereArgs: [cutoff],
     );

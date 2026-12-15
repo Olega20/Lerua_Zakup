@@ -316,19 +316,13 @@ class ReferenceDataRepository {
                 .toList(growable: false);
             final existingRows = await txn.query(
               'products',
-              columns: [
-                'id',
-                'moysklad_id',
-                'relevance_status',
-                'is_archived',
-              ],
+              columns: ['id', 'moysklad_id', 'relevance_status', 'is_archived'],
               where:
                   'moysklad_id IN (${List.filled(ids.length, '?').join(',')})',
               whereArgs: ids,
             );
             final existingById = {
-              for (final row in existingRows)
-                row['moysklad_id'] as String: row,
+              for (final row in existingRows) row['moysklad_id'] as String: row,
             };
             final batch = txn.batch();
             for (final row in chunk) {
@@ -495,9 +489,7 @@ class ReferenceDataRepository {
               'safe_error_code': stockByStoreError == null
                   ? null
                   : 'WAREHOUSE_STOCK_REFRESH_FAILED',
-              'safe_error_message': stockByStoreError == null
-                  ? null
-                  : 'Каталог обновлён, но остатки по складам не обновились. Показаны предыдущие данные.',
+              'safe_error_message': stockByStoreError == null ? null : 'Каталог обновлён, но остатки по складам не обновились. Показаны предыдущие данные.',
             },
             where: 'id=?',
             whereArgs: [run],
@@ -1223,37 +1215,37 @@ class ReferenceDataRepository {
       await database.trackedTransaction(
         'Reference sync: warehouses rows=${rows.length}',
         (t) async {
-        await t.update('warehouses', {'is_present': 0});
-        for (final r in rows) {
-          final id = r['id']?.toString(), name = r['name']?.toString();
-          if (id == null || name == null) continue;
-          final values = {
-            'moysklad_id': id,
-            'name': name,
-            'is_archived': 0,
-            'is_present': 1,
-            'last_synced_at': now,
-            'raw_sync_json': jsonEncode(r),
-          };
-          final old = await t.query(
-            'warehouses',
-            columns: ['id'],
-            where: 'moysklad_id = ?',
-            whereArgs: [id],
-            limit: 1,
-          );
-          if (old.isEmpty) {
-            await t.insert('warehouses', values);
-          } else {
-            await t.update(
+          await t.update('warehouses', {'is_present': 0});
+          for (final r in rows) {
+            final id = r['id']?.toString(), name = r['name']?.toString();
+            if (id == null || name == null) continue;
+            final values = {
+              'moysklad_id': id,
+              'name': name,
+              'is_archived': 0,
+              'is_present': 1,
+              'last_synced_at': now,
+              'raw_sync_json': jsonEncode(r),
+            };
+            final old = await t.query(
               'warehouses',
-              values,
-              where: 'id = ?',
-              whereArgs: [old.first['id']],
+              columns: ['id'],
+              where: 'moysklad_id = ?',
+              whereArgs: [id],
+              limit: 1,
             );
+            if (old.isEmpty) {
+              await t.insert('warehouses', values);
+            } else {
+              await t.update(
+                'warehouses',
+                values,
+                where: 'id = ?',
+                whereArgs: [old.first['id']],
+              );
+            }
           }
-        }
-      },
+        },
       );
     } catch (error) {
       await _recordError(
@@ -1790,37 +1782,37 @@ class ReferenceDataRepository {
       await database.trackedTransaction(
         'Reference sync: organizations rows=${rows.length}',
         (t) async {
-        await t.update('organizations', {'is_present': 0});
-        for (final r in rows) {
-          final id = r['id']?.toString(), name = r['name']?.toString();
-          if (id == null || name == null) continue;
-          final values = {
-            'moysklad_id': id,
-            'name': name,
-            'is_archived': 0,
-            'is_present': 1,
-            'last_synced_at': now,
-            'raw_sync_json': jsonEncode(r),
-          };
-          final old = await t.query(
-            'organizations',
-            columns: ['id'],
-            where: 'moysklad_id = ?',
-            whereArgs: [id],
-            limit: 1,
-          );
-          if (old.isEmpty) {
-            await t.insert('organizations', values);
-          } else {
-            await t.update(
+          await t.update('organizations', {'is_present': 0});
+          for (final r in rows) {
+            final id = r['id']?.toString(), name = r['name']?.toString();
+            if (id == null || name == null) continue;
+            final values = {
+              'moysklad_id': id,
+              'name': name,
+              'is_archived': 0,
+              'is_present': 1,
+              'last_synced_at': now,
+              'raw_sync_json': jsonEncode(r),
+            };
+            final old = await t.query(
               'organizations',
-              values,
-              where: 'id = ?',
-              whereArgs: [old.first['id']],
+              columns: ['id'],
+              where: 'moysklad_id = ?',
+              whereArgs: [id],
+              limit: 1,
             );
+            if (old.isEmpty) {
+              await t.insert('organizations', values);
+            } else {
+              await t.update(
+                'organizations',
+                values,
+                where: 'id = ?',
+                whereArgs: [old.first['id']],
+              );
+            }
           }
-        }
-      },
+        },
       );
     } catch (error) {
       await _recordError(
