@@ -33,6 +33,8 @@ class ReferenceDataRepository {
   final WarehouseLogRepository? warehouseLog;
   final WarehouseJournalRepository? warehouseJournal;
   Future<void>? _productSyncFuture;
+  Future<void>? _warehouseSyncFuture;
+  Future<void>? _organizationSyncFuture;
   Future<Database> get _db => database.database;
 
   String _newInventoryUid() {
@@ -292,7 +294,9 @@ class ReferenceDataRepository {
         });
       }
       var unarchivedCount = 0;
-      await db.transaction((t) async {
+      await database.trackedTransaction(
+        'Reference sync: products rows=${normalized.length}',
+        (t) async {
         // Read existing product identities in bounded chunks instead of one
         // SELECT per remote row. SQLite builds may have a 999 bind limit.
         final existingByMoyskladId = <String, Map<String, Object?>>{};
@@ -426,7 +430,8 @@ class ReferenceDataRepository {
           where: 'id=?',
           whereArgs: [run],
         );
-      });
+      },
+      );
       if (stockByStoreError != null) {
         await _recordError(
           'Обновление остатков по складам',
@@ -1131,11 +1136,21 @@ class ReferenceDataRepository {
     if (changed == 0) throw StateError('Товар не найден');
   }
 
-  Future<void> syncWarehouses() async {
+  Future<void> syncWarehouses() {
+    final active = _warehouseSyncFuture;
+    if (active != null) return active;
+    final future = _syncWarehousesInternal();
+    _warehouseSyncFuture = future;
+    return future.whenComplete(() => _warehouseSyncFuture = null);
+  }
+
+  Future<void> _syncWarehousesInternal() async {
     try {
       final rows = await _allQueued('/entity/store', filter: 'archived=false');
       final db = await _db, now = DateTime.now().millisecondsSinceEpoch;
-      await db.transaction((t) async {
+      await database.trackedTransaction(
+        'Reference sync: warehouses rows=${rows.length}',
+        (t) async {
         await t.update('warehouses', {'is_present': 0});
         for (final r in rows) {
           final id = r['id']?.toString(), name = r['name']?.toString();
@@ -1166,7 +1181,8 @@ class ReferenceDataRepository {
             );
           }
         }
-      });
+      },
+      );
     } catch (error) {
       await _recordError(
         'Синхронизация складов',
@@ -1682,7 +1698,15 @@ class ReferenceDataRepository {
         },
       );
 
-  Future<void> syncOrganizations() async {
+  Future<void> syncOrganizations() {
+    final active = _organizationSyncFuture;
+    if (active != null) return active;
+    final future = _syncOrganizationsInternal();
+    _organizationSyncFuture = future;
+    return future.whenComplete(() => _organizationSyncFuture = null);
+  }
+
+  Future<void> _syncOrganizationsInternal() async {
     try {
       final rows = await _all(
         '/entity/organization',
@@ -1691,7 +1715,9 @@ class ReferenceDataRepository {
         filter: 'archived=false',
       );
       final db = await _db, now = DateTime.now().millisecondsSinceEpoch;
-      await db.transaction((t) async {
+      await database.trackedTransaction(
+        'Reference sync: organizations rows=${rows.length}',
+        (t) async {
         await t.update('organizations', {'is_present': 0});
         for (final r in rows) {
           final id = r['id']?.toString(), name = r['name']?.toString();
@@ -1722,7 +1748,8 @@ class ReferenceDataRepository {
             );
           }
         }
-      });
+      },
+      );
     } catch (error) {
       await _recordError(
         'Синхронизация организаций',
