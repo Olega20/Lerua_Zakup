@@ -106,6 +106,8 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
   late final BackupService _backupService = BackupService(
     database: _appDatabase,
     warehouseLog: _warehouseLogRepository,
+    beforeRestore: _suspendDatabaseForRestore,
+    afterRestore: _resumeDatabaseAfterRestore,
   );
   late final AppDatabase _appDatabase = widget.appDatabase ?? AppDatabase();
   late final CalendarRepository _calendarRepository =
@@ -192,6 +194,22 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     } catch (error) {
       await EmergencyDiagnosticSink.record('App.backgroundStartup', error);
     }
+  }
+
+  Future<void> _suspendDatabaseForRestore() async {
+    // Let an already-running reference sync finish before stopping the API
+    // dispatcher. Otherwise it could be waiting for a queued request forever.
+    final activeSync = _referenceSyncFuture;
+    if (activeSync != null) await activeSync;
+    _apiManager.setForeground(false);
+    await _apiTaskDispatcher.suspendForDatabaseMaintenance();
+  }
+
+  Future<void> _resumeDatabaseAfterRestore() async {
+    await _apiTaskDispatcher.resumeAfterDatabaseMaintenance();
+    _apiManager.setForeground(
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
   }
 
   Future<void> _syncReferencesOnStartup() {
