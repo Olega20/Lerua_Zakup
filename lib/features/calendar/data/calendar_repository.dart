@@ -453,26 +453,16 @@ class CalendarRepository {
 
   Future<void> deleteLine(int lineId) {
     return _guard('Удаление строки календарной операции', () async {
-      final db = await database.database;
-      for (var attempt = 0; ; attempt++) {
-        try {
-          final deleted = await db.delete(
+      await database.trackOperation(
+        'Calendar: delete business_operation_lines line=$lineId',
+        () async {
+          await (await database.database).delete(
             'business_operation_lines',
             where: 'id=?',
             whereArgs: [lineId],
           );
-          if (deleted == 0) {
-            // The row may already have been removed by another action.
-            return;
-          }
-          return;
-        } on DatabaseException catch (error) {
-          if (!_isSqliteBusy(error) || attempt >= 5) rethrow;
-          await Future<void>.delayed(
-            Duration(milliseconds: 100 * (1 << attempt)),
-          );
-        }
-      }
+        },
+      );
     });
   }
 
