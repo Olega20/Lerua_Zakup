@@ -10,22 +10,11 @@ import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../../warehouse_log/data/warehouse_log_repository.dart';
 import '../../warehouse_log/domain/warehouse_log_entry.dart';
 
-class _QueueStateRestoreException implements Exception {
-  const _QueueStateRestoreException(this.cause, this.restoreError);
-
-  final Object cause;
-  final Object restoreError;
-
-  @override
-  String toString() =>
-      'Не удалось восстановить состояние очереди после оптимизации базы: '
-      '$restoreError (исходная ошибка: $cause)';
-}
-
 class BackupService {
   BackupService({required this.database, this.warehouseLog});
   final AppDatabase database;
   final WarehouseLogRepository? warehouseLog;
+  Future<String>? _backupFuture;
   static const _channel = MethodChannel('lerua_zakup/platform');
 
   Future<void> _recordError(String component, Object error) async {
@@ -153,7 +142,15 @@ class BackupService {
     await createBackup();
   }
 
-  Future<String> createBackup() async {
+  Future<String> createBackup() {
+    final active = _backupFuture;
+    if (active != null) return active;
+    final future = _createBackupGuarded();
+    _backupFuture = future;
+    return future.whenComplete(() => _backupFuture = null);
+  }
+
+  Future<String> _createBackupGuarded() async {
     try {
       return await _createBackupInternal();
     } catch (error) {
@@ -170,13 +167,14 @@ class BackupService {
     final now = DateTime.now();
     final name =
         'lerua_zakup_${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}${now.millisecond.toString().padLeft(3, '0')}.db';
-    // Compact first so the temporary backup snapshot does not compete with
-    // the old multi-gigabyte database for the last free megabytes.
+    // Trim disposable API history in short transactions. Never replace or
+    // close the live database during an ordinary backup: the UI, calendar and
+    // repositories continue using this connection while the snapshot is built.
     try {
       await _compactDatabasePreservingIncompleteTasks();
     } catch (error) {
-      await _recordError('Оптимизация локальной базы данных', error);
-      if (error is _QueueStateRestoreException) rethrow;
+      // Do not write a second error into the locked primary database.
+      await EmergencyDiagnosticSink.record('Backup.apiHistoryCleanup', error);
     }
     final snapshotPath = await _createFilteredBackupSnapshot();
     String? uri;
@@ -260,16 +258,8 @@ class BackupService {
   Future<String> _createFilteredBackupSnapshot({
     bool includeQueueData = false,
   }) async {
-    final sourceDb = await _db;
-    final checkpoint = await sourceDb.rawQuery('PRAGMA wal_checkpoint(FULL)');
-    final busy = checkpoint.isEmpty
-        ? 0
-        : (checkpoint.first.values.first as num?)?.toInt() ?? 0;
-    if (busy != 0) {
-      throw StateError(
-        'База данных занята и не может быть безопасно скопирована',
-      );
-    }
+    // ATTACH reads the live database through SQLite's WAL snapshot semantics.
+    // A forced FULL checkpoint here would contend with active writers.
     final sourcePath = await database.databaseFilePath;
     if (!await File(sourcePath).exists()) {
       throw StateError('Файл базы данных не найден');
@@ -338,66 +328,59 @@ class BackupService {
     }
   }
 
-  /// Rebuilds the live database without successful API task payloads.
-  /// A filtered snapshot is created first; the live file is swapped only after
-  /// all user tables and every unfinished/failed task have been copied.
+  /// Removes disposable successful API history without replacing the live
+  /// database file or holding one long transaction.
+  ///
+  /// The app's other repositories keep their existing Database handle. Every
+  /// batch commits independently so calendar/receipt writes can run between
+  /// batches. Failed and unfinished tasks are retained.
   Future<void> _compactDatabasePreservingIncompleteTasks() async {
+    const batchSize = 100;
     final db = await _db;
-    final previousQueueState = await db.query('api_queue_state');
-    final now = DateTime.now().millisecondsSinceEpoch;
-    await db.insert('api_queue_state', {
-      'logical_queue': '__all__',
-      'is_paused': 1,
-      'pause_reason': 'Оптимизация базы данных',
-      'requires_resume_confirmation': 0,
-      'updated_at': now,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
 
-    String? snapshotPath;
-    try {
-      final running = await db.rawQuery(
-        "SELECT COUNT(*) AS count FROM api_tasks WHERE status='running'",
+    while (true) {
+      final deleted = await database.trackedTransaction(
+        'Backup: delete successful API tasks',
+        (txn) => txn.rawDelete(
+          "DELETE FROM api_tasks WHERE id IN ("
+          "SELECT id FROM api_tasks WHERE status='succeeded' "
+          "ORDER BY id LIMIT $batchSize)",
+        ),
       );
-      if ((running.single['count'] as int) > 0) {
-        throw StateError(
-          'Оптимизация отложена: сейчас выполняется запрос к МойСклад',
-        );
-      }
-      snapshotPath = await _createFilteredBackupSnapshot(
-        includeQueueData: true,
+      if (deleted == 0) break;
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    const retainedStatuses =
+        "'pending','running','retry_wait','uncertain','failed'";
+    while (true) {
+      final changed = await database.trackedTransaction(
+        'Backup: trim retained API task responses',
+        (txn) => txn.rawUpdate(
+          "UPDATE api_tasks SET response_json=substr(response_json,1,2000) "
+          "WHERE id IN (SELECT id FROM api_tasks "
+          "WHERE status IN ($retainedStatuses) "
+          "AND response_json IS NOT NULL AND length(response_json)>2000 "
+          "ORDER BY id LIMIT $batchSize)",
+        ),
       );
-      await database.replaceWithSnapshot(snapshotPath);
-      final compactDb = await _db;
-      await compactDb.transaction((txn) async {
-        await txn.delete('api_queue_state');
-        for (final row in previousQueueState) {
-          await txn.insert('api_queue_state', row);
-        }
-      });
-    } catch (error) {
-      try {
-        // Restore the exact previous queue state even if the database swap
-        // already happened. Otherwise a failed post-swap write can leave the
-        // global queue permanently paused under the maintenance reason.
-        final currentDb = await _db;
-        await currentDb.transaction((txn) async {
-          await txn.delete('api_queue_state');
-          for (final row in previousQueueState) {
-            await txn.insert('api_queue_state', row);
-          }
-        });
-      } catch (restoreError) {
-        await _recordError(
-          'Восстановление состояния очереди после оптимизации',
-          restoreError,
-        );
-        throw _QueueStateRestoreException(error, restoreError);
-      }
-      rethrow;
-    } finally {
-      if (snapshotPath != null) {
-        await _deleteSnapshotFiles(snapshotPath);
-      }
+      if (changed == 0) break;
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    while (true) {
+      final changed = await database.trackedTransaction(
+        'Backup: trim failed API attempt excerpts',
+        (txn) => txn.rawUpdate(
+          "UPDATE api_task_attempts "
+          "SET response_excerpt=substr(response_excerpt,1,2000) "
+          "WHERE id IN (SELECT id FROM api_task_attempts "
+          "WHERE outcome <> 'succeeded' AND response_excerpt IS NOT NULL "
+          "AND length(response_excerpt)>2000 ORDER BY id LIMIT $batchSize)",
+        ),
+      );
+      if (changed == 0) break;
+      await Future<void>.delayed(Duration.zero);
     }
   }
 
@@ -474,28 +457,53 @@ class BackupService {
   }
 
   Future<void> _pruneAfterBackup(DateTime now) async {
-    final db = await _db;
     final retentionDays = await journalRetentionDays();
     final cutoff = now
         .subtract(Duration(days: retentionDays))
         .millisecondsSinceEpoch;
-    await db.transaction((t) async {
-      await t.delete(
-        'warehouse_journal_entries',
-        where: 'created_at < ?',
-        whereArgs: [cutoff],
-      );
-      await t.delete(
-        'api_tasks',
-        where: "status IN ('succeeded','failed','cancelled') AND finished_at IS NOT NULL AND finished_at < ?",
-        whereArgs: [cutoff],
-      );
-      await t.delete(
-        'warehouse_log',
-        where: 'timestamp < ?',
-        whereArgs: [cutoff],
-      );
-    });
+
+    Future<void> deleteInBatches({
+      required String table,
+      required String idColumn,
+      required String where,
+      required List<Object?> whereArgs,
+    }) async {
+      while (true) {
+        final deleted = await database.trackedTransaction(
+          'Backup retention: $table',
+          (txn) => txn.rawDelete(
+            'DELETE FROM $table WHERE $idColumn IN ('
+            'SELECT $idColumn FROM $table WHERE $where '
+            'ORDER BY $idColumn LIMIT 100)',
+            whereArgs,
+          ),
+        );
+        if (deleted == 0) break;
+        // Yield between short transactions so interactive writes are not
+        // starved by background retention cleanup.
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    await deleteInBatches(
+      table: 'warehouse_journal_entries',
+      idColumn: 'id',
+      where: 'created_at < ?',
+      whereArgs: [cutoff],
+    );
+    await deleteInBatches(
+      table: 'api_tasks',
+      idColumn: 'id',
+      where: "status IN ('succeeded','failed','cancelled') "
+          'AND finished_at IS NOT NULL AND finished_at < ?',
+      whereArgs: [cutoff],
+    );
+    await deleteInBatches(
+      table: 'warehouse_log',
+      idColumn: 'id',
+      where: 'timestamp < ?',
+      whereArgs: [cutoff],
+    );
   }
 
   Future<void> exportData({
