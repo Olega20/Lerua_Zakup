@@ -1147,7 +1147,7 @@ class ReferenceDataRepository {
   Future<void> _syncWarehousesInternal() async {
     try {
       final rows = await _allQueued('/entity/store', filter: 'archived=false');
-      final db = await _db, now = DateTime.now().millisecondsSinceEpoch;
+      final now = DateTime.now().millisecondsSinceEpoch;
       await database.trackedTransaction(
         'Reference sync: warehouses rows=${rows.length}',
         (t) async {
@@ -1714,7 +1714,7 @@ class ReferenceDataRepository {
         'organizations',
         filter: 'archived=false',
       );
-      final db = await _db, now = DateTime.now().millisecondsSinceEpoch;
+      final now = DateTime.now().millisecondsSinceEpoch;
       await database.trackedTransaction(
         'Reference sync: organizations rows=${rows.length}',
         (t) async {
