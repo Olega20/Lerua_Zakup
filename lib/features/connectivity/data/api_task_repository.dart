@@ -334,8 +334,9 @@ class ApiTaskRepository {
   }) async {
     final now = (clock ?? DateTime.now)();
     final cutoff = now.subtract(threshold).millisecondsSinceEpoch;
-    final db = await _db;
-    return db.transaction((txn) async {
+    return _database.trackedTransaction(
+      'API dispatcher watchdog: mark stale requests uncertain',
+      (txn) async {
       var changedCount = 0;
       final rows = await txn.query(
         'api_tasks',
@@ -389,7 +390,8 @@ class ApiTaskRepository {
         await _trimWarehouseLog(txn);
       }
       return changedCount;
-    });
+      },
+    );
   }
 
   /// Called once after process startup. In-flight requests are uncertain because
@@ -397,8 +399,9 @@ class ApiTaskRepository {
   /// The dispatcher clears persisted pauses after recovery; pending tasks resume automatically.
   Future<int> recoverAfterProcessRestart({DateTime Function()? clock}) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
-    final db = await _db;
-    return db.transaction((txn) async {
+    return _database.trackedTransaction(
+      'API dispatcher startup recovery',
+      (txn) async {
       final activeTasks = await txn.query(
         'api_tasks',
         where: "status IN ('pending', 'retry_wait', 'running')",
@@ -458,7 +461,8 @@ class ApiTaskRepository {
         }, conflictAlgorithm: sqflite.ConflictAlgorithm.replace);
       }
       return running.length;
-    });
+      },
+    );
   }
 
   /// Clears all persisted queue pauses when the application starts.
