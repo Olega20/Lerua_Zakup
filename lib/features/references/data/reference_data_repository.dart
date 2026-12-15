@@ -1947,7 +1947,8 @@ class ReferenceDataRepository {
         return;
       } on DatabaseException catch (error) {
         final message = error.toString().toUpperCase();
-        final isBusy = message.contains('SQLITE_BUSY') ||
+        final isBusy =
+            message.contains('SQLITE_BUSY') ||
             message.contains('DATABASE IS LOCKED') ||
             message.contains('CODE 5');
         if (!isBusy || attempt >= 5) rethrow;

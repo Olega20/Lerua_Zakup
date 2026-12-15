@@ -328,11 +328,10 @@ void main() {
           });
           await releaseWriter.future;
         });
-        final releaseTimer = Future<void>.delayed(
-          const Duration(milliseconds: 150),
-        ).then((_) {
-          if (!releaseWriter.isCompleted) releaseWriter.complete();
-        });
+        final releaseTimer =
+            Future<void>.delayed(const Duration(milliseconds: 150)).then((_) {
+              if (!releaseWriter.isCompleted) releaseWriter.complete();
+            });
 
         await ReferenceDataRepository(
           database: first,
