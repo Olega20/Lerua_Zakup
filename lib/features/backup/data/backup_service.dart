@@ -11,9 +11,16 @@ import '../../warehouse_log/data/warehouse_log_repository.dart';
 import '../../warehouse_log/domain/warehouse_log_entry.dart';
 
 class BackupService {
-  BackupService({required this.database, this.warehouseLog});
+  BackupService({
+    required this.database,
+    this.warehouseLog,
+    this.beforeRestore,
+    this.afterRestore,
+  });
   final AppDatabase database;
   final WarehouseLogRepository? warehouseLog;
+  final Future<void> Function()? beforeRestore;
+  final Future<void> Function()? afterRestore;
   Future<String>? _backupFuture;
   static const _channel = MethodChannel('lerua_zakup/platform');
 
@@ -336,7 +343,6 @@ class BackupService {
   /// batches. Failed and unfinished tasks are retained.
   Future<void> _compactDatabasePreservingIncompleteTasks() async {
     const batchSize = 100;
-    final db = await _db;
 
     while (true) {
       final deleted = await database.trackedTransaction(
@@ -933,7 +939,14 @@ class BackupService {
         stagingPath,
         expectedSchemaPath: targetPath,
       );
-      await database.replaceWithSnapshot(stagingPath);
+      var maintenanceStarted = false;
+      try {
+        await beforeRestore?.call();
+        maintenanceStarted = beforeRestore != null;
+        await database.replaceWithSnapshot(stagingPath);
+      } finally {
+        if (maintenanceStarted) await afterRestore?.call();
+      }
     } finally {
       if (stagingPath != null) {
         await _deleteDatabaseSidecars(stagingPath);
