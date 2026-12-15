@@ -1933,30 +1933,17 @@ class ReferenceDataRepository {
     required int lineId,
     required bool useBaseUnit,
   }) async {
-    final db = await _db;
-    // A unit toggle is a small, idempotent write. Retry only transient
-    // SQLITE_BUSY contention; never repeat unrelated database failures.
-    for (var attempt = 0; ; attempt++) {
-      try {
-        await db.update(
+    await database.trackOperation(
+      'Receipt: update receipt_use_base_unit line=$lineId',
+      () async {
+        await (await _db).update(
           'business_operation_lines',
           {'receipt_use_base_unit': useBaseUnit ? 1 : 0},
           where: 'id=?',
           whereArgs: [lineId],
         );
-        return;
-      } on DatabaseException catch (error) {
-        final message = error.toString().toUpperCase();
-        final isBusy =
-            message.contains('SQLITE_BUSY') ||
-            message.contains('DATABASE IS LOCKED') ||
-            message.contains('CODE 5');
-        if (!isBusy || attempt >= 5) rethrow;
-        await Future<void>.delayed(
-          Duration(milliseconds: 100 * (1 << attempt)),
-        );
-      }
-    }
+      },
+    );
   }
 
   Future<Map<String, Object?>> createSupplierReceipts({
