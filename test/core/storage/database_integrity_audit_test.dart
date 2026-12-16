@@ -15,8 +15,7 @@ void main() {
     directory = await Directory.systemTemp.createTemp('lerua-db-audit-');
     appDatabase = AppDatabase(
       databaseFactory: databaseFactoryFfi,
-      databasePath:
-          '${directory.path}${Platform.pathSeparator}audit.db',
+      databasePath: '${directory.path}${Platform.pathSeparator}audit.db',
     );
   });
 
@@ -27,80 +26,85 @@ void main() {
     }
   });
 
-  test('fresh database passes SQLite and foreign-key integrity checks', () async {
-    final db = await appDatabase.database;
+  test(
+    'fresh database passes SQLite and foreign-key integrity checks',
+    () async {
+      final db = await appDatabase.database;
 
-    final foreignKeysEnabled = await db.rawQuery('PRAGMA foreign_keys');
-    expect(foreignKeysEnabled.single.values.single, 1);
+      final foreignKeysEnabled = await db.rawQuery('PRAGMA foreign_keys');
+      expect(foreignKeysEnabled.single.values.single, 1);
 
-    final integrity = await db.rawQuery('PRAGMA integrity_check');
-    expect(integrity, hasLength(1));
-    expect(integrity.single.values.single, 'ok');
+      final integrity = await db.rawQuery('PRAGMA integrity_check');
+      expect(integrity, hasLength(1));
+      expect(integrity.single.values.single, 'ok');
 
-    final foreignKeyViolations = await db.rawQuery('PRAGMA foreign_key_check');
-    expect(foreignKeyViolations, isEmpty);
+      final foreignKeyViolations = await db.rawQuery(
+        'PRAGMA foreign_key_check',
+      );
+      expect(foreignKeyViolations, isEmpty);
 
-    final schemaVersion = await db.rawQuery('PRAGMA user_version');
-    expect(schemaVersion.single.values.single, 18);
+      final schemaVersion = await db.rawQuery('PRAGMA user_version');
+      expect(schemaVersion.single.values.single, 18);
 
-    final migration = await db.query(
-      'schema_migrations',
-      where: 'version = ?',
-      whereArgs: [18],
-    );
-    expect(migration, hasLength(1));
-  });
+      final migration = await db.query(
+        'schema_migrations',
+        where: 'version = ?',
+        whereArgs: [18],
+      );
+      expect(migration, hasLength(1));
+    },
+  );
 
-  test('SQLite rejects invalid domain values and duplicate external IDs', () async {
-    final db = await appDatabase.database;
+  test(
+    'SQLite rejects invalid domain values and duplicate external IDs',
+    () async {
+      final db = await appDatabase.database;
 
-    Future<int> insertProduct({
-      required String moyskladId,
-      String kind = 'product',
-    }) {
-      return db.insert('products', {
-        'moysklad_id': moyskladId,
-        'name': 'Audit product',
-        'kind': kind,
-      });
-    }
+      Future<int> insertProduct({
+        required String moyskladId,
+        String kind = 'product',
+      }) {
+        return db.insert('products', {
+          'moysklad_id': moyskladId,
+          'name': 'Audit product',
+          'kind': kind,
+        });
+      }
 
-    await insertProduct(moyskladId: 'audit-product-1');
+      await insertProduct(moyskladId: 'audit-product-1');
 
-    await expectLater(
-      insertProduct(moyskladId: 'audit-product-1'),
-      throwsA(anything),
-    );
-    await expectLater(
-      insertProduct(moyskladId: 'audit-invalid-kind', kind: 'unknown'),
-      throwsA(anything),
-    );
-    await expectLater(
-      db.insert('storage_locations', {
-        'warehouse_id': 999999,
-        'name': 'Orphan location',
-        'created_at': 1,
-        'updated_at': 1,
-      }),
-      throwsA(anything),
-    );
-    await expectLater(
-      db.insert('product_custom_units', {
-        'product_id': 1,
-        'custom_unit_id': 999999,
-        'base_quantity': 0,
-        'updated_at': 1,
-      }),
-      throwsA(anything),
-    );
+      await expectLater(
+        insertProduct(moyskladId: 'audit-product-1'),
+        throwsA(anything),
+      );
+      await expectLater(
+        insertProduct(moyskladId: 'audit-invalid-kind', kind: 'unknown'),
+        throwsA(anything),
+      );
+      await expectLater(
+        db.insert('storage_locations', {
+          'warehouse_id': 999999,
+          'name': 'Orphan location',
+          'created_at': 1,
+          'updated_at': 1,
+        }),
+        throwsA(anything),
+      );
+      await expectLater(
+        db.insert('product_custom_units', {
+          'product_id': 1,
+          'custom_unit_id': 999999,
+          'base_quantity': 0,
+          'updated_at': 1,
+        }),
+        throwsA(anything),
+      );
 
-    expect(
-      await db.rawQuery('PRAGMA foreign_key_check'),
-      isEmpty,
-    );
-    expect(
-      (await db.rawQuery('PRAGMA integrity_check')).single.values.single,
-      'ok',
-    );
-  });
+      expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+      expect(
+        (await db.rawQuery('PRAGMA integrity_check')).single.values.single,
+        'ok',
+      );
+    },
+  );
 }
