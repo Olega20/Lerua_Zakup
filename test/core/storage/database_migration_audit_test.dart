@@ -33,6 +33,9 @@ Future<String> _createVersion12Database(Directory directory) async {
           'CREATE TABLE business_operation_lines(id INTEGER PRIMARY KEY, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, supplier_id INTEGER REFERENCES suppliers(id), quantity REAL NOT NULL, received_at INTEGER)',
         );
         await database.execute(
+          'CREATE TABLE business_operation_supplier_cards(id INTEGER PRIMARY KEY, operation_id INTEGER NOT NULL REFERENCES business_operations(id) ON DELETE CASCADE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id), calendar_date TEXT NOT NULL, request_status TEXT NOT NULL DEFAULT \'not_sent\')',
+        );
+        await database.execute(
           'CREATE TABLE sync_runs(id INTEGER PRIMARY KEY, reference_type TEXT NOT NULL, finished_at INTEGER, status TEXT NOT NULL)',
         );
 
