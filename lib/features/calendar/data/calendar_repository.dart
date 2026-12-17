@@ -99,7 +99,7 @@ class CalendarRepository {
       await _ensureSupplierCards(db, dateKey);
       return await db.rawQuery(
         '''
-      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
+      SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
              l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
@@ -152,7 +152,7 @@ class CalendarRepository {
 
       UNION ALL
 
-      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
+      SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
              l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
@@ -204,7 +204,7 @@ class CalendarRepository {
 
       UNION ALL
 
-      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
+      SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
              l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
@@ -301,6 +301,8 @@ class CalendarRepository {
              org.moysklad_id AS organization_moysklad_id,org.name AS organization_name,
              s.name AS supplier_name
       FROM business_operation_supplier_cards selected
+      JOIN business_operations selected_operation
+        ON selected_operation.id=selected.operation_id
       JOIN business_operation_supplier_cards c
         ON c.supplier_id=selected.supplier_id
        AND c.calendar_date=selected.calendar_date
@@ -313,6 +315,10 @@ class CalendarRepository {
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
       WHERE selected.id=?
+        AND (
+          selected_operation.operation_uid NOT LIKE 'calendar-split-%'
+          OR c.operation_id=selected.operation_id
+        )
       ORDER BY l.warehouse_name_snapshot COLLATE NOCASE,l.product_name_snapshot COLLATE NOCASE
     ''',
         [cardId],
@@ -626,23 +632,35 @@ class CalendarRepository {
   Future<void> updateSupplierCardDate(int cardId, DateTime date) {
     return _guard('Изменение даты календарной операции', () async {
       final db = await database.database;
-      final selected = await db.query(
-        'business_operation_supplier_cards',
-        columns: ['supplier_id', 'calendar_date'],
-        where: 'id=?',
-        whereArgs: [cardId],
-        limit: 1,
+      final selected = await db.rawQuery(
+        '''
+        SELECT c.id,c.supplier_id,c.calendar_date,o.operation_uid
+        FROM business_operation_supplier_cards c
+        JOIN business_operations o ON o.id=c.operation_id
+        WHERE c.id=?
+        LIMIT 1
+        ''',
+        [cardId],
       );
       if (selected.isEmpty) return;
-      await db.update(
-        'business_operation_supplier_cards',
-        {'calendar_date': _dateKey(date)},
-        where: 'supplier_id=? AND calendar_date=?',
-        whereArgs: [
-          selected.first['supplier_id'],
-          selected.first['calendar_date'],
-        ],
-      );
+      final card = selected.first;
+      final dateKey = _dateKey(date);
+      if ((card['operation_uid'] as String? ?? '')
+          .startsWith('calendar-split-')) {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'calendar_date': dateKey},
+          where: 'id=?',
+          whereArgs: [cardId],
+        );
+      } else {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'calendar_date': dateKey},
+          where: 'supplier_id=? AND calendar_date=?',
+          whereArgs: [card['supplier_id'], card['calendar_date']],
+        );
+      }
     });
   }
 
@@ -652,23 +670,34 @@ class CalendarRepository {
         throw ArgumentError.value(status);
       }
       final db = await database.database;
-      final selected = await db.query(
-        'business_operation_supplier_cards',
-        columns: ['supplier_id', 'calendar_date'],
-        where: 'id=?',
-        whereArgs: [cardId],
-        limit: 1,
+      final selected = await db.rawQuery(
+        '''
+        SELECT c.id,c.supplier_id,c.calendar_date,o.operation_uid
+        FROM business_operation_supplier_cards c
+        JOIN business_operations o ON o.id=c.operation_id
+        WHERE c.id=?
+        LIMIT 1
+        ''',
+        [cardId],
       );
       if (selected.isEmpty) return;
-      await db.update(
-        'business_operation_supplier_cards',
-        {'request_status': status},
-        where: 'supplier_id=? AND calendar_date=?',
-        whereArgs: [
-          selected.first['supplier_id'],
-          selected.first['calendar_date'],
-        ],
-      );
+      final card = selected.first;
+      if ((card['operation_uid'] as String? ?? '')
+          .startsWith('calendar-split-')) {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'request_status': status},
+          where: 'id=?',
+          whereArgs: [cardId],
+        );
+      } else {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'request_status': status},
+          where: 'supplier_id=? AND calendar_date=?',
+          whereArgs: [card['supplier_id'], card['calendar_date']],
+        );
+      }
     });
   }
 

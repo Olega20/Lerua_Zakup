@@ -682,8 +682,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           .putIfAbsent(transferKey, () => [])
                           .add(line);
                     } else {
+                      final operationUid =
+                          line['operation_uid']?.toString() ?? '';
+                      final splitCardKey =
+                          operationUid.startsWith('calendar-split-')
+                          ? ':${line['operation_id']}'
+                          : '';
                       final cardKey =
-                          '${line['supplier_id']}:${line['supplier_calendar_date']}';
+                          '${line['supplier_id']}:${line['supplier_calendar_date']}$splitCardKey';
                       groups.putIfAbsent(cardKey, () => []).add(line);
                     }
                   }
