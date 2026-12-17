@@ -469,32 +469,12 @@ class CalendarRepository {
           whereArgs: [supplierId, dateKey],
         );
         if (cards.isEmpty) throw StateError('Заявка не найдена.');
+
         final operationIds = cards
             .map((card) => card['operation_id'] as int)
             .toSet()
             .toList();
         final placeholders = List.filled(operationIds.length, '?').join(',');
-        final lines = await txn.rawQuery(
-          'SELECT * FROM business_operation_lines '
-          'WHERE operation_id IN ($placeholders) AND supplier_id=? AND quantity > 0',
-          [...operationIds, supplierId],
-        );
-        if (lines.isEmpty) {
-          throw StateError('В заявке нет товаров для разделения.');
-        }
-        if (lines.any((line) => line['warehouse_id'] == null)) {
-          throw StateError(
-            'Нельзя разделить заявку: у одного или нескольких товаров не указан склад.',
-          );
-        }
-        final grouped = <int, List<Map<String, Object?>>>{};
-        for (final line in lines) {
-          grouped.putIfAbsent(line['warehouse_id'] as int, () => []).add(line);
-        }
-        if (grouped.length < 2) {
-          throw StateError('В заявке указан только один склад.');
-        }
-
         final sourceOperations = await txn.query(
           'business_operations',
           where: 'id IN ($placeholders)',
@@ -503,55 +483,75 @@ class CalendarRepository {
         if (sourceOperations.length != operationIds.length) {
           throw StateError('Не все исходные операции найдены.');
         }
-        final source = sourceOperations.first;
-        final operationTypes = sourceOperations
-            .map((operation) => operation['operation_type'])
-            .toSet();
-        final organizations = sourceOperations
-            .map((operation) => operation['organization_moysklad_id_snapshot'])
-            .toSet();
-        final organizationNames = sourceOperations
-            .map((operation) => operation['organization_name_snapshot'])
-            .toSet();
-        final businessStatuses = sourceOperations
-            .map((operation) => operation['business_status'])
-            .toSet();
-        final payloads = sourceOperations
-            .map((operation) => operation['payload_json'])
-            .toSet();
-        final statuses = cards.map((card) => card['request_status']).toSet();
-        if (operationTypes.length != 1 ||
-            organizations.length != 1 ||
-            organizationNames.length != 1 ||
-            businessStatuses.length != 1 ||
-            payloads.length != 1) {
-          throw StateError(
-            'В одной заявке смешаны разные типы операций, организации или исходные документы. Разделите такие записи отдельно.',
+        final operationsById = {
+          for (final operation in sourceOperations)
+            operation['id'] as int: operation,
+        };
+
+        // A calendar supplier card may aggregate several source operations.
+        // Keep each source operation's type, organization and payload intact;
+        // only split its own lines by warehouse.
+        final groups = <String, Map<String, Object?>>{};
+        final allLines = <Map<String, Object?>>[];
+        final warehouseIds = <int>{};
+        for (final card in cards) {
+          final operationId = card['operation_id'] as int;
+          final sourceOperation = operationsById[operationId];
+          if (sourceOperation == null) {
+            throw StateError('Исходная операция не найдена.');
+          }
+          final lines = await txn.query(
+            'business_operation_lines',
+            where: 'operation_id=? AND supplier_id=? AND quantity > 0',
+            whereArgs: [operationId, supplierId],
           );
-        }
-        if (statuses.length != 1) {
-          throw StateError(
-            'У исходных частей заявки разные статусы. Сначала установите единый статус.',
-          );
+          for (final line in lines) {
+            final warehouseId = line['warehouse_id'] as int?;
+            if (warehouseId == null) {
+              throw StateError(
+                'Нельзя разделить заявку: у одного или нескольких товаров не указан склад.',
+              );
+            }
+            warehouseIds.add(warehouseId);
+            allLines.add(line);
+            final groupKey = '$operationId:$warehouseId';
+            final group = groups.putIfAbsent(
+              groupKey,
+              () => {
+                'source_operation': sourceOperation,
+                'source_card': card,
+                'warehouse_id': warehouseId,
+                'lines': <Map<String, Object?>>[],
+              },
+            );
+            (group['lines'] as List<Map<String, Object?>>).add(line);
+          }
         }
 
-        final operationTemplate = Map<String, Object?>.from(source)
-          ..remove('id')
-          ..remove('operation_uid');
+        if (allLines.isEmpty) {
+          throw StateError('В заявке нет товаров для разделения.');
+        }
+        if (warehouseIds.length < 2) {
+          throw StateError('В заявке указан только один склад.');
+        }
+
         final now = DateTime.now().millisecondsSinceEpoch;
         final movedLineIds = <int>{};
-        for (final entry in grouped.entries) {
+        var groupIndex = 0;
+        for (final group in groups.values) {
+          final sourceOperation =
+              group['source_operation'] as Map<String, Object?>;
+          final sourceCard = group['source_card'] as Map<String, Object?>;
+          final warehouseId = group['warehouse_id'] as int;
+          final groupLines =
+              group['lines'] as List<Map<String, Object?>>;
+          final operationTemplate = Map<String, Object?>.from(sourceOperation)
+            ..remove('id')
+            ..remove('operation_uid');
           final newOperationId = await txn.insert('business_operations', {
             ...operationTemplate,
             'operation_uid':
-                'calendar-split-' +
-                supplierId.toString() +
-                '-' +
-                dateKey +
-                '-' +
-                entry.key.toString() +
-                '-' +
-                DateTime.now().microsecondsSinceEpoch.toString(),
+                'calendar-split-$supplierId-$dateKey-$warehouseId-$now-$groupIndex',
             'created_at': operationTemplate['created_at'] ?? now,
             'updated_at': now,
             'calendar_date': dateKey,
@@ -560,14 +560,16 @@ class CalendarRepository {
             'operation_id': newOperationId,
             'supplier_id': supplierId,
             'calendar_date': dateKey,
-            'request_status': cards.first['request_status'],
+            'request_status': sourceCard['request_status'] ?? 'not_sent',
           });
-          final lineIds = entry.value.map((line) => line['id'] as int).toList();
+
+          final lineIds = groupLines.map((line) => line['id'] as int).toList();
           final linePlaceholders = List.filled(lineIds.length, '?').join(',');
           final moved = await txn.rawUpdate(
             'UPDATE business_operation_lines SET operation_id=? '
-            'WHERE id IN ($linePlaceholders) AND supplier_id=?',
-            [newOperationId, ...lineIds, supplierId],
+            'WHERE id IN ($linePlaceholders) '
+            'AND operation_id=? AND supplier_id=?',
+            [newOperationId, ...lineIds, sourceOperation['id'], supplierId],
           );
           if (moved != lineIds.length) {
             throw StateError(
@@ -575,8 +577,10 @@ class CalendarRepository {
             );
           }
           movedLineIds.addAll(lineIds);
+          groupIndex++;
         }
-        if (movedLineIds.length != lines.length) {
+
+        if (movedLineIds.length != allLines.length) {
           throw StateError(
             'Не все товары заявки удалось перенести. Изменения отменены.',
           );
@@ -615,7 +619,7 @@ class CalendarRepository {
             );
           }
         }
-        return grouped.length;
+        return groups.length;
       });
     });
   }
