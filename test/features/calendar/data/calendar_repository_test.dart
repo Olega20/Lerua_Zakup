@@ -167,7 +167,7 @@ void main() {
   );
 
   test(
-    'splitting supplier request moves each warehouse into its own operation',
+    'splitting mixed supplier requests preserves source documents and statuses',
     () async {
       final database = AppDatabase(
         databaseFactory: databaseFactoryFfi,
@@ -259,10 +259,27 @@ void main() {
         )).first;
         final cardId = card['supplier_card_id'] as int;
         await repository.updateSupplierCardStatus(cardId, 'confirmed');
-        expect(
-          (await db.query('business_operation_supplier_cards'))
-              .map((card) => card['request_status']),
-          everyElement('confirmed'),
+        await db.update(
+          'business_operations',
+          {
+            'operation_type': 'purchase',
+            'organization_moysklad_id_snapshot': 'split-org-2',
+            'organization_name_snapshot': 'Организация 2',
+            'payload_json': '{"source":"different_document","id":"source-2"}',
+          },
+          where: 'id=?',
+          whereArgs: [secondOriginalOperationId],
+        );
+        final secondCard = (await db.query(
+          'business_operation_supplier_cards',
+          where: 'operation_id=? AND supplier_id=?',
+          whereArgs: [secondOriginalOperationId, supplierId],
+        )).single;
+        await db.update(
+          'business_operation_supplier_cards',
+          {'request_status': 'not_confirmed'},
+          where: 'id=?',
+          whereArgs: [secondCard['id']],
         );
 
         expect(
@@ -281,13 +298,33 @@ void main() {
           secondWarehouse,
         });
         expect(rows.map((row) => row['line_id']).toSet(), hasLength(2));
-        expect(
-          rows.every((row) => row['request_status'] == 'confirmed'),
-          isTrue,
-        );
+        expect(rows.map((row) => row['operation_type']).toSet(), {
+          'order',
+          'purchase',
+        });
+        expect(rows.map((row) => row['request_status']).toSet(), {
+          'confirmed',
+          'not_confirmed',
+        });
         expect(
           rows.every((row) => row['calendar_date'] == '2026-12-22'),
           isTrue,
+        );
+        final splitOperationIds = rows
+            .map((row) => row['operation_id'] as int)
+            .toList();
+        final splitOperations = await db.query(
+          'business_operations',
+          where: 'id IN (?,?)',
+          whereArgs: splitOperationIds,
+        );
+        expect(
+          splitOperations.map((row) => row['organization_name_snapshot']),
+          contains('Организация 2'),
+        );
+        expect(
+          splitOperations.map((row) => row['payload_json']),
+          contains('{"source":"different_document","id":"source-2"}'),
         );
         expect(
           await db.query(

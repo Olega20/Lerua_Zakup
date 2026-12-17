@@ -245,6 +245,11 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _apiManager.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
+      // Force a fresh Flutter frame after Android returns the activity to the
+      // foreground. This helps recover from stale/black rendering surfaces
+      // without recreating the Navigator or losing the current screen.
+      if (mounted) setState(() {});
+      WidgetsBinding.instance.ensureVisualUpdate();
       _checkStorageCapacity();
     }
   }

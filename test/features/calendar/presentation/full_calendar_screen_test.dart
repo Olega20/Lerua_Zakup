@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
@@ -168,6 +169,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Нет операций за этот день'), findsOneWidget);
+    final selectedDate = tester.getRect(
+      find.byKey(const ValueKey('calendar-date-2026-11-19')),
+    );
+    final divider = tester.getRect(find.byType(Divider).first);
+    expect(divider.top - selectedDate.bottom, greaterThanOrEqualTo(8));
   });
 
   testWidgets('shows weekday headings and one compact week row by default', (
@@ -416,6 +422,145 @@ void main() {
 
       expect(find.byType(QuantityKeyboard), findsOneWidget);
       expect(find.text('Подтвердить приёмку записи'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'split supplier requests remain separate cards for one supplier and day',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            now: now,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 71,
+                'operation_uid': 'calendar-split-71',
+                'operation_type': 'purchase',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 701,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'not_sent',
+                'line_id': 71,
+                'receipt_status': 'not_accepted',
+                'product_moysklad_id_snapshot': 'flour',
+                'product_name_snapshot': 'Мука',
+                'quantity': 150,
+                'calendar_quantity': 3,
+                'uom_name_snapshot': 'кг',
+                'display_uom_name_snapshot': 'мешка',
+                'calendar_uom_name_snapshot': 'мешка',
+                'supplier_id': 7,
+                'supplier_name_snapshot': 'Поставщик',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Склад 1',
+                'purchase_price_snapshot': null,
+              },
+              {
+                'operation_id': 72,
+                'operation_uid': 'calendar-split-72',
+                'operation_type': 'order',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 702,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'confirmed',
+                'line_id': 72,
+                'receipt_status': 'not_accepted',
+                'product_moysklad_id_snapshot': 'sugar',
+                'product_name_snapshot': 'Сахар',
+                'quantity': 5,
+                'calendar_quantity': 5,
+                'uom_name_snapshot': 'кг',
+                'calendar_uom_name_snapshot': 'кг',
+                'supplier_id': 7,
+                'supplier_name_snapshot': 'Поставщик',
+                'warehouse_id': 2,
+                'warehouse_name_snapshot': 'Склад 2',
+                'purchase_price_snapshot': null,
+              },
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Поставщик'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'supplier card title keeps supplier and item count on one line and clips its content',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: FullCalendarScreen(
+            now: now,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 51,
+                'operation_type': 'purchase',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 501,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'not_sent',
+                'line_id': 51,
+                'receipt_status': 'not_accepted',
+                'product_moysklad_id_snapshot': 'flour',
+                'product_name_snapshot': 'Мука',
+                'quantity': 3,
+                'calendar_quantity': 3,
+                'uom_name_snapshot': 'мешка',
+                'calendar_uom_name_snapshot': 'мешка',
+                'supplier_id': 7,
+                'supplier_name_snapshot': 'Поставщик',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Основной склад',
+                'purchase_price_snapshot': null,
+              },
+              {
+                'operation_id': 51,
+                'operation_type': 'purchase',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 501,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'not_sent',
+                'line_id': 52,
+                'receipt_status': 'not_accepted',
+                'product_moysklad_id_snapshot': 'sugar',
+                'product_name_snapshot': 'Сахар',
+                'quantity': 2,
+                'calendar_quantity': 2,
+                'uom_name_snapshot': 'кг',
+                'calendar_uom_name_snapshot': 'кг',
+                'supplier_id': 7,
+                'supplier_name_snapshot': 'Поставщик',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Основной склад',
+                'purchase_price_snapshot': null,
+              },
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Поставщик'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Основной склад'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 позиции'), findsOneWidget);
+      expect(find.text('3 мешка'), findsOneWidget);
+      expect(find.text('Количество: 3 мешка'), findsNothing);
+      final cards = tester.widgetList<Card>(find.byType(Card));
+      expect(cards, isNotEmpty);
+      expect(
+        cards.every((card) => card.clipBehavior == Clip.antiAlias),
+        isTrue,
+      );
       expect(tester.takeException(), isNull);
     },
   );

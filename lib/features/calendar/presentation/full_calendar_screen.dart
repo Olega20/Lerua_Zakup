@@ -8,6 +8,7 @@ import '../../references/data/reference_data_repository.dart';
 import '../../../core/widgets/quantity_keyboard.dart';
 
 import '../domain/calendar_date.dart';
+import '../domain/supplier_request_lines.dart';
 import '../data/calendar_repository.dart';
 
 class FullCalendarScreen extends StatefulWidget {
@@ -174,7 +175,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
 
   Future<void> _shareSupplierCard(Map<String, Object?> card) async {
     final cardId = card['supplier_card_id'] as int;
-    final lines = await widget.repository.linesForSupplierCard(cardId);
+    final lines = collapseEquivalentSupplierRequestLines(
+      await widget.repository.linesForSupplierCard(cardId),
+    );
     if (lines.isEmpty) return;
     final date =
         DateTime.tryParse(lines.first['calendar_date'] as String? ?? '') ??
@@ -325,7 +328,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       builder: (dialogContext) => AlertDialog(
         title: const Text('Разбить заявку по складам?'),
         content: Text(
-          'Товары будут перенесены в $warehouseCount отдельные заявки — по одной на каждый склад. Поставщик, дата и статус сохранятся. Исходная заявка будет заменена новыми.',
+          'Товары будут распределены по складам. Тип операции, организация, исходные документы и статусы каждой части сохранятся.',
         ),
         actions: [
           TextButton(
@@ -599,48 +602,51 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                 ],
               ),
             ),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              key: ValueKey(
-                _showMonth ? 'calendar-month-grid' : 'calendar-week-grid',
-              ),
-              onHorizontalDragStart: (_) => _horizontalDrag = 0,
-              onHorizontalDragUpdate: (details) =>
-                  _horizontalDrag += details.delta.dx,
-              onHorizontalDragEnd: (_) {
-                if (_horizontalDrag.abs() >= 50) {
-                  final direction = _horizontalDrag < 0 ? 1 : -1;
-                  if (_showMonth) {
-                    _changeMonth(direction);
-                  } else {
-                    _changeWeek(direction);
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                key: ValueKey(
+                  _showMonth ? 'calendar-month-grid' : 'calendar-week-grid',
+                ),
+                onHorizontalDragStart: (_) => _horizontalDrag = 0,
+                onHorizontalDragUpdate: (details) =>
+                    _horizontalDrag += details.delta.dx,
+                onHorizontalDragEnd: (_) {
+                  if (_horizontalDrag.abs() >= 50) {
+                    final direction = _horizontalDrag < 0 ? 1 : -1;
+                    if (_showMonth) {
+                      _changeMonth(direction);
+                    } else {
+                      _changeWeek(direction);
+                    }
                   }
-                }
-                _horizontalDrag = 0;
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var rowIndex = 0; rowIndex < rows.length; rowIndex++)
-                      Row(
-                        key: ValueKey('calendar-week-row-$rowIndex'),
-                        children: [
-                          for (final day in rows[rowIndex])
-                            Expanded(
-                              child: _CalendarDay(
-                                date: day,
-                                selectedDate: _selectedDate,
-                                today: CalendarDate.today(widget.now),
-                                visibleMonth: _visibleMonth,
-                                dimOutsideMonth: _showMonth,
-                                onTap: () => _selectDate(day),
+                  _horizontalDrag = 0;
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var rowIndex = 0; rowIndex < rows.length; rowIndex++)
+                        Row(
+                          key: ValueKey('calendar-week-row-$rowIndex'),
+                          children: [
+                            for (final day in rows[rowIndex])
+                              Expanded(
+                                child: _CalendarDay(
+                                  date: day,
+                                  selectedDate: _selectedDate,
+                                  today: CalendarDate.today(widget.now),
+                                  visibleMonth: _visibleMonth,
+                                  dimOutsideMonth: _showMonth,
+                                  onTap: () => _selectDate(day),
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                  ],
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -676,8 +682,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           .putIfAbsent(transferKey, () => [])
                           .add(line);
                     } else {
+                      final operationUid =
+                          line['operation_uid']?.toString() ?? '';
+                      final splitCardKey =
+                          operationUid.startsWith('calendar-split-')
+                          ? ':${line['operation_id']}'
+                          : '';
                       final cardKey =
-                          '${line['supplier_id']}:${line['supplier_calendar_date']}';
+                          '${line['supplier_id']}:${line['supplier_calendar_date']}$splitCardKey';
                       groups.putIfAbsent(cardKey, () => []).add(line);
                     }
                   }
@@ -774,7 +786,13 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   .add(line);
                             }
                             return Card(
+                              clipBehavior: Clip.antiAlias,
                               child: ExpansionTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                tilePadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
                                 initiallyExpanded: false,
                                 leading: const Icon(Icons.swap_horiz),
                                 title: Text('Перемещение → $destination'),
@@ -853,6 +871,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   .add(line);
                             }
                             return Card(
+                              clipBehavior: Clip.antiAlias,
                               child: ExpansionTile(
                                 initiallyExpanded: false,
                                 trailing: const Icon(Icons.expand_more),
@@ -899,9 +918,28 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                           backgroundColor: Colors.grey,
                                         ),
                                       ),
-                                title: Text(supplierName),
+                                title: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        supplierName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '$productsCount ${_positionWord(productsCount)}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ),
                                 subtitle: Text(
-                                  '$productsCount товаров • ${warehouses.length} ${_warehouseWord(warehouses.length)} • ${estimatedCost == null ? 'нет оценки' : '~${_formatMoney(estimatedCost)} ₽'}',
+                                  '${warehouses.length} ${_warehouseWord(warehouses.length)} • ${estimatedCost == null ? 'нет оценки' : '~${_formatMoney(estimatedCost)} ₽'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                                 children: [
                                   if (!hasSupplierCard)
@@ -1079,8 +1117,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     ),
                                   for (final warehouse in warehouses.entries)
                                     ExpansionTile(
+                                      dense: true,
+                                      visualDensity: VisualDensity.compact,
                                       tilePadding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
+                                        horizontal: 12,
                                       ),
                                       title: Text(
                                         warehouse
@@ -1088,21 +1128,26 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                     .first['warehouse_name_snapshot']
                                                 as String? ??
                                             'Без склада',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                       subtitle: Text(
                                         '${warehouse.value.length} позиций',
                                       ),
                                       children: [
+                                        const SizedBox(height: 6),
                                         for (final line in warehouse.value)
                                           Padding(
-                                            padding: const EdgeInsets.only(
-                                              bottom: 8,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 2,
                                             ),
                                             child: ListTile(
                                               dense: true,
                                               visualDensity:
                                                   VisualDensity.compact,
-                                              minVerticalPadding: 2,
+                                              minVerticalPadding: 0,
+                                              contentPadding: EdgeInsets.zero,
                                               title: Row(
                                                 children: [
                                                   Expanded(
@@ -1202,6 +1247,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           receivedLines,
                         ).entries)
                           Card(
+                            clipBehavior: Clip.antiAlias,
                             child: ExpansionTile(
                               key: PageStorageKey(
                                 'received-${receivedGroup.key}',
@@ -1381,6 +1427,50 @@ class _QuickCalendarRequestDialogState
       _quantityControllers[id] = TextEditingController(text: '1');
       _error = null;
     });
+  }
+
+  Future<void> _editProductQuantity(int id) async {
+    final product = _selected[id];
+    final currentController = _quantityControllers[id];
+    if (product == null || currentController == null) return;
+    final controller = TextEditingController(text: currentController.text);
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          'Количество: ${product['name']?.toString() ?? 'Товар'}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+          ],
+          decoration: InputDecoration(
+            labelText: 'Количество',
+            suffixText: product['uom_name']?.toString(),
+          ),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    if (selected != null && mounted && _quantityControllers[id] != null) {
+      setState(() => _quantityControllers[id]!.text = selected);
+    }
+    controller.dispose();
   }
 
   void _removeProduct(int id) {
@@ -1583,23 +1673,25 @@ class _QuickCalendarRequestDialogState
                                   ),
                                 ),
                                 SizedBox(
-                                  width: 82,
-                                  child: TextField(
-                                    controller: _quantityControllers[entry.key],
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.allow(
-                                        RegExp(r'[0-9.,]'),
+                                  width: 112,
+                                  child: OutlinedButton(
+                                    key: ValueKey(
+                                      'quick-request-quantity-${entry.key}',
+                                    ),
+                                    onPressed: () =>
+                                        _editProductQuantity(entry.key),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 6,
                                       ),
-                                    ],
-                                    textAlign: TextAlign.end,
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      suffixText: entry.value['uom_name']
-                                          ?.toString(),
+                                    ),
+                                    child: Text(
+                                      '${_quantityControllers[entry.key]!.text} ${entry.value['uom_name'] ?? ''}'
+                                          .trim(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                 ),
@@ -1959,6 +2051,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                               .toString();
                       final active = activeIndex == index;
                       return Card(
+                        clipBehavior: Clip.antiAlias,
                         key: lineKeys[index],
                         margin: const EdgeInsets.symmetric(vertical: 5),
                         child: Padding(
@@ -2255,6 +2348,7 @@ class _CalendarTotals extends StatelessWidget {
     if (groups.isEmpty) return const SizedBox.shrink();
 
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
@@ -2404,6 +2498,16 @@ String _warehouseWord(int count) {
   return 'складов';
 }
 
+String _positionWord(int count) {
+  if (count % 10 == 1 && count % 100 != 11) return 'позиция';
+  if (count % 10 >= 2 &&
+      count % 10 <= 4 &&
+      (count % 100 < 12 || count % 100 > 14)) {
+    return 'позиции';
+  }
+  return 'позиций';
+}
+
 String _operationLabel(Object? type) => switch (type) {
   'purchase' => 'Закупка',
   'order' => 'Заказ',
@@ -2416,5 +2520,5 @@ String _quantityLabel(Object? raw, Object? uom) {
   final value = quantity.endsWith('.0')
       ? quantity.substring(0, quantity.length - 2)
       : quantity;
-  return 'Количество: $value ${uom ?? ''}'.trim();
+  return '$value ${uom ?? ''}'.trim();
 }

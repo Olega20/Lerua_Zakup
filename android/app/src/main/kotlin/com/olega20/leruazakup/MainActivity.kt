@@ -26,11 +26,16 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
+    // TextureView is more resilient than SurfaceView when Android suspends and
+    // restores the activity; it avoids intermittent black surfaces on resume.
+    override fun getRenderMode(): RenderMode = RenderMode.texture
+
     private val channelName = "lerua_zakup/notifications"
     private val platformChannelName = "lerua_zakup/platform"
     private val connectivityChannelName = "lerua_zakup/connectivity"

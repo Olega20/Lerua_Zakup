@@ -99,7 +99,7 @@ class CalendarRepository {
       await _ensureSupplierCards(db, dateKey);
       return await db.rawQuery(
         '''
-      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
+      SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
              l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
@@ -152,7 +152,7 @@ class CalendarRepository {
 
       UNION ALL
 
-      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
+      SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
              l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
@@ -204,7 +204,7 @@ class CalendarRepository {
 
       UNION ALL
 
-      SELECT o.id AS operation_id,o.operation_type,o.calendar_date,l.received_at,
+      SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
              l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
@@ -270,8 +270,30 @@ class CalendarRepository {
         '''
       SELECT l.*,o.operation_type,selected.calendar_date,selected.request_status,
              p.purchase_price AS purchase_price_snapshot,
-             COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
-             COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
+             CASE
+               WHEN l.use_base_unit_snapshot=1 OR
+                    (l.custom_unit_id_snapshot IS NOT NULL AND
+                     l.display_uom_name_snapshot=l.uom_name_snapshot)
+               THEN l.quantity / CASE
+                 WHEN l.conversion_factor_snapshot > 0
+                 THEN l.conversion_factor_snapshot ELSE 1 END
+               ELSE COALESCE(
+                 l.display_quantity,
+                 l.quantity / CASE
+                   WHEN l.conversion_factor_snapshot > 0
+                   THEN l.conversion_factor_snapshot ELSE 1 END
+               )
+             END AS calendar_quantity,
+             COALESCE(
+               l.custom_uom_name_snapshot,
+               cu.name,
+               CASE
+                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
+                      l.display_uom_name_snapshot != l.uom_name_snapshot
+                 THEN l.display_uom_name_snapshot
+                 ELSE l.uom_name_snapshot
+               END
+             ) AS calendar_uom_name_snapshot,
              s.phone AS supplier_phone,s.preferred_contact_method,
              s.moysklad_id AS supplier_moysklad_id,
              s.include_request_organization,s.include_request_warehouse,
@@ -279,17 +301,24 @@ class CalendarRepository {
              org.moysklad_id AS organization_moysklad_id,org.name AS organization_name,
              s.name AS supplier_name
       FROM business_operation_supplier_cards selected
+      JOIN business_operations selected_operation
+        ON selected_operation.id=selected.operation_id
       JOIN business_operation_supplier_cards c
         ON c.supplier_id=selected.supplier_id
        AND c.calendar_date=selected.calendar_date
       JOIN business_operation_lines l
         ON l.operation_id=c.operation_id AND l.supplier_id=c.supplier_id AND l.quantity > 0
       JOIN business_operations o ON o.id=l.operation_id
+      LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot
       LEFT JOIN products p ON p.id=l.product_id
       LEFT JOIN suppliers s ON s.id=selected.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
       WHERE selected.id=?
+        AND (
+          selected_operation.operation_uid NOT LIKE 'calendar-split-%'
+          OR c.operation_id=selected.operation_id
+        )
       ORDER BY l.warehouse_name_snapshot COLLATE NOCASE,l.product_name_snapshot COLLATE NOCASE
     ''',
         [cardId],
@@ -446,32 +475,12 @@ class CalendarRepository {
           whereArgs: [supplierId, dateKey],
         );
         if (cards.isEmpty) throw StateError('Заявка не найдена.');
+
         final operationIds = cards
             .map((card) => card['operation_id'] as int)
             .toSet()
             .toList();
         final placeholders = List.filled(operationIds.length, '?').join(',');
-        final lines = await txn.rawQuery(
-          'SELECT * FROM business_operation_lines '
-          'WHERE operation_id IN ($placeholders) AND supplier_id=? AND quantity > 0',
-          [...operationIds, supplierId],
-        );
-        if (lines.isEmpty) {
-          throw StateError('В заявке нет товаров для разделения.');
-        }
-        if (lines.any((line) => line['warehouse_id'] == null)) {
-          throw StateError(
-            'Нельзя разделить заявку: у одного или нескольких товаров не указан склад.',
-          );
-        }
-        final grouped = <int, List<Map<String, Object?>>>{};
-        for (final line in lines) {
-          grouped.putIfAbsent(line['warehouse_id'] as int, () => []).add(line);
-        }
-        if (grouped.length < 2) {
-          throw StateError('В заявке указан только один склад.');
-        }
-
         final sourceOperations = await txn.query(
           'business_operations',
           where: 'id IN ($placeholders)',
@@ -480,55 +489,74 @@ class CalendarRepository {
         if (sourceOperations.length != operationIds.length) {
           throw StateError('Не все исходные операции найдены.');
         }
-        final source = sourceOperations.first;
-        final operationTypes = sourceOperations
-            .map((operation) => operation['operation_type'])
-            .toSet();
-        final organizations = sourceOperations
-            .map((operation) => operation['organization_moysklad_id_snapshot'])
-            .toSet();
-        final organizationNames = sourceOperations
-            .map((operation) => operation['organization_name_snapshot'])
-            .toSet();
-        final businessStatuses = sourceOperations
-            .map((operation) => operation['business_status'])
-            .toSet();
-        final payloads = sourceOperations
-            .map((operation) => operation['payload_json'])
-            .toSet();
-        final statuses = cards.map((card) => card['request_status']).toSet();
-        if (operationTypes.length != 1 ||
-            organizations.length != 1 ||
-            organizationNames.length != 1 ||
-            businessStatuses.length != 1 ||
-            payloads.length != 1) {
-          throw StateError(
-            'В одной заявке смешаны разные типы операций, организации или исходные документы. Разделите такие записи отдельно.',
+        final operationsById = {
+          for (final operation in sourceOperations)
+            operation['id'] as int: operation,
+        };
+
+        // A calendar supplier card may aggregate several source operations.
+        // Keep each source operation's type, organization and payload intact;
+        // only split its own lines by warehouse.
+        final groups = <String, Map<String, Object?>>{};
+        final allLines = <Map<String, Object?>>[];
+        final warehouseIds = <int>{};
+        for (final card in cards) {
+          final operationId = card['operation_id'] as int;
+          final sourceOperation = operationsById[operationId];
+          if (sourceOperation == null) {
+            throw StateError('Исходная операция не найдена.');
+          }
+          final lines = await txn.query(
+            'business_operation_lines',
+            where: 'operation_id=? AND supplier_id=? AND quantity > 0',
+            whereArgs: [operationId, supplierId],
           );
-        }
-        if (statuses.length != 1) {
-          throw StateError(
-            'У исходных частей заявки разные статусы. Сначала установите единый статус.',
-          );
+          for (final line in lines) {
+            final warehouseId = line['warehouse_id'] as int?;
+            if (warehouseId == null) {
+              throw StateError(
+                'Нельзя разделить заявку: у одного или нескольких товаров не указан склад.',
+              );
+            }
+            warehouseIds.add(warehouseId);
+            allLines.add(line);
+            final groupKey = '$operationId:$warehouseId';
+            final group = groups.putIfAbsent(
+              groupKey,
+              () => {
+                'source_operation': sourceOperation,
+                'source_card': card,
+                'warehouse_id': warehouseId,
+                'lines': <Map<String, Object?>>[],
+              },
+            );
+            (group['lines'] as List<Map<String, Object?>>).add(line);
+          }
         }
 
-        final operationTemplate = Map<String, Object?>.from(source)
-          ..remove('id')
-          ..remove('operation_uid');
+        if (allLines.isEmpty) {
+          throw StateError('В заявке нет товаров для разделения.');
+        }
+        if (warehouseIds.length < 2) {
+          throw StateError('В заявке указан только один склад.');
+        }
+
         final now = DateTime.now().millisecondsSinceEpoch;
         final movedLineIds = <int>{};
-        for (final entry in grouped.entries) {
+        var groupIndex = 0;
+        for (final group in groups.values) {
+          final sourceOperation =
+              group['source_operation'] as Map<String, Object?>;
+          final sourceCard = group['source_card'] as Map<String, Object?>;
+          final warehouseId = group['warehouse_id'] as int;
+          final groupLines = group['lines'] as List<Map<String, Object?>>;
+          final operationTemplate = Map<String, Object?>.from(sourceOperation)
+            ..remove('id')
+            ..remove('operation_uid');
           final newOperationId = await txn.insert('business_operations', {
             ...operationTemplate,
             'operation_uid':
-                'calendar-split-' +
-                supplierId.toString() +
-                '-' +
-                dateKey +
-                '-' +
-                entry.key.toString() +
-                '-' +
-                DateTime.now().microsecondsSinceEpoch.toString(),
+                'calendar-split-$supplierId-$dateKey-$warehouseId-$now-$groupIndex',
             'created_at': operationTemplate['created_at'] ?? now,
             'updated_at': now,
             'calendar_date': dateKey,
@@ -537,14 +565,16 @@ class CalendarRepository {
             'operation_id': newOperationId,
             'supplier_id': supplierId,
             'calendar_date': dateKey,
-            'request_status': cards.first['request_status'],
+            'request_status': sourceCard['request_status'] ?? 'not_sent',
           });
-          final lineIds = entry.value.map((line) => line['id'] as int).toList();
+
+          final lineIds = groupLines.map((line) => line['id'] as int).toList();
           final linePlaceholders = List.filled(lineIds.length, '?').join(',');
           final moved = await txn.rawUpdate(
             'UPDATE business_operation_lines SET operation_id=? '
-            'WHERE id IN ($linePlaceholders) AND supplier_id=?',
-            [newOperationId, ...lineIds, supplierId],
+            'WHERE id IN ($linePlaceholders) '
+            'AND operation_id=? AND supplier_id=?',
+            [newOperationId, ...lineIds, sourceOperation['id'], supplierId],
           );
           if (moved != lineIds.length) {
             throw StateError(
@@ -552,8 +582,10 @@ class CalendarRepository {
             );
           }
           movedLineIds.addAll(lineIds);
+          groupIndex++;
         }
-        if (movedLineIds.length != lines.length) {
+
+        if (movedLineIds.length != allLines.length) {
           throw StateError(
             'Не все товары заявки удалось перенести. Изменения отменены.',
           );
@@ -592,7 +624,7 @@ class CalendarRepository {
             );
           }
         }
-        return grouped.length;
+        return groups.length;
       });
     });
   }
@@ -600,23 +632,36 @@ class CalendarRepository {
   Future<void> updateSupplierCardDate(int cardId, DateTime date) {
     return _guard('Изменение даты календарной операции', () async {
       final db = await database.database;
-      final selected = await db.query(
-        'business_operation_supplier_cards',
-        columns: ['supplier_id', 'calendar_date'],
-        where: 'id=?',
-        whereArgs: [cardId],
-        limit: 1,
+      final selected = await db.rawQuery(
+        '''
+        SELECT c.id,c.supplier_id,c.calendar_date,o.operation_uid
+        FROM business_operation_supplier_cards c
+        JOIN business_operations o ON o.id=c.operation_id
+        WHERE c.id=?
+        LIMIT 1
+        ''',
+        [cardId],
       );
       if (selected.isEmpty) return;
-      await db.update(
-        'business_operation_supplier_cards',
-        {'calendar_date': _dateKey(date)},
-        where: 'supplier_id=? AND calendar_date=?',
-        whereArgs: [
-          selected.first['supplier_id'],
-          selected.first['calendar_date'],
-        ],
-      );
+      final card = selected.first;
+      final dateKey = _dateKey(date);
+      if ((card['operation_uid'] as String? ?? '').startsWith(
+        'calendar-split-',
+      )) {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'calendar_date': dateKey},
+          where: 'id=?',
+          whereArgs: [cardId],
+        );
+      } else {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'calendar_date': dateKey},
+          where: 'supplier_id=? AND calendar_date=?',
+          whereArgs: [card['supplier_id'], card['calendar_date']],
+        );
+      }
     });
   }
 
@@ -626,23 +671,35 @@ class CalendarRepository {
         throw ArgumentError.value(status);
       }
       final db = await database.database;
-      final selected = await db.query(
-        'business_operation_supplier_cards',
-        columns: ['supplier_id', 'calendar_date'],
-        where: 'id=?',
-        whereArgs: [cardId],
-        limit: 1,
+      final selected = await db.rawQuery(
+        '''
+        SELECT c.id,c.supplier_id,c.calendar_date,o.operation_uid
+        FROM business_operation_supplier_cards c
+        JOIN business_operations o ON o.id=c.operation_id
+        WHERE c.id=?
+        LIMIT 1
+        ''',
+        [cardId],
       );
       if (selected.isEmpty) return;
-      await db.update(
-        'business_operation_supplier_cards',
-        {'request_status': status},
-        where: 'supplier_id=? AND calendar_date=?',
-        whereArgs: [
-          selected.first['supplier_id'],
-          selected.first['calendar_date'],
-        ],
-      );
+      final card = selected.first;
+      if ((card['operation_uid'] as String? ?? '').startsWith(
+        'calendar-split-',
+      )) {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'request_status': status},
+          where: 'id=?',
+          whereArgs: [cardId],
+        );
+      } else {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'request_status': status},
+          where: 'supplier_id=? AND calendar_date=?',
+          whereArgs: [card['supplier_id'], card['calendar_date']],
+        );
+      }
     });
   }
 
