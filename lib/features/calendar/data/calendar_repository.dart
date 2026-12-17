@@ -645,8 +645,9 @@ class CalendarRepository {
       if (selected.isEmpty) return;
       final card = selected.first;
       final dateKey = _dateKey(date);
-      if ((card['operation_uid'] as String? ?? '')
-          .startsWith('calendar-split-')) {
+      if ((card['operation_uid'] as String? ?? '').startsWith(
+        'calendar-split-',
+      )) {
         await db.update(
           'business_operation_supplier_cards',
           {'calendar_date': dateKey},
@@ -682,8 +683,9 @@ class CalendarRepository {
       );
       if (selected.isEmpty) return;
       final card = selected.first;
-      if ((card['operation_uid'] as String? ?? '')
-          .startsWith('calendar-split-')) {
+      if ((card['operation_uid'] as String? ?? '').startsWith(
+        'calendar-split-',
+      )) {
         await db.update(
           'business_operation_supplier_cards',
           {'request_status': status},
