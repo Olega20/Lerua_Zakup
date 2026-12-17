@@ -488,6 +488,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
     'supplier card title keeps supplier and item count on one line and clips its content',
     (tester) async {
       await tester.pumpWidget(
