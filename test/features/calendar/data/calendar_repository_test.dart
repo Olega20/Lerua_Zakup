@@ -298,14 +298,14 @@ void main() {
           secondWarehouse,
         });
         expect(rows.map((row) => row['line_id']).toSet(), hasLength(2));
-        expect(
-          rows.map((row) => row['operation_type']).toSet(),
-          {'order', 'purchase'},
-        );
-        expect(
-          rows.map((row) => row['request_status']).toSet(),
-          {'confirmed', 'not_confirmed'},
-        );
+        expect(rows.map((row) => row['operation_type']).toSet(), {
+          'order',
+          'purchase',
+        });
+        expect(rows.map((row) => row['request_status']).toSet(), {
+          'confirmed',
+          'not_confirmed',
+        });
         expect(
           rows.every((row) => row['calendar_date'] == '2026-12-22'),
           isTrue,

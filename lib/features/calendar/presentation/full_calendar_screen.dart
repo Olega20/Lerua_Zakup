@@ -605,50 +605,50 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              key: ValueKey(
-                _showMonth ? 'calendar-month-grid' : 'calendar-week-grid',
-              ),
-              onHorizontalDragStart: (_) => _horizontalDrag = 0,
-              onHorizontalDragUpdate: (details) =>
-                  _horizontalDrag += details.delta.dx,
-              onHorizontalDragEnd: (_) {
-                if (_horizontalDrag.abs() >= 50) {
-                  final direction = _horizontalDrag < 0 ? 1 : -1;
-                  if (_showMonth) {
-                    _changeMonth(direction);
-                  } else {
-                    _changeWeek(direction);
+                behavior: HitTestBehavior.opaque,
+                key: ValueKey(
+                  _showMonth ? 'calendar-month-grid' : 'calendar-week-grid',
+                ),
+                onHorizontalDragStart: (_) => _horizontalDrag = 0,
+                onHorizontalDragUpdate: (details) =>
+                    _horizontalDrag += details.delta.dx,
+                onHorizontalDragEnd: (_) {
+                  if (_horizontalDrag.abs() >= 50) {
+                    final direction = _horizontalDrag < 0 ? 1 : -1;
+                    if (_showMonth) {
+                      _changeMonth(direction);
+                    } else {
+                      _changeWeek(direction);
+                    }
                   }
-                }
-                _horizontalDrag = 0;
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var rowIndex = 0; rowIndex < rows.length; rowIndex++)
-                      Row(
-                        key: ValueKey('calendar-week-row-$rowIndex'),
-                        children: [
-                          for (final day in rows[rowIndex])
-                            Expanded(
-                              child: _CalendarDay(
-                                date: day,
-                                selectedDate: _selectedDate,
-                                today: CalendarDate.today(widget.now),
-                                visibleMonth: _visibleMonth,
-                                dimOutsideMonth: _showMonth,
-                                onTap: () => _selectDate(day),
+                  _horizontalDrag = 0;
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var rowIndex = 0; rowIndex < rows.length; rowIndex++)
+                        Row(
+                          key: ValueKey('calendar-week-row-$rowIndex'),
+                          children: [
+                            for (final day in rows[rowIndex])
+                              Expanded(
+                                child: _CalendarDay(
+                                  date: day,
+                                  selectedDate: _selectedDate,
+                                  today: CalendarDate.today(widget.now),
+                                  visibleMonth: _visibleMonth,
+                                  dimOutsideMonth: _showMonth,
+                                  onTap: () => _selectDate(day),
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                  ],
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
             ),
             const Divider(height: 1),
             Expanded(
@@ -917,7 +917,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     const SizedBox(width: 8),
                                     Text(
                                       '$productsCount ${_positionWord(productsCount)}',
-                                      style: Theme.of(context).textTheme.bodySmall,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
                                     ),
                                   ],
                                 ),

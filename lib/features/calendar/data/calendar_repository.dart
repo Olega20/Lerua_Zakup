@@ -543,8 +543,7 @@ class CalendarRepository {
               group['source_operation'] as Map<String, Object?>;
           final sourceCard = group['source_card'] as Map<String, Object?>;
           final warehouseId = group['warehouse_id'] as int;
-          final groupLines =
-              group['lines'] as List<Map<String, Object?>>;
+          final groupLines = group['lines'] as List<Map<String, Object?>>;
           final operationTemplate = Map<String, Object?>.from(sourceOperation)
             ..remove('id')
             ..remove('operation_uid');

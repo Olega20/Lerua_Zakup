@@ -421,71 +421,77 @@ void main() {
     },
   );
 
-  testWidgets('supplier card title keeps supplier and item count on one line and clips its content', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: FullCalendarScreen(
-          now: now,
-          repository: _LinesCalendarRepository([
-            {
-              'operation_id': 51,
-              'operation_type': 'purchase',
-              'calendar_date': '2026-11-19',
-              'supplier_card_id': 501,
-              'supplier_calendar_date': '2026-11-19',
-              'request_status': 'not_sent',
-              'line_id': 51,
-              'receipt_status': 'not_accepted',
-              'product_moysklad_id_snapshot': 'flour',
-              'product_name_snapshot': 'Мука',
-              'quantity': 3,
-              'calendar_quantity': 3,
-              'uom_name_snapshot': 'мешка',
-              'calendar_uom_name_snapshot': 'мешка',
-              'supplier_id': 7,
-              'supplier_name_snapshot': 'Поставщик',
-              'warehouse_id': 1,
-              'warehouse_name_snapshot': 'Основной склад',
-              'purchase_price_snapshot': null,
-            },
-            {
-              'operation_id': 51,
-              'operation_type': 'purchase',
-              'calendar_date': '2026-11-19',
-              'supplier_card_id': 501,
-              'supplier_calendar_date': '2026-11-19',
-              'request_status': 'not_sent',
-              'line_id': 52,
-              'receipt_status': 'not_accepted',
-              'product_moysklad_id_snapshot': 'sugar',
-              'product_name_snapshot': 'Сахар',
-              'quantity': 2,
-              'calendar_quantity': 2,
-              'uom_name_snapshot': 'кг',
-              'calendar_uom_name_snapshot': 'кг',
-              'supplier_id': 7,
-              'supplier_name_snapshot': 'Поставщик',
-              'warehouse_id': 1,
-              'warehouse_name_snapshot': 'Основной склад',
-              'purchase_price_snapshot': null,
-            },
-          ]),
+  testWidgets(
+    'supplier card title keeps supplier and item count on one line and clips its content',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: FullCalendarScreen(
+            now: now,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 51,
+                'operation_type': 'purchase',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 501,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'not_sent',
+                'line_id': 51,
+                'receipt_status': 'not_accepted',
+                'product_moysklad_id_snapshot': 'flour',
+                'product_name_snapshot': 'Мука',
+                'quantity': 3,
+                'calendar_quantity': 3,
+                'uom_name_snapshot': 'мешка',
+                'calendar_uom_name_snapshot': 'мешка',
+                'supplier_id': 7,
+                'supplier_name_snapshot': 'Поставщик',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Основной склад',
+                'purchase_price_snapshot': null,
+              },
+              {
+                'operation_id': 51,
+                'operation_type': 'purchase',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 501,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'not_sent',
+                'line_id': 52,
+                'receipt_status': 'not_accepted',
+                'product_moysklad_id_snapshot': 'sugar',
+                'product_name_snapshot': 'Сахар',
+                'quantity': 2,
+                'calendar_quantity': 2,
+                'uom_name_snapshot': 'кг',
+                'calendar_uom_name_snapshot': 'кг',
+                'supplier_id': 7,
+                'supplier_name_snapshot': 'Поставщик',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Основной склад',
+                'purchase_price_snapshot': null,
+              },
+            ]),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Поставщик'));
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Поставщик'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('2 позиции'), findsOneWidget);
-    expect(find.text('3 мешка'), findsOneWidget);
-    expect(find.text('Количество: 3 мешка'), findsNothing);
-    final cards = tester.widgetList<Card>(find.byType(Card));
-    expect(cards, isNotEmpty);
-    expect(cards.every((card) => card.clipBehavior == Clip.antiAlias), isTrue);
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.text('2 позиции'), findsOneWidget);
+      expect(find.text('3 мешка'), findsOneWidget);
+      expect(find.text('Количество: 3 мешка'), findsNothing);
+      final cards = tester.widgetList<Card>(find.byType(Card));
+      expect(cards, isNotEmpty);
+      expect(
+        cards.every((card) => card.clipBehavior == Clip.antiAlias),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('empty receipt screen shows a safe empty state', (tester) async {
     await tester.pumpWidget(
