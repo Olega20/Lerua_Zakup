@@ -82,80 +82,77 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
 
-  test(
-    'version 12 migration preserves linked business data and reaches a valid v18 schema',
-    () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'lerua-db-migration-v12-',
+  test('version 12 migration preserves linked business data and reaches a valid v18 schema', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'lerua-db-migration-v12-',
+    );
+    final path = await _createVersion12Database(directory);
+    final appDatabase = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+
+    try {
+      final db = await appDatabase.database;
+
+      final product = (await db.query(
+        'products',
+        where: 'id = ?',
+        whereArgs: [41],
+      )).single;
+      final warehouse = (await db.query(
+        'warehouses',
+        where: 'id = ?',
+        whereArgs: [7],
+      )).single;
+      final supplier = (await db.query(
+        'suppliers',
+        where: 'id = ?',
+        whereArgs: [9],
+      )).single;
+      final operation = (await db.query(
+        'business_operations',
+        where: 'id = ?',
+        whereArgs: [11],
+      )).single;
+      final line = (await db.query(
+        'business_operation_lines',
+        where: 'id = ?',
+        whereArgs: [13],
+      )).single;
+
+      expect(product['moysklad_id'], 'migration-product');
+      expect(product['name'], 'Товар до миграции');
+      expect(warehouse['moysklad_id'], 'migration-warehouse');
+      expect(supplier['moysklad_id'], 'migration-supplier');
+      expect(supplier['include_request_organization'], 1);
+      expect(supplier['include_request_warehouse'], 1);
+      expect(operation['calendar_date'], '2026-12-17');
+      expect(line['quantity'], 2.5);
+      expect(line['received_at'], 123456);
+      expect(line['receipt_status'], 'not_accepted');
+      expect(line['use_base_unit_snapshot'], 0);
+      expect(line['receipt_use_base_unit'], 0);
+
+      final versions = (await db.query(
+        'schema_migrations',
+        columns: ['version'],
+        orderBy: 'version',
+      )).map((row) => row['version']).toList();
+      expect(versions, List<int>.generate(18, (index) => index + 1));
+
+      final userVersion = await db.rawQuery('PRAGMA user_version');
+      expect(userVersion.single.values.single, 18);
+      expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+      expect(
+        (await db.rawQuery('PRAGMA integrity_check')).single.values.single,
+        'ok',
       );
-      final path = await _createVersion12Database(directory);
-      final appDatabase = AppDatabase(
-        databaseFactory: databaseFactoryFfi,
-        databasePath: path,
-      );
-
-      try {
-        final db = await appDatabase.database;
-
-        final product = (await db.query(
-          'products',
-          where: 'id = ?',
-          whereArgs: [41],
-        )).single;
-        final warehouse = (await db.query(
-          'warehouses',
-          where: 'id = ?',
-          whereArgs: [7],
-        )).single;
-        final supplier = (await db.query(
-          'suppliers',
-          where: 'id = ?',
-          whereArgs: [9],
-        )).single;
-        final operation = (await db.query(
-          'business_operations',
-          where: 'id = ?',
-          whereArgs: [11],
-        )).single;
-        final line = (await db.query(
-          'business_operation_lines',
-          where: 'id = ?',
-          whereArgs: [13],
-        )).single;
-
-        expect(product['moysklad_id'], 'migration-product');
-        expect(product['name'], 'Товар до миграции');
-        expect(warehouse['moysklad_id'], 'migration-warehouse');
-        expect(supplier['moysklad_id'], 'migration-supplier');
-        expect(supplier['include_request_organization'], 1);
-        expect(supplier['include_request_warehouse'], 1);
-        expect(operation['calendar_date'], '2026-12-17');
-        expect(line['quantity'], 2.5);
-        expect(line['received_at'], 123456);
-        expect(line['receipt_status'], 'not_accepted');
-        expect(line['use_base_unit_snapshot'], 0);
-        expect(line['receipt_use_base_unit'], 0);
-
-        final versions = (await db.query(
-          'schema_migrations',
-          columns: ['version'],
-          orderBy: 'version',
-        )).map((row) => row['version']).toList();
-        expect(versions, List<int>.generate(18, (index) => index + 1));
-
-        final userVersion = await db.rawQuery('PRAGMA user_version');
-        expect(userVersion.single.values.single, 18);
-        expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
-        expect(
-          (await db.rawQuery('PRAGMA integrity_check')).single.values.single,
-          'ok',
-        );
-      } finally {
-        await appDatabase.close();
-        if (await directory.exists()) {
-          await directory.delete(recursive: true);
-        }
+    } finally {
+      await appDatabase.close();
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
       }
-    },
-  );
+    }
+  });
 }
