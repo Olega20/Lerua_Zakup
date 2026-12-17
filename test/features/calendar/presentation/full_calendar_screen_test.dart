@@ -482,7 +482,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('По способам оплаты'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendar-add-request')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('calendar-week-grid')), findsOneWidget);
       expect(tester.takeException(), isNull);
 

@@ -305,6 +305,59 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     }
   }
 
+  Future<void> _splitSupplierCard(Map<String, Object?> card) async {
+    final supplierId = card['supplier_id'] as int?;
+    final date = DateTime.tryParse(
+      card['supplier_calendar_date']?.toString() ?? '',
+    );
+    if (supplierId == null || date == null) return;
+    final warehouseCount = card['warehouse_count'] as int? ?? 0;
+    if (warehouseCount < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('В заявке должен быть минимум два склада.'),
+        ),
+      );
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Разбить заявку по складам?'),
+        content: Text(
+          'Товары будут перенесены в $warehouseCount отдельные заявки — по одной на каждый склад. Поставщик, дата и статус сохранятся. Исходная заявка будет заменена новыми.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Разбить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final count = await widget.repository.splitSupplierRequestsByWarehouse(
+        supplierId: supplierId,
+        date: date,
+      );
+      await _reloadOperations();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Создано отдельных заявок: $count')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось разбить заявку: $error')),
+      );
+    }
+  }
+
   Future<void> _openReceivingScreen(List<Map<String, Object?>> lines) async {
     final references = widget.referenceRepository;
     if (references == null || lines.isEmpty) return;
@@ -633,23 +686,45 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'План на ' + _dateLabel(_selectedDate),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                            TextButton.icon(
-                              key: const ValueKey('calendar-add-request'),
-                              onPressed: widget.referenceRepository == null
-                                  ? null
-                                  : _addQuickRequest,
-                              icon: const Icon(Icons.add, size: 18),
-                              label: const Text('Добавить заявку'),
-                            ),
-                          ],
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final compact = constraints.maxWidth < 360;
+                            return Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'План на ' + _dateLabel(_selectedDate),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                ),
+                                if (compact)
+                                  IconButton(
+                                    key: const ValueKey('calendar-add-request'),
+                                    tooltip: 'Добавить заявку',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed:
+                                        widget.referenceRepository == null
+                                        ? null
+                                        : _addQuickRequest,
+                                    icon: const Icon(Icons.add_circle_outline),
+                                  )
+                                else
+                                  TextButton.icon(
+                                    key: const ValueKey('calendar-add-request'),
+                                    onPressed:
+                                        widget.referenceRepository == null
+                                        ? null
+                                        : _addQuickRequest,
+                                    icon: const Icon(Icons.add, size: 18),
+                                    label: const Text('Добавить заявку'),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                       if (groups.isEmpty &&
@@ -965,15 +1040,41 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         16,
                                         8,
                                       ),
-                                      child: SizedBox(
-                                        width: double.infinity,
-                                        child: FilledButton.icon(
-                                          onPressed: () => _openReceivingScreen(
-                                            supplierLines,
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: FilledButton.icon(
+                                              onPressed: () =>
+                                                  _openReceivingScreen(
+                                                    supplierLines,
+                                                  ),
+                                              icon: const Icon(
+                                                Icons.inventory_2,
+                                              ),
+                                              label: const Text(
+                                                'Принять запись',
+                                              ),
+                                            ),
                                           ),
-                                          icon: const Icon(Icons.inventory_2),
-                                          label: const Text('Принять запись'),
-                                        ),
+                                          const SizedBox(width: 8),
+                                          IconButton.filledTonal(
+                                            key: ValueKey(
+                                              'split-request-' +
+                                                  card['supplier_card_id']
+                                                      .toString(),
+                                            ),
+                                            tooltip:
+                                                'Разбить заявку по складам',
+                                            onPressed: warehouses.length < 2
+                                                ? null
+                                                : () => _splitSupplierCard({
+                                                    ...card,
+                                                    'warehouse_count':
+                                                        warehouses.length,
+                                                  }),
+                                            icon: const Icon(Icons.call_split),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   for (final warehouse in warehouses.entries)
@@ -2302,12 +2403,6 @@ String _warehouseWord(int count) {
   }
   return 'складов';
 }
-
-String _requestStatusLabel(Object? status) => switch (status) {
-  'confirmed' => 'Заявка подтверждена',
-  'not_confirmed' => 'Заявка не подтверждена',
-  _ => 'Заявка не отправлена',
-};
 
 String _operationLabel(Object? type) => switch (type) {
   'purchase' => 'Закупка',

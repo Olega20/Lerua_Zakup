@@ -166,6 +166,144 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
+  test(
+    'splitting supplier request moves each warehouse into its own operation',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final db = await database.database;
+        final supplierId = await db.insert('suppliers', {
+          'moysklad_id': 'split-supplier',
+          'name': 'Поставщик разделения',
+        });
+        final firstWarehouse = await db.insert('warehouses', {
+          'moysklad_id': 'split-warehouse-1',
+          'name': 'Склад 1',
+        });
+        final firstLocation = await db.insert('storage_locations', {
+          'warehouse_id': firstWarehouse,
+          'name': 'Хранение 1',
+          'created_at': 1,
+          'updated_at': 1,
+        });
+        final firstProduct = await db.insert('products', {
+          'moysklad_id': 'split-product-1',
+          'name': 'Товар 1',
+          'kind': 'product',
+          'uom_name': 'шт',
+          'is_order': 1,
+        });
+        await db.insert('product_storage_assignments', {
+          'product_id': firstProduct,
+          'warehouse_id': firstWarehouse,
+          'storage_location_id': firstLocation,
+          'assigned_at': 1,
+        });
+        await db.insert('product_supplier_assignments', {
+          'product_id': firstProduct,
+          'supplier_id': supplierId,
+          'assigned_at': 1,
+        });
+
+        final secondWarehouse = await db.insert('warehouses', {
+          'moysklad_id': 'split-warehouse-2',
+          'name': 'Склад 2',
+        });
+        final secondLocation = await db.insert('storage_locations', {
+          'warehouse_id': secondWarehouse,
+          'name': 'Хранение 2',
+          'created_at': 1,
+          'updated_at': 1,
+        });
+        final secondProduct = await db.insert('products', {
+          'moysklad_id': 'split-product-2',
+          'name': 'Товар 2',
+          'kind': 'product',
+          'uom_name': 'кг',
+          'is_order': 1,
+        });
+        await db.insert('product_storage_assignments', {
+          'product_id': secondProduct,
+          'warehouse_id': secondWarehouse,
+          'storage_location_id': secondLocation,
+          'assigned_at': 1,
+        });
+        await db.insert('product_supplier_assignments', {
+          'product_id': secondProduct,
+          'supplier_id': supplierId,
+          'assigned_at': 1,
+        });
+
+        final repository = CalendarRepository(database: database);
+        final originalOperationId = await repository.createQuickRequest(
+          date: DateTime(2026, 12, 22),
+          operationType: 'order',
+          warehouseId: firstWarehouse,
+          items: [
+            {'product_id': firstProduct, 'quantity': 2},
+          ],
+        );
+        final secondOriginalOperationId = await repository.createQuickRequest(
+          date: DateTime(2026, 12, 22),
+          operationType: 'order',
+          warehouseId: secondWarehouse,
+          items: [
+            {'product_id': secondProduct, 'quantity': 4},
+          ],
+        );
+        final card = (await repository.operationsForDate(
+          DateTime(2026, 12, 22),
+        )).first;
+        final cardId = card['supplier_card_id'] as int;
+        await repository.updateSupplierCardStatus(cardId, 'confirmed');
+        expect(
+          (await db.query('business_operation_supplier_cards'))
+              .map((card) => card['request_status']),
+          everyElement('confirmed'),
+        );
+
+        expect(
+          await repository.splitSupplierRequestsByWarehouse(
+            supplierId: supplierId,
+            date: DateTime(2026, 12, 22),
+          ),
+          2,
+        );
+
+        final rows = await repository.operationsForDate(DateTime(2026, 12, 22));
+        expect(rows, hasLength(2));
+        expect(rows.map((row) => row['operation_id']).toSet(), hasLength(2));
+        expect(rows.map((row) => row['warehouse_id']).toSet(), {
+          firstWarehouse,
+          secondWarehouse,
+        });
+        expect(rows.map((row) => row['line_id']).toSet(), hasLength(2));
+        expect(
+          rows.every((row) => row['request_status'] == 'confirmed'),
+          isTrue,
+        );
+        expect(
+          rows.every((row) => row['calendar_date'] == '2026-12-22'),
+          isTrue,
+        );
+        expect(
+          await db.query(
+            'business_operations',
+            where: 'id IN (?,?)',
+            whereArgs: [originalOperationId, secondOriginalOperationId],
+          ),
+          isEmpty,
+        );
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
   test('receiving marks only selected purchase/order lines and preserves unreceived lines', () async {
     final database = AppDatabase(
       databaseFactory: databaseFactoryFfi,

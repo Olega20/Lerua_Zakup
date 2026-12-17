@@ -432,6 +432,171 @@ class CalendarRepository {
     });
   }
 
+  Future<int> splitSupplierRequestsByWarehouse({
+    required int supplierId,
+    required DateTime date,
+  }) {
+    return _guard('Разделение заявки по складам', () async {
+      final db = await database.database;
+      return db.transaction((txn) async {
+        final dateKey = _dateKey(date);
+        final cards = await txn.query(
+          'business_operation_supplier_cards',
+          where: 'supplier_id=? AND calendar_date=?',
+          whereArgs: [supplierId, dateKey],
+        );
+        if (cards.isEmpty) throw StateError('Заявка не найдена.');
+        final operationIds = cards
+            .map((card) => card['operation_id'] as int)
+            .toSet()
+            .toList();
+        final placeholders = List.filled(operationIds.length, '?').join(',');
+        final lines = await txn.rawQuery(
+          'SELECT * FROM business_operation_lines '
+          'WHERE operation_id IN ($placeholders) AND supplier_id=? AND quantity > 0',
+          [...operationIds, supplierId],
+        );
+        if (lines.isEmpty) {
+          throw StateError('В заявке нет товаров для разделения.');
+        }
+        if (lines.any((line) => line['warehouse_id'] == null)) {
+          throw StateError(
+            'Нельзя разделить заявку: у одного или нескольких товаров не указан склад.',
+          );
+        }
+        final grouped = <int, List<Map<String, Object?>>>{};
+        for (final line in lines) {
+          grouped.putIfAbsent(line['warehouse_id'] as int, () => []).add(line);
+        }
+        if (grouped.length < 2) {
+          throw StateError('В заявке указан только один склад.');
+        }
+
+        final sourceOperations = await txn.query(
+          'business_operations',
+          where: 'id IN ($placeholders)',
+          whereArgs: operationIds,
+        );
+        if (sourceOperations.length != operationIds.length) {
+          throw StateError('Не все исходные операции найдены.');
+        }
+        final source = sourceOperations.first;
+        final operationTypes = sourceOperations
+            .map((operation) => operation['operation_type'])
+            .toSet();
+        final organizations = sourceOperations
+            .map((operation) => operation['organization_moysklad_id_snapshot'])
+            .toSet();
+        final organizationNames = sourceOperations
+            .map((operation) => operation['organization_name_snapshot'])
+            .toSet();
+        final businessStatuses = sourceOperations
+            .map((operation) => operation['business_status'])
+            .toSet();
+        final payloads = sourceOperations
+            .map((operation) => operation['payload_json'])
+            .toSet();
+        final statuses = cards.map((card) => card['request_status']).toSet();
+        if (operationTypes.length != 1 ||
+            organizations.length != 1 ||
+            organizationNames.length != 1 ||
+            businessStatuses.length != 1 ||
+            payloads.length != 1) {
+          throw StateError(
+            'В одной заявке смешаны разные типы операций, организации или исходные документы. Разделите такие записи отдельно.',
+          );
+        }
+        if (statuses.length != 1) {
+          throw StateError(
+            'У исходных частей заявки разные статусы. Сначала установите единый статус.',
+          );
+        }
+
+        final operationTemplate = Map<String, Object?>.from(source)
+          ..remove('id')
+          ..remove('operation_uid');
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final movedLineIds = <int>{};
+        for (final entry in grouped.entries) {
+          final newOperationId = await txn.insert('business_operations', {
+            ...operationTemplate,
+            'operation_uid':
+                'calendar-split-' +
+                supplierId.toString() +
+                '-' +
+                dateKey +
+                '-' +
+                entry.key.toString() +
+                '-' +
+                DateTime.now().microsecondsSinceEpoch.toString(),
+            'created_at': operationTemplate['created_at'] ?? now,
+            'updated_at': now,
+            'calendar_date': dateKey,
+          });
+          await txn.insert('business_operation_supplier_cards', {
+            'operation_id': newOperationId,
+            'supplier_id': supplierId,
+            'calendar_date': dateKey,
+            'request_status': cards.first['request_status'],
+          });
+          final lineIds = entry.value.map((line) => line['id'] as int).toList();
+          final linePlaceholders = List.filled(lineIds.length, '?').join(',');
+          final moved = await txn.rawUpdate(
+            'UPDATE business_operation_lines SET operation_id=? '
+            'WHERE id IN ($linePlaceholders) AND supplier_id=?',
+            [newOperationId, ...lineIds, supplierId],
+          );
+          if (moved != lineIds.length) {
+            throw StateError(
+              'Не все товары удалось перенести. Изменения отменены.',
+            );
+          }
+          movedLineIds.addAll(lineIds);
+        }
+        if (movedLineIds.length != lines.length) {
+          throw StateError(
+            'Не все товары заявки удалось перенести. Изменения отменены.',
+          );
+        }
+
+        final oldCardIds = cards.map((card) => card['id'] as int).toList();
+        final oldCardPlaceholders = List.filled(
+          oldCardIds.length,
+          '?',
+        ).join(',');
+        await txn.delete(
+          'business_operation_supplier_cards',
+          where: 'id IN ($oldCardPlaceholders)',
+          whereArgs: oldCardIds,
+        );
+        for (final oldOperationId in operationIds) {
+          final remainingLines = await txn.query(
+            'business_operation_lines',
+            columns: ['id'],
+            where: 'operation_id=?',
+            whereArgs: [oldOperationId],
+            limit: 1,
+          );
+          final remainingCards = await txn.query(
+            'business_operation_supplier_cards',
+            columns: ['id'],
+            where: 'operation_id=?',
+            whereArgs: [oldOperationId],
+            limit: 1,
+          );
+          if (remainingLines.isEmpty && remainingCards.isEmpty) {
+            await txn.delete(
+              'business_operations',
+              where: 'id=?',
+              whereArgs: [oldOperationId],
+            );
+          }
+        }
+        return grouped.length;
+      });
+    });
+  }
+
   Future<void> updateSupplierCardDate(int cardId, DateTime date) {
     return _guard('Изменение даты календарной операции', () async {
       final db = await database.database;
