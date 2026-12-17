@@ -538,13 +538,11 @@ class CalendarRepository {
               groupKey,
               () => {
                 'source_operation': sourceOperation,
-                'source_operation_ids': <int>{},
                 'source_card': card,
                 'warehouse_id': warehouseId,
                 'lines': <Map<String, Object?>>[],
               },
             );
-            (group['source_operation_ids'] as Set<int>).add(operationId);
             (group['lines'] as List<Map<String, Object?>>).add(groupedLine);
           }
         }
