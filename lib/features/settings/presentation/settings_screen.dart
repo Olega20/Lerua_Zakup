@@ -672,9 +672,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: const Text('Сбросить настройки'),
                   ),
                   const SizedBox(height: 18),
+                  const Divider(height: 24),
                   Center(
                     child: Text(
-                      'Версия ${widget.appVersion}',
+                      'Версия приложения: ${widget.appVersion}',
+                      key: const ValueKey('app-version-label'),
+                      textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
