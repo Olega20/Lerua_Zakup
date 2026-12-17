@@ -855,22 +855,57 @@ void main() {
         });
       }
 
+      final otherWarehouseId = await db.insert('warehouses', {
+        'moysklad_id': 'warehouse-only-store-2',
+        'name': 'Дополнительный склад',
+      });
+      final otherOperationId = await db.insert('business_operations', {
+        'operation_uid': 'warehouse-only-source-other',
+        'operation_type': 'order',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'calendar_date': '2026-12-23',
+        'created_at': 3,
+        'updated_at': 3,
+      });
+      await db.insert('business_operation_supplier_cards', {
+        'operation_id': otherOperationId,
+        'supplier_id': supplierId,
+        'calendar_date': '2026-12-23',
+        'request_status': 'not_sent',
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': otherOperationId,
+        'product_moysklad_id_snapshot': 'warehouse-only-product-other',
+        'product_name_snapshot': 'Товар другого склада',
+        'quantity': 1,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик',
+        'warehouse_id': otherWarehouseId,
+        'warehouse_name_snapshot': 'Дополнительный склад',
+      });
+
       final repository = CalendarRepository(database: database);
       expect(
         await repository.splitSupplierRequestsByWarehouse(
           supplierId: supplierId,
           date: DateTime(2026, 12, 23),
         ),
-        1,
+        2,
       );
 
       final rows = await repository.operationsForDate(DateTime(2026, 12, 23));
-      expect(rows, hasLength(2));
-      expect(rows.map((row) => row['operation_id']).toSet(), hasLength(1));
-      expect(rows.map((row) => row['warehouse_id']).toSet(), {warehouseId});
+      expect(rows, hasLength(3));
+      expect(rows.map((row) => row['operation_id']).toSet(), hasLength(2));
+      expect(rows.map((row) => row['warehouse_id']).toSet(), {
+        warehouseId,
+        otherWarehouseId,
+      });
       expect(rows.map((row) => row['product_moysklad_id_snapshot']).toSet(), {
         'warehouse-only-product-0',
         'warehouse-only-product-1',
+        'warehouse-only-product-other',
       });
     } finally {
       await database.close();
