@@ -86,6 +86,7 @@ abstract final class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
+        clipBehavior: Clip.antiAlias,
         color: colors.surfaceContainerLow,
         surfaceTintColor: colors.surface,
         elevation: 0,
