@@ -270,8 +270,30 @@ class CalendarRepository {
         '''
       SELECT l.*,o.operation_type,selected.calendar_date,selected.request_status,
              p.purchase_price AS purchase_price_snapshot,
-             COALESCE(l.display_quantity,l.quantity) AS calendar_quantity,
-             COALESCE(l.display_uom_name_snapshot,l.uom_name_snapshot) AS calendar_uom_name_snapshot,
+             CASE
+               WHEN l.use_base_unit_snapshot=1 OR
+                    (l.custom_unit_id_snapshot IS NOT NULL AND
+                     l.display_uom_name_snapshot=l.uom_name_snapshot)
+               THEN l.quantity / CASE
+                 WHEN l.conversion_factor_snapshot > 0
+                 THEN l.conversion_factor_snapshot ELSE 1 END
+               ELSE COALESCE(
+                 l.display_quantity,
+                 l.quantity / CASE
+                   WHEN l.conversion_factor_snapshot > 0
+                   THEN l.conversion_factor_snapshot ELSE 1 END
+               )
+             END AS calendar_quantity,
+             COALESCE(
+               l.custom_uom_name_snapshot,
+               cu.name,
+               CASE
+                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
+                      l.display_uom_name_snapshot != l.uom_name_snapshot
+                 THEN l.display_uom_name_snapshot
+                 ELSE l.uom_name_snapshot
+               END
+             ) AS calendar_uom_name_snapshot,
              s.phone AS supplier_phone,s.preferred_contact_method,
              s.moysklad_id AS supplier_moysklad_id,
              s.include_request_organization,s.include_request_warehouse,
@@ -285,6 +307,7 @@ class CalendarRepository {
       JOIN business_operation_lines l
         ON l.operation_id=c.operation_id AND l.supplier_id=c.supplier_id AND l.quantity > 0
       JOIN business_operations o ON o.id=l.operation_id
+      LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot
       LEFT JOIN products p ON p.id=l.product_id
       LEFT JOIN suppliers s ON s.id=selected.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
