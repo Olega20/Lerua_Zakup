@@ -406,13 +406,14 @@ void main() {
   testWidgets('shows version in Settings', (tester) async {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
-    final version = find.text('Версия 1.0.0+1');
+    final version = find.byKey(const ValueKey('app-version-label'));
     await tester.scrollUntilVisible(
       version,
       250,
       scrollable: find.byType(Scrollable).first,
     );
     expect(version, findsOneWidget);
+    expect(find.text('Версия приложения: 1.0.0+1'), findsOneWidget);
   });
 
   testWidgets('confirmed token deletion clears the masked field', (
