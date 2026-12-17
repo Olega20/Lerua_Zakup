@@ -426,7 +426,6 @@ void main() {
     },
   );
 
-  testWidgets(
   testWidgets('split supplier requests remain separate cards for one supplier and day', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
