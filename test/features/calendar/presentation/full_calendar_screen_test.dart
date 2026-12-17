@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
@@ -423,6 +424,7 @@ void main() {
   testWidgets('supplier card title keeps supplier and item count on one line and clips its content', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light(),
         home: FullCalendarScreen(
           now: now,
           repository: _LinesCalendarRepository([
