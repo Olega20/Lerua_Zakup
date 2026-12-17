@@ -1247,7 +1247,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           receivedLines,
                         ).entries)
                           Card(
-                              clipBehavior: Clip.antiAlias,
+                            clipBehavior: Clip.antiAlias,
                             child: ExpansionTile(
                               key: PageStorageKey(
                                 'received-${receivedGroup.key}',
@@ -2051,7 +2051,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                               .toString();
                       final active = activeIndex == index;
                       return Card(
-                              clipBehavior: Clip.antiAlias,
+                        clipBehavior: Clip.antiAlias,
                         key: lineKeys[index],
                         margin: const EdgeInsets.symmetric(vertical: 5),
                         child: Padding(
@@ -2348,7 +2348,7 @@ class _CalendarTotals extends StatelessWidget {
     if (groups.isEmpty) return const SizedBox.shrink();
 
     return Card(
-                              clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
