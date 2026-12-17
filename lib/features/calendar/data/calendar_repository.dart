@@ -494,9 +494,10 @@ class CalendarRepository {
             operation['id'] as int: operation,
         };
 
-        // A calendar supplier card may aggregate several source operations.
-        // Keep each source operation's type, organization and payload intact;
-        // only split its own lines by warehouse.
+        // Split strictly by warehouse, never by a product's storage location.
+        // Source operations with identical metadata can share one warehouse
+        // result; operations with different types, organizations, source
+        // documents or request statuses remain separate to preserve semantics.
         final groups = <String, Map<String, Object?>>{};
         final allLines = <Map<String, Object?>>[];
         final warehouseIds = <int>{};
@@ -511,6 +512,12 @@ class CalendarRepository {
             where: 'operation_id=? AND supplier_id=? AND quantity > 0',
             whereArgs: [operationId, supplierId],
           );
+          final operationSignature = Map<String, Object?>.from(sourceOperation)
+            ..remove('id')
+            ..remove('operation_uid')
+            ..remove('created_at')
+            ..remove('updated_at')
+            ..remove('calendar_date');
           for (final line in lines) {
             final warehouseId = line['warehouse_id'] as int?;
             if (warehouseId == null) {
@@ -519,18 +526,26 @@ class CalendarRepository {
               );
             }
             warehouseIds.add(warehouseId);
-            allLines.add(line);
-            final groupKey = '$operationId:$warehouseId';
+            final groupedLine = Map<String, Object?>.from(line)
+              ..['_source_operation_id'] = operationId;
+            allLines.add(groupedLine);
+            final groupKey = jsonEncode([
+              warehouseId,
+              operationSignature,
+              card['request_status'] ?? 'not_sent',
+            ]);
             final group = groups.putIfAbsent(
               groupKey,
               () => {
                 'source_operation': sourceOperation,
+                'source_operation_ids': <int>{},
                 'source_card': card,
                 'warehouse_id': warehouseId,
                 'lines': <Map<String, Object?>>[],
               },
             );
-            (group['lines'] as List<Map<String, Object?>>).add(line);
+            (group['source_operation_ids'] as Set<int>).add(operationId);
+            (group['lines'] as List<Map<String, Object?>>).add(groupedLine);
           }
         }
 
@@ -568,20 +583,22 @@ class CalendarRepository {
             'request_status': sourceCard['request_status'] ?? 'not_sent',
           });
 
-          final lineIds = groupLines.map((line) => line['id'] as int).toList();
-          final linePlaceholders = List.filled(lineIds.length, '?').join(',');
-          final moved = await txn.rawUpdate(
-            'UPDATE business_operation_lines SET operation_id=? '
-            'WHERE id IN ($linePlaceholders) '
-            'AND operation_id=? AND supplier_id=?',
-            [newOperationId, ...lineIds, sourceOperation['id'], supplierId],
-          );
-          if (moved != lineIds.length) {
-            throw StateError(
-              'Не все товары удалось перенести. Изменения отменены.',
+          for (final line in groupLines) {
+            final lineId = line['id'] as int;
+            final sourceOperationId = line['_source_operation_id'] as int;
+            final moved = await txn.update(
+              'business_operation_lines',
+              {'operation_id': newOperationId},
+              where: 'id=? AND operation_id=? AND supplier_id=?',
+              whereArgs: [lineId, sourceOperationId, supplierId],
             );
+            if (moved != 1) {
+              throw StateError(
+                'Не все товары удалось перенести. Изменения отменены.',
+              );
+            }
+            movedLineIds.add(lineId);
           }
-          movedLineIds.addAll(lineIds);
           groupIndex++;
         }
 
