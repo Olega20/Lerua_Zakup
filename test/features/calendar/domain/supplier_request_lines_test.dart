@@ -98,26 +98,28 @@ void main() {
 
       expect(lines, hasLength(4));
       expect(
-        lines.where((line) => line['operation_id'] == 10).map(
-          (line) => line['warehouse_moysklad_id_snapshot'],
-        ).toSet(),
+        lines
+            .where((line) => line['operation_id'] == 10)
+            .map((line) => line['warehouse_moysklad_id_snapshot'])
+            .toSet(),
         {'warehouse-a'},
       );
       expect(
-        lines.where((line) => line['operation_id'] == 20).map(
-          (line) => line['warehouse_moysklad_id_snapshot'],
-        ).toSet(),
+        lines
+            .where((line) => line['operation_id'] == 20)
+            .map((line) => line['warehouse_moysklad_id_snapshot'])
+            .toSet(),
         {'warehouse-b'},
       );
       expect(
-        lines.where((line) => line['operation_id'] == 10).map(
-          (line) => line['warehouse_name_snapshot'],
-        ).toSet(),
+        lines
+            .where((line) => line['operation_id'] == 10)
+            .map((line) => line['warehouse_name_snapshot'])
+            .toSet(),
         {'склад А'},
       );
       // The local storage location never affects warehouse selection.
       expect(lines.first['storage_location_id'], 100);
     },
   );
-
 }

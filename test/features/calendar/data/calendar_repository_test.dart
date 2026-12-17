@@ -797,89 +797,83 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 30)));
 
-  test(
-    'splitting combines compatible source rows by warehouse, not storage location',
-    () async {
-      final database = AppDatabase(
-        databaseFactory: databaseFactoryFfi,
-        databasePath: inMemoryDatabasePath,
-      );
-      try {
-        final db = await database.database;
-        final supplierId = await db.insert('suppliers', {
-          'moysklad_id': 'warehouse-only-supplier',
-          'name': 'Поставщик',
+  test('splitting combines compatible source rows by warehouse, not storage location', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'warehouse-only-supplier',
+        'name': 'Поставщик',
+      });
+      final warehouseId = await db.insert('warehouses', {
+        'moysklad_id': 'warehouse-only-store',
+        'name': 'Основной склад',
+      });
+      final firstLocation = await db.insert('storage_locations', {
+        'warehouse_id': warehouseId,
+        'name': 'Стеллаж А',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      final secondLocation = await db.insert('storage_locations', {
+        'warehouse_id': warehouseId,
+        'name': 'Стеллаж Б',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+
+      for (var index = 0; index < 2; index++) {
+        final operationId = await db.insert('business_operations', {
+          'operation_uid': 'warehouse-only-source-$index',
+          'operation_type': 'order',
+          'business_status': 'completed',
+          'payload_json': '{}',
+          'calendar_date': '2026-12-23',
+          'created_at': index + 1,
+          'updated_at': index + 1,
         });
-        final warehouseId = await db.insert('warehouses', {
-          'moysklad_id': 'warehouse-only-store',
-          'name': 'Основной склад',
+        await db.insert('business_operation_supplier_cards', {
+          'operation_id': operationId,
+          'supplier_id': supplierId,
+          'calendar_date': '2026-12-23',
+          'request_status': 'not_sent',
         });
-        final firstLocation = await db.insert('storage_locations', {
+        await db.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'product_moysklad_id_snapshot': 'warehouse-only-product-$index',
+          'product_name_snapshot': 'Товар $index',
+          'quantity': index + 1,
+          'uom_name_snapshot': 'шт',
+          'supplier_id': supplierId,
+          'supplier_name_snapshot': 'Поставщик',
           'warehouse_id': warehouseId,
-          'name': 'Стеллаж А',
-          'created_at': 1,
-          'updated_at': 1,
+          'warehouse_name_snapshot': 'Основной склад',
+          'storage_location_id': index == 0 ? firstLocation : secondLocation,
         });
-        final secondLocation = await db.insert('storage_locations', {
-          'warehouse_id': warehouseId,
-          'name': 'Стеллаж Б',
-          'created_at': 1,
-          'updated_at': 1,
-        });
-
-        for (var index = 0; index < 2; index++) {
-          final operationId = await db.insert('business_operations', {
-            'operation_uid': 'warehouse-only-source-$index',
-            'operation_type': 'order',
-            'business_status': 'completed',
-            'payload_json': '{}',
-            'calendar_date': '2026-12-23',
-            'created_at': index + 1,
-            'updated_at': index + 1,
-          });
-          await db.insert('business_operation_supplier_cards', {
-            'operation_id': operationId,
-            'supplier_id': supplierId,
-            'calendar_date': '2026-12-23',
-            'request_status': 'not_sent',
-          });
-          await db.insert('business_operation_lines', {
-            'operation_id': operationId,
-            'product_moysklad_id_snapshot': 'warehouse-only-product-$index',
-            'product_name_snapshot': 'Товар $index',
-            'quantity': index + 1,
-            'uom_name_snapshot': 'шт',
-            'supplier_id': supplierId,
-            'supplier_name_snapshot': 'Поставщик',
-            'warehouse_id': warehouseId,
-            'warehouse_name_snapshot': 'Основной склад',
-            'storage_location_id':
-                index == 0 ? firstLocation : secondLocation,
-          });
-        }
-
-        final repository = CalendarRepository(database: database);
-        expect(
-          await repository.splitSupplierRequestsByWarehouse(
-            supplierId: supplierId,
-            date: DateTime(2026, 12, 23),
-          ),
-          1,
-        );
-
-        final rows = await repository.operationsForDate(DateTime(2026, 12, 23));
-        expect(rows, hasLength(2));
-        expect(rows.map((row) => row['operation_id']).toSet(), hasLength(1));
-        expect(rows.map((row) => row['warehouse_id']).toSet(), {warehouseId});
-        expect(rows.map((row) => row['product_moysklad_id_snapshot']).toSet(), {
-          'warehouse-only-product-0',
-          'warehouse-only-product-1',
-        });
-      } finally {
-        await database.close();
       }
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
 
+      final repository = CalendarRepository(database: database);
+      expect(
+        await repository.splitSupplierRequestsByWarehouse(
+          supplierId: supplierId,
+          date: DateTime(2026, 12, 23),
+        ),
+        1,
+      );
+
+      final rows = await repository.operationsForDate(DateTime(2026, 12, 23));
+      expect(rows, hasLength(2));
+      expect(rows.map((row) => row['operation_id']).toSet(), hasLength(1));
+      expect(rows.map((row) => row['warehouse_id']).toSet(), {warehouseId});
+      expect(rows.map((row) => row['product_moysklad_id_snapshot']).toSet(), {
+        'warehouse-only-product-0',
+        'warehouse-only-product-1',
+      });
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }

@@ -1149,7 +1149,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               visualDensity:
                                                   VisualDensity.compact,
                                               minVerticalPadding: 0,
-                                              contentPadding: const EdgeInsets.only(left: 12),
+                                              contentPadding:
+                                                  const EdgeInsets.only(
+                                                    left: 12,
+                                                  ),
                                               title: Row(
                                                 children: [
                                                   Expanded(

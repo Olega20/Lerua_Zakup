@@ -55,8 +55,7 @@ List<Map<String, Object?>> useFirstAlphabeticalWarehousePerOperation(
   for (var index = 0; index < lines.length; index++) {
     final line = lines[index];
     final operationId = line['operation_id'];
-    final key = operationId ??
-        'line:${line['line_id'] ?? line['id'] ?? index}';
+    final key = operationId ?? 'line:${line['line_id'] ?? line['id'] ?? index}';
     groups.putIfAbsent(key, () => []).add(line);
   }
 
@@ -75,9 +74,7 @@ List<Map<String, Object?>> useFirstAlphabeticalWarehousePerOperation(
         return (a['warehouse_moysklad_id_snapshot'] ?? a['warehouse_id'] ?? '')
             .toString()
             .compareTo(
-              (b['warehouse_moysklad_id_snapshot'] ??
-                      b['warehouse_id'] ??
-                      '')
+              (b['warehouse_moysklad_id_snapshot'] ?? b['warehouse_id'] ?? '')
                   .toString(),
             );
       });
@@ -86,8 +83,7 @@ List<Map<String, Object?>> useFirstAlphabeticalWarehousePerOperation(
       result.add({
         ...line,
         'warehouse_id': selectedWarehouse['warehouse_id'],
-        'warehouse_name_snapshot':
-            selectedWarehouse['warehouse_name_snapshot'],
+        'warehouse_name_snapshot': selectedWarehouse['warehouse_name_snapshot'],
         'warehouse_moysklad_id_snapshot':
             selectedWarehouse['warehouse_moysklad_id_snapshot'],
       });
