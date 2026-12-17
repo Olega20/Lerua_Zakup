@@ -59,4 +59,65 @@ void main() {
 
     expect(lines, hasLength(4));
   });
+
+  test(
+    'receipt uses the alphabetically first warehouse per source operation',
+    () {
+      final lines = useFirstAlphabeticalWarehousePerOperation([
+        {
+          'operation_id': 10,
+          'line_id': 1,
+          'warehouse_id': 2,
+          'warehouse_name_snapshot': 'Склад Я',
+          'warehouse_moysklad_id_snapshot': 'warehouse-y',
+          'storage_location_id': 100,
+        },
+        {
+          'operation_id': 10,
+          'line_id': 2,
+          'warehouse_id': 1,
+          'warehouse_name_snapshot': 'склад А',
+          'warehouse_moysklad_id_snapshot': 'warehouse-a',
+          'storage_location_id': 200,
+        },
+        {
+          'operation_id': 20,
+          'line_id': 3,
+          'warehouse_id': 3,
+          'warehouse_name_snapshot': 'Склад Б',
+          'warehouse_moysklad_id_snapshot': 'warehouse-b',
+        },
+        {
+          'operation_id': 20,
+          'line_id': 4,
+          'warehouse_id': 4,
+          'warehouse_name_snapshot': 'Склад В',
+          'warehouse_moysklad_id_snapshot': 'warehouse-v',
+        },
+      ]);
+
+      expect(lines, hasLength(4));
+      expect(
+        lines.where((line) => line['operation_id'] == 10).map(
+          (line) => line['warehouse_moysklad_id_snapshot'],
+        ).toSet(),
+        {'warehouse-a'},
+      );
+      expect(
+        lines.where((line) => line['operation_id'] == 20).map(
+          (line) => line['warehouse_moysklad_id_snapshot'],
+        ).toSet(),
+        {'warehouse-b'},
+      );
+      expect(
+        lines.where((line) => line['operation_id'] == 10).map(
+          (line) => line['warehouse_name_snapshot'],
+        ).toSet(),
+        {'склад А'},
+      );
+      // The local storage location never affects warehouse selection.
+      expect(lines.first['storage_location_id'], 100);
+    },
+  );
+
 }
