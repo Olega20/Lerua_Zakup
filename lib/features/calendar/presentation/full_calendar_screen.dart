@@ -111,6 +111,30 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     );
   }
 
+  Future<void> _addQuickRequest() async {
+    final references = widget.referenceRepository;
+    if (references == null) return;
+    final draft = await showDialog<_QuickRequestDraft>(
+      context: context,
+      builder: (_) => _QuickCalendarRequestDialog(references: references),
+    );
+    if (draft == null || !mounted) return;
+    try {
+      await widget.repository.createQuickRequest(
+        date: _selectedDate,
+        operationType: draft.operationType,
+        warehouseId: draft.warehouseId,
+        items: draft.items,
+      );
+      await _reloadOperations();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось добавить заявку: $error')),
+      );
+    }
+  }
+
   Future<void> _changeSupplierCardDate(int cardId, DateTime current) async {
     final chosen = await showDatePicker(
       context: context,
@@ -604,26 +628,42 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                       groups.putIfAbsent(cardKey, () => []).add(line);
                     }
                   }
-                  if (groups.isEmpty &&
-                      transferGroups.isEmpty &&
-                      receivedLines.isEmpty) {
-                    return Center(
-                      child: Text(
-                        'Нет операций за этот день',
-                        style: TextStyle(color: colors.onSurfaceVariant),
-                      ),
-                    );
-                  }
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                        child: Text(
-                          'План на ${_dateLabel(_selectedDate)}',
-                          style: Theme.of(context).textTheme.titleMedium,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'План на ' + _dateLabel(_selectedDate),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            TextButton.icon(
+                              key: const ValueKey('calendar-add-request'),
+                              onPressed: widget.referenceRepository == null
+                                  ? null
+                                  : _addQuickRequest,
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('Добавить заявку'),
+                            ),
+                          ],
                         ),
                       ),
+                      if (groups.isEmpty &&
+                          transferGroups.isEmpty &&
+                          receivedLines.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Center(
+                            child: Text(
+                              'Нет операций за этот день',
+                              style: TextStyle(color: colors.onSurfaceVariant),
+                            ),
+                          ),
+                        ),
                       if (allLines.any(
                             (line) => line['operation_type'] == 'purchase',
                           ) ||
@@ -631,14 +671,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                             (line) => line['operation_type'] == 'order',
                           ))
                         _CalendarTotals(
-                          purchaseLines: allLines
+                          lines: allLines
                               .where(
-                                (line) => line['operation_type'] == 'purchase',
-                              )
-                              .toList(),
-                          orderLines: allLines
-                              .where(
-                                (line) => line['operation_type'] == 'order',
+                                (line) =>
+                                    line['operation_type'] == 'purchase' ||
+                                    line['operation_type'] == 'order',
                               )
                               .toList(),
                         ),
@@ -744,19 +781,52 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                               child: ExpansionTile(
                                 initiallyExpanded: false,
                                 trailing: const Icon(Icons.expand_more),
-                                leading: CircleAvatar(
-                                  radius: 7,
-                                  backgroundColor: !hasSupplierCard
-                                      ? Colors.grey
-                                      : switch (card['request_status']) {
-                                          'confirmed' => Colors.green,
-                                          'not_confirmed' => Colors.orange,
-                                          _ => Colors.red,
-                                        },
-                                ),
+                                leading: hasSupplierCard
+                                    ? PopupMenuButton<String>(
+                                        tooltip: 'Изменить статус заявки',
+                                        onSelected: (value) =>
+                                            _changeSupplierCardStatus(
+                                              card['supplier_card_id'] as int,
+                                              value,
+                                            ),
+                                        itemBuilder: (context) => const [
+                                          PopupMenuItem(
+                                            value: 'not_sent',
+                                            child: Text('Не отправлена'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'not_confirmed',
+                                            child: Text('Не подтверждена'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'confirmed',
+                                            child: Text('Подтверждена'),
+                                          ),
+                                        ],
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(8),
+                                          child: CircleAvatar(
+                                            radius: 7,
+                                            backgroundColor:
+                                                switch (card['request_status']) {
+                                                  'confirmed' => Colors.green,
+                                                  'not_confirmed' =>
+                                                    Colors.amber,
+                                                  _ => Colors.red,
+                                                },
+                                          ),
+                                        ),
+                                      )
+                                    : const Padding(
+                                        padding: EdgeInsets.all(8),
+                                        child: CircleAvatar(
+                                          radius: 7,
+                                          backgroundColor: Colors.grey,
+                                        ),
+                                      ),
                                 title: Text(supplierName),
                                 subtitle: Text(
-                                  '$productsCount товаров на ${warehouses.length} ${_warehouseWord(warehouses.length)} • ${hasSupplierCard ? _requestStatusLabel(card['request_status']) : 'Поставщик не назначен'} • ${_dateLabel(DateTime.tryParse(card['supplier_calendar_date'] as String? ?? '') ?? _selectedDate)}\n${estimatedCost == null ? 'Ориентировочная стоимость: нет данных о закупочной цене' : 'Ориентировочная стоимость: ~${_formatMoney(estimatedCost)} ₽'}',
+                                  '$productsCount товаров • ${warehouses.length} ${_warehouseWord(warehouses.length)} • ${estimatedCost == null ? 'нет оценки' : '~${_formatMoney(estimatedCost)} ₽'}',
                                 ),
                                 children: [
                                   if (!hasSupplierCard)
@@ -781,20 +851,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       12,
                                       8,
                                     ),
-                                    child: Wrap(
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      spacing: 8,
-                                      runSpacing: 4,
+                                    child: Row(
                                       children: [
-                                        Text(
-                                          'Поставка: ${_dateLabel(DateTime.tryParse(card['supplier_calendar_date'] as String? ?? '') ?? _selectedDate)}',
-                                        ),
-                                        if (hasSupplierCard)
-                                          IconButton(
-                                            tooltip: 'Изменить дату поставки',
-                                            onPressed: () =>
-                                                _changeSupplierCardDate(
+                                        InkWell(
+                                          onTap: hasSupplierCard
+                                              ? () => _changeSupplierCardDate(
                                                   card['supplier_card_id']
                                                       as int,
                                                   DateTime.tryParse(
@@ -803,47 +864,39 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                             '',
                                                       ) ??
                                                       _selectedDate,
-                                                ),
-                                            icon: const Icon(
-                                              Icons.edit_calendar,
+                                                )
+                                              : null,
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 8,
+                                              horizontal: 4,
+                                            ),
+                                            child: Text(
+                                              _dateLabel(
+                                                DateTime.tryParse(
+                                                      card['supplier_calendar_date']
+                                                              as String? ??
+                                                          '',
+                                                    ) ??
+                                                    _selectedDate,
+                                              ),
+                                              style: TextStyle(
+                                                color: hasSupplierCard
+                                                    ? Theme.of(context)
+                                                          .colorScheme
+                                                          .primary
+                                                    : Theme.of(context)
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
+                                                fontWeight: FontWeight.w500,
+                                              ),
                                             ),
                                           ),
-                                        if (hasSupplierCard)
-                                          DropdownButton<String>(
-                                            value:
-                                                card['request_status']
-                                                    as String? ??
-                                                'not_sent',
-                                            underline: const SizedBox.shrink(),
-                                            items: const [
-                                              DropdownMenuItem(
-                                                value: 'not_sent',
-                                                child: Text(
-                                                  'Заявка не отправлена',
-                                                ),
-                                              ),
-                                              DropdownMenuItem(
-                                                value: 'not_confirmed',
-                                                child: Text(
-                                                  'Заявка не подтверждена',
-                                                ),
-                                              ),
-                                              DropdownMenuItem(
-                                                value: 'confirmed',
-                                                child: Text(
-                                                  'Заявка подтверждена',
-                                                ),
-                                              ),
-                                            ],
-                                            onChanged: (value) {
-                                              if (value != null)
-                                                _changeSupplierCardStatus(
-                                                  card['supplier_card_id']
-                                                      as int,
-                                                  value,
-                                                );
-                                            },
-                                          ),
+                                        ),
+                                        const Spacer(),
                                         if ((card['supplier_phone']
                                                 ?.toString()
                                                 .trim()
@@ -851,20 +904,40 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             false))
                                           IconButton(
                                             tooltip: 'Позвонить поставщику',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            constraints:
+                                                const BoxConstraints.tightFor(
+                                                  width: 36,
+                                                  height: 36,
+                                                ),
+                                            padding: EdgeInsets.zero,
                                             onPressed: () => _callSupplier(
                                               card['supplier_phone']
                                                   ?.toString(),
                                             ),
                                             icon: const Icon(
                                               Icons.call_outlined,
+                                              size: 20,
                                             ),
                                           ),
                                         if (hasSupplierCard)
                                           IconButton(
                                             tooltip: 'Поделиться заявкой',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            constraints:
+                                                const BoxConstraints.tightFor(
+                                                  width: 36,
+                                                  height: 36,
+                                                ),
+                                            padding: EdgeInsets.zero,
                                             onPressed: () =>
                                                 _shareSupplierCard(card),
-                                            icon: const Icon(Icons.share),
+                                            icon: const Icon(
+                                              Icons.share,
+                                              size: 20,
+                                            ),
                                           ),
                                       ],
                                     ),
@@ -926,33 +999,44 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             ),
                                             child: ListTile(
                                               dense: true,
-                                              title: Text(
-                                                line['product_name_snapshot']
-                                                    as String,
-                                              ),
-                                              subtitle: Text(
-                                                '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
-                                              ),
-                                              trailing: Row(
-                                                mainAxisSize: MainAxisSize.min,
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              minVerticalPadding: 2,
+                                              title: Row(
                                                 children: [
-                                                  if (line['receipt_status'] ==
-                                                      'accepted')
-                                                    const Icon(
-                                                      Icons.check_circle,
-                                                      color: Colors.green,
-                                                      size: 20,
+                                                  Expanded(
+                                                    child: Text(
+                                                      line['product_name_snapshot']
+                                                          as String,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
                                                     ),
-                                                  if (line['receipt_status'] ==
-                                                      'uncertain')
-                                                    const Icon(
-                                                      Icons.help_outline,
-                                                      color: Colors.orange,
-                                                      size: 20,
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Text(
+                                                    _quantityLabel(
+                                                      line['calendar_quantity'] ??
+                                                          line['display_quantity'] ??
+                                                          line['quantity'],
+                                                      line['calendar_uom_name_snapshot'] ??
+                                                          line['display_uom_name_snapshot'] ??
+                                                          line['uom_name_snapshot'],
                                                     ),
+                                                    maxLines: 1,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .bodySmall,
+                                                  ),
                                                   PopupMenuButton<String>(
                                                     tooltip:
                                                         'Действия с товаром',
+                                                    padding: EdgeInsets.zero,
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                          minWidth: 40,
+                                                          minHeight: 40,
+                                                        ),
                                                     onSelected: (value) =>
                                                         _editProductLine(
                                                           line,
@@ -976,6 +1060,22 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                   ),
                                                 ],
                                               ),
+                                              trailing:
+                                                  line['receipt_status'] ==
+                                                      'accepted'
+                                                  ? const Icon(
+                                                      Icons.check_circle,
+                                                      color: Colors.green,
+                                                      size: 20,
+                                                    )
+                                                  : line['receipt_status'] ==
+                                                        'uncertain'
+                                                  ? const Icon(
+                                                      Icons.help_outline,
+                                                      color: Colors.orange,
+                                                      size: 20,
+                                                    )
+                                                  : null,
                                             ),
                                           ),
                                       ],
@@ -1053,6 +1153,390 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
           ],
         ),
       ),
+    );
+  }
+}
+
+class _QuickRequestDraft {
+  const _QuickRequestDraft({
+    required this.warehouseId,
+    required this.operationType,
+    required this.items,
+  });
+
+  final int warehouseId;
+  final String operationType;
+  final List<Map<String, Object?>> items;
+}
+
+class _QuickCalendarRequestDialog extends StatefulWidget {
+  const _QuickCalendarRequestDialog({required this.references});
+
+  final ReferenceDataRepository references;
+
+  @override
+  State<_QuickCalendarRequestDialog> createState() =>
+      _QuickCalendarRequestDialogState();
+}
+
+class _QuickCalendarRequestDialogState
+    extends State<_QuickCalendarRequestDialog> {
+  final _searchController = TextEditingController();
+  final _selected = <int, Map<String, Object?>>{};
+  final _quantityControllers = <int, TextEditingController>{};
+  List<Map<String, Object?>> _warehouses = [];
+  List<Map<String, Object?>> _candidates = [];
+  int? _warehouseId;
+  String _operationType = 'purchase';
+  bool _loadingWarehouses = true;
+  bool _searching = false;
+  String? _error;
+  int _searchGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWarehouses();
+  }
+
+  Future<void> _loadWarehouses() async {
+    try {
+      final warehouses = await widget.references.warehouses();
+      if (!mounted) return;
+      setState(() {
+        _warehouses = warehouses;
+        _warehouseId = warehouses.isEmpty
+            ? null
+            : warehouses.first['id'] as int;
+        _loadingWarehouses = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingWarehouses = false;
+        _error = 'Не удалось загрузить склады: ' + error.toString();
+      });
+    }
+  }
+
+  Future<void> _searchProducts(String value) async {
+    final generation = ++_searchGeneration;
+    final query = value.trim();
+    final warehouseId = _warehouseId;
+    if (query.length < 2 || warehouseId == null) {
+      if (mounted) {
+        setState(() {
+          _candidates = [];
+          _searching = false;
+        });
+      }
+      return;
+    }
+    final warehouse = _warehouses.firstWhere((row) => row['id'] == warehouseId);
+    final warehouseMoyskladId = warehouse['moysklad_id']?.toString();
+    if (warehouseMoyskladId == null || warehouseMoyskladId.isEmpty) {
+      setState(() {
+        _candidates = [];
+        _searching = false;
+      });
+      return;
+    }
+    setState(() => _searching = true);
+    try {
+      final found = await widget.references.products(
+        search: query,
+        operationFilter: _operationType,
+        warehouseMoyskladId: warehouseMoyskladId,
+      );
+      if (!mounted || generation != _searchGeneration) return;
+      setState(() {
+        _candidates = found;
+        _searching = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted || generation != _searchGeneration) return;
+      setState(() {
+        _candidates = [];
+        _searching = false;
+        _error = 'Ошибка поиска товаров: ' + error.toString();
+      });
+    }
+  }
+
+  void _clearSelection() {
+    for (final controller in _quantityControllers.values) {
+      controller.dispose();
+    }
+    _quantityControllers.clear();
+    _selected.clear();
+  }
+
+  void _addProduct(Map<String, Object?> product) {
+    final id = product['id'] as int?;
+    if (id == null || _selected.containsKey(id)) return;
+    setState(() {
+      _selected[id] = product;
+      _quantityControllers[id] = TextEditingController(text: '1');
+      _error = null;
+    });
+  }
+
+  void _removeProduct(int id) {
+    _quantityControllers.remove(id)?.dispose();
+    setState(() => _selected.remove(id));
+  }
+
+  void _submit() {
+    if (_warehouseId == null || _selected.isEmpty) {
+      setState(() => _error = 'Выберите склад и добавьте товары.');
+      return;
+    }
+    final items = <Map<String, Object?>>[];
+    for (final id in _selected.keys) {
+      final raw = _quantityControllers[id]!.text.trim().replaceAll(',', '.');
+      final quantity = double.tryParse(raw);
+      if (quantity == null || !quantity.isFinite || quantity <= 0) {
+        setState(() {
+          _error = 'Укажите корректное количество для каждого товара.';
+        });
+        return;
+      }
+      items.add({'product_id': id, 'quantity': quantity});
+    }
+    Navigator.of(context).pop(
+      _QuickRequestDraft(
+        warehouseId: _warehouseId!,
+        operationType: _operationType,
+        items: items,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    for (final controller in _quantityControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Добавить заявку'),
+      content: SizedBox(
+        width: 520,
+        height: 540,
+        child: _loadingWarehouses
+            ? const Center(child: CircularProgressIndicator())
+            : _warehouses.isEmpty
+            ? const Center(child: Text('Нет доступных складов'))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: _warehouseId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Склад'),
+                          items: _warehouses
+                              .map(
+                                (warehouse) => DropdownMenuItem<int>(
+                                  value: warehouse['id'] as int,
+                                  child: Text(
+                                    warehouse['name']?.toString() ?? '',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) {
+                            setState(() {
+                              _warehouseId = value;
+                              _candidates = [];
+                              _clearSelection();
+                              _error = null;
+                            });
+                            _searchProducts(_searchController.text);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      SizedBox(
+                        width: 125,
+                        child: DropdownButtonFormField<String>(
+                          value: _operationType,
+                          decoration: const InputDecoration(
+                            labelText: 'Раздел',
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'purchase',
+                              child: Text('Закупка'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'order',
+                              child: Text('Заказ'),
+                            ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            setState(() {
+                              _operationType = value;
+                              _candidates = [];
+                              _clearSelection();
+                              _error = null;
+                            });
+                            _searchProducts(_searchController.text);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _searchController,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Поиск товаров от двух символов',
+                    ),
+                    onChanged: _searchProducts,
+                  ),
+                  if (_searching) const LinearProgressIndicator(),
+                  const SizedBox(height: 4),
+                  Expanded(
+                    child: _candidates.isEmpty
+                        ? Center(
+                            child: Text(
+                              _searchController.text.trim().length < 2
+                                  ? 'Введите название товара'
+                                  : 'Ничего не найдено',
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: _candidates.length,
+                            itemBuilder: (context, index) {
+                              final product = _candidates[index];
+                              final productId = product['id'] as int?;
+                              final alreadyAdded =
+                                  productId != null &&
+                                  _selected.containsKey(productId);
+                              return ListTile(
+                                dense: true,
+                                title: Text(
+                                  product['name']?.toString() ?? '',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  [
+                                        product['uom_name']?.toString() ?? '',
+                                        product['supplier_name']?.toString() ??
+                                            '',
+                                      ]
+                                      .where((part) => part.isNotEmpty)
+                                      .join(' • '),
+                                ),
+                                trailing: IconButton(
+                                  tooltip: alreadyAdded
+                                      ? 'Уже добавлен'
+                                      : 'Добавить товар',
+                                  onPressed: alreadyAdded
+                                      ? null
+                                      : () => _addProduct(product),
+                                  icon: Icon(
+                                    alreadyAdded
+                                        ? Icons.check
+                                        : Icons.add_circle_outline,
+                                  ),
+                                ),
+                                onTap: alreadyAdded
+                                    ? null
+                                    : () => _addProduct(product),
+                              );
+                            },
+                          ),
+                  ),
+                  if (_selected.isNotEmpty) ...[
+                    const Divider(),
+                    Text(
+                      'В заявке: ' + _selected.length.toString(),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    SizedBox(
+                      height: 142,
+                      child: ListView(
+                        children: [
+                          for (final entry in _selected.entries)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    entry.value['name']?.toString() ?? '',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 82,
+                                  child: TextField(
+                                    controller: _quantityControllers[entry.key],
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.allow(
+                                        RegExp(r'[0-9.,]'),
+                                      ),
+                                    ],
+                                    textAlign: TextAlign.end,
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      suffixText: entry.value['uom_name']
+                                          ?.toString(),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Убрать товар',
+                                  onPressed: () => _removeProduct(entry.key),
+                                  icon: const Icon(Icons.close, size: 18),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton.icon(
+          onPressed: _selected.isEmpty ? null : _submit,
+          icon: const Icon(Icons.add),
+          label: const Text('Создать'),
+        ),
+      ],
     );
   }
 }
@@ -1649,27 +2133,45 @@ class _CalendarDay extends StatelessWidget {
 }
 
 class _CalendarTotals extends StatelessWidget {
-  const _CalendarTotals({
-    required this.purchaseLines,
-    required this.orderLines,
-  });
+  const _CalendarTotals({required this.lines});
 
-  final List<Map<String, Object?>> purchaseLines;
-  final List<Map<String, Object?>> orderLines;
+  final List<Map<String, Object?>> lines;
 
   @override
   Widget build(BuildContext context) {
+    final groups = <String, List<Map<String, Object?>>>{};
+    for (final line in lines) {
+      final rawName = line['payment_method_name']?.toString().trim() ?? '';
+      final name = rawName.isEmpty ? 'Без способа оплаты' : rawName;
+      groups.putIfAbsent(name, () => []).add(line);
+    }
+    final sortedNames = groups.keys.toList()
+      ..sort((a, b) {
+        if (a == 'Без способа оплаты') return 1;
+        if (b == 'Без способа оплаты') return -1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
+    if (groups.isEmpty) return const SizedBox.shrink();
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Общий итог', style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              'По способам оплаты',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             const SizedBox(height: 6),
-            _totalRow(context, 'Закупка', purchaseLines),
-            const SizedBox(height: 4),
-            _totalRow(context, 'Заказ', orderLines),
+            for (var index = 0; index < sortedNames.length; index++) ...[
+              if (index > 0) const SizedBox(height: 4),
+              _totalRow(
+                context,
+                sortedNames[index],
+                groups[sortedNames[index]]!,
+              ),
+            ],
           ],
         ),
       ),
@@ -1682,20 +2184,18 @@ class _CalendarTotals extends StatelessWidget {
     List<Map<String, Object?>> lines,
   ) {
     final estimate = _estimateCost(lines);
-    final amount = lines.isEmpty
-        ? '—'
-        : estimate.missingPrices == 0
-        ? '${_formatMoney(estimate.amount)} ₽'
+    final amount = estimate.missingPrices == 0
+        ? _formatMoney(estimate.amount) + ' ₽'
         : estimate.amount == 0
-        ? 'нет цены по ${estimate.missingPrices} поз.'
-        : '${_formatMoney(estimate.amount)} ₽ + ${estimate.missingPrices} поз. без цены';
+        ? 'нет цены по ' + estimate.missingPrices.toString() + ' поз.'
+        : _formatMoney(estimate.amount) +
+              ' ₽ + ' +
+              estimate.missingPrices.toString() +
+              ' поз. без цены';
     return Row(
       children: [
         Expanded(
-          child: Text(
-            '$label — общая сумма:',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
+          child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
         ),
         Flexible(
           child: Align(

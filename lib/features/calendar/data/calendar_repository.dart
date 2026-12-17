@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
@@ -293,6 +294,141 @@ class CalendarRepository {
     ''',
         [cardId],
       );
+    });
+  }
+
+  Future<int> createQuickRequest({
+    required DateTime date,
+    required String operationType,
+    required int warehouseId,
+    required List<Map<String, Object?>> items,
+  }) {
+    return _guard('Создание заявки из календаря', () async {
+      if (!{'purchase', 'order'}.contains(operationType)) {
+        throw ArgumentError.value(operationType, 'operationType');
+      }
+      if (items.isEmpty) throw ArgumentError('Добавьте хотя бы один товар.');
+
+      final quantities = <int, double>{};
+      for (final item in items) {
+        final productId = item['product_id'] as int?;
+        final quantity = (item['quantity'] as num?)?.toDouble();
+        if (productId == null ||
+            quantity == null ||
+            !quantity.isFinite ||
+            quantity <= 0) {
+          throw ArgumentError('Проверьте товары и их количество.');
+        }
+        if (quantities.containsKey(productId)) {
+          throw ArgumentError('Один и тот же товар добавлен несколько раз.');
+        }
+        quantities[productId] = quantity;
+      }
+
+      final db = await database.database;
+      return db.transaction((txn) async {
+        final warehouses = await txn.query(
+          'warehouses',
+          columns: ['id', 'moysklad_id', 'name'],
+          where: 'id=? AND is_present=1 AND is_archived=0',
+          whereArgs: [warehouseId],
+          limit: 1,
+        );
+        if (warehouses.isEmpty) {
+          throw StateError('Склад не найден или архивирован.');
+        }
+        final warehouse = warehouses.single;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final operationId = await txn.insert('business_operations', {
+          'operation_uid':
+              'calendar-quick-' +
+              DateTime.now().microsecondsSinceEpoch.toString(),
+          'operation_type': operationType,
+          'business_status': 'completed',
+          'payload_json': jsonEncode({'source': 'calendar_quick_add'}),
+          'calendar_date': _dateKey(date),
+          'created_at': now,
+          'updated_at': now,
+        });
+
+        final supplierIds = <int>{};
+        final operationFlag = operationType == 'purchase'
+            ? 'is_purchase'
+            : 'is_order';
+        for (final entry in quantities.entries) {
+          final products = await txn.rawQuery(
+            '''
+            SELECT p.id,p.moysklad_id,p.name,p.uom_name,
+                   psa.storage_location_id,sl.name AS storage_location_name,
+                   s.id AS supplier_id,s.name AS supplier_name
+            FROM products p
+            LEFT JOIN product_supplier_assignments psp ON psp.product_id=p.id
+            LEFT JOIN suppliers s ON s.id=psp.supplier_id
+            LEFT JOIN product_storage_assignments psa
+              ON psa.product_id=p.id AND psa.warehouse_id=?
+            LEFT JOIN storage_locations sl
+              ON sl.id=psa.storage_location_id AND sl.is_active=1
+            WHERE p.id=? AND p.$operationFlag=1
+              AND p.is_archived=0 AND p.is_present=1
+              AND (
+                (psa.id IS NOT NULL AND sl.id IS NOT NULL)
+                OR (
+                  NOT EXISTS (
+                    SELECT 1 FROM product_storage_assignments any_assignment
+                    WHERE any_assignment.product_id=p.id
+                  )
+                  AND EXISTS (
+                    SELECT 1 FROM product_warehouse_stock pws
+                    WHERE pws.product_id=p.id AND pws.warehouse_moysklad_id=?
+                  )
+                )
+              )
+            LIMIT 1
+          ''',
+            [warehouseId, entry.key, warehouse['moysklad_id']],
+          );
+          if (products.isEmpty) {
+            throw StateError(
+              'Товар с ID ' +
+                  entry.key.toString() +
+                  ' недоступен для выбранного склада или типа заявки.',
+            );
+          }
+          final product = products.single;
+          final supplierId = product['supplier_id'] as int?;
+          final supplierName = product['supplier_name'] as String?;
+          await txn.insert('business_operation_lines', {
+            'operation_id': operationId,
+            'product_id': product['id'],
+            'product_moysklad_id_snapshot': product['moysklad_id'],
+            'product_name_snapshot': product['name'],
+            'quantity': entry.value,
+            'display_quantity': entry.value,
+            'uom_name_snapshot': product['uom_name'] ?? 'Не указано',
+            'display_uom_name_snapshot': product['uom_name'] ?? 'Не указано',
+            'conversion_factor_snapshot': 1,
+            'warehouse_id': warehouseId,
+            'warehouse_name_snapshot': warehouse['name'],
+            'storage_location_id': product['storage_location_id'],
+            'storage_location_name_snapshot': product['storage_location_name'],
+            'supplier_id': supplierId,
+            'supplier_name_snapshot': supplierName,
+          });
+          if (supplierId != null) {
+            supplierIds.add(supplierId);
+          }
+        }
+
+        for (final supplierId in supplierIds) {
+          await txn.insert('business_operation_supplier_cards', {
+            'operation_id': operationId,
+            'supplier_id': supplierId,
+            'calendar_date': _dateKey(date),
+            'request_status': 'not_sent',
+          });
+        }
+        return operationId;
+      });
     });
   }
 

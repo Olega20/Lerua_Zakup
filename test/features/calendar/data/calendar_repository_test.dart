@@ -74,6 +74,98 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 30)));
 
+  test(
+    'quick calendar request creates dated lines and supplier card atomically',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final db = await database.database;
+        final warehouseId = await db.insert('warehouses', {
+          'moysklad_id': 'quick-calendar-warehouse',
+          'name': 'Основной склад',
+        });
+        final locationId = await db.insert('storage_locations', {
+          'warehouse_id': warehouseId,
+          'name': 'Основное хранение',
+          'created_at': 1,
+          'updated_at': 1,
+        });
+        final supplierId = await db.insert('suppliers', {
+          'moysklad_id': 'quick-calendar-supplier',
+          'name': 'Поставщик для быстрой заявки',
+        });
+        final productId = await db.insert('products', {
+          'moysklad_id': 'quick-calendar-product',
+          'name': 'Товар для быстрой заявки',
+          'kind': 'product',
+          'uom_name': 'шт',
+          'is_order': 1,
+        });
+        await db.insert('product_storage_assignments', {
+          'product_id': productId,
+          'warehouse_id': warehouseId,
+          'storage_location_id': locationId,
+          'assigned_at': 1,
+        });
+        await db.insert('product_supplier_assignments', {
+          'product_id': productId,
+          'supplier_id': supplierId,
+          'assigned_at': 1,
+        });
+
+        final repository = CalendarRepository(database: database);
+        await expectLater(
+          repository.createQuickRequest(
+            date: DateTime(2026, 12, 21),
+            operationType: 'order',
+            warehouseId: warehouseId,
+            items: [
+              {'product_id': productId, 'quantity': 1},
+              {'product_id': productId + 999, 'quantity': 1},
+            ],
+          ),
+          throwsA(isA<StateError>()),
+        );
+        expect(await db.query('business_operations'), isEmpty);
+
+        final operationId = await repository.createQuickRequest(
+          date: DateTime(2026, 12, 21),
+          operationType: 'order',
+          warehouseId: warehouseId,
+          items: [
+            {'product_id': productId, 'quantity': 3.5},
+          ],
+        );
+
+        final rows = await repository.operationsForDate(DateTime(2026, 12, 21));
+        expect(rows, hasLength(1));
+        expect(rows.single['operation_id'], operationId);
+        expect(rows.single['operation_type'], 'order');
+        expect(rows.single['calendar_date'], '2026-12-21');
+        expect(
+          rows.single['product_name_snapshot'],
+          'Товар для быстрой заявки',
+        );
+        expect(rows.single['calendar_quantity'], 3.5);
+        expect(rows.single['warehouse_name_snapshot'], 'Основной склад');
+        expect(rows.single['supplier_id'], supplierId);
+        expect(rows.single['request_status'], 'not_sent');
+        expect(
+          await repository.linesForSupplierCard(
+            rows.single['supplier_card_id'] as int,
+          ),
+          hasLength(1),
+        );
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
   test('receiving marks only selected purchase/order lines and preserves unreceived lines', () async {
     final database = AppDatabase(
       databaseFactory: databaseFactoryFfi,
