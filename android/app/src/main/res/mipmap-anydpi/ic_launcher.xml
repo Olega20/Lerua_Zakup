@@ -10,14 +10,14 @@
         android:strokeWidth="22"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M151,78 C151,64 162,53 176,53 L336,53 C350,53 361,64 361,78 L361,434 C361,448 350,459 336,459 L176,459 C162,459 151,448 151,434 Z" />
+        android:pathData="M160,106 C160,96 168,88 178,88 L334,88 C344,88 352,96 352,106 L352,406 C352,416 344,424 334,424 L178,424 C168,424 160,416 160,406 Z" />
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="#2563EB"
         android:strokeWidth="18"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M190,126 L322,126 L322,390 L190,390 Z" />
+        android:pathData="M190,135 L322,135 L322,377 L190,377 Z" />
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="#2563EB"

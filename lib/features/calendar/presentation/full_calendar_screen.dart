@@ -786,7 +786,13 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   .add(line);
                             }
                             return Card(
+                              clipBehavior: Clip.antiAlias,
                               child: ExpansionTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                tilePadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
                                 initiallyExpanded: false,
                                 leading: const Icon(Icons.swap_horiz),
                                 title: Text('Перемещение → $destination'),
@@ -865,6 +871,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   .add(line);
                             }
                             return Card(
+                              clipBehavior: Clip.antiAlias,
                               child: ExpansionTile(
                                 initiallyExpanded: false,
                                 trailing: const Icon(Icons.expand_more),
@@ -1240,6 +1247,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           receivedLines,
                         ).entries)
                           Card(
+                              clipBehavior: Clip.antiAlias,
                             child: ExpansionTile(
                               key: PageStorageKey(
                                 'received-${receivedGroup.key}',
@@ -2043,6 +2051,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                               .toString();
                       final active = activeIndex == index;
                       return Card(
+                              clipBehavior: Clip.antiAlias,
                         key: lineKeys[index],
                         margin: const EdgeInsets.symmetric(vertical: 5),
                         child: Padding(
@@ -2339,6 +2348,7 @@ class _CalendarTotals extends StatelessWidget {
     if (groups.isEmpty) return const SizedBox.shrink();
 
     return Card(
+                              clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
