@@ -169,6 +169,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Нет операций за этот день'), findsOneWidget);
+    final selectedDate = tester.getRect(
+      find.byKey(const ValueKey('calendar-date-2026-11-19')),
+    );
+    final divider = tester.getRect(find.byType(Divider).first);
+    expect(divider.top - selectedDate.bottom, greaterThanOrEqualTo(8));
   });
 
   testWidgets('shows weekday headings and one compact week row by default', (
@@ -539,6 +544,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Поставщик'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Основной склад'));
       await tester.pumpAndSettle();
 
       expect(find.text('2 позиции'), findsOneWidget);
