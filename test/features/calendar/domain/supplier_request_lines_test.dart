@@ -101,10 +101,9 @@ void main() {
         lines.map((line) => line['warehouse_moysklad_id_snapshot']).toSet(),
         {'warehouse-a'},
       );
-      expect(
-        lines.map((line) => line['warehouse_name_snapshot']).toSet(),
-        {'warehouse A'},
-      );
+      expect(lines.map((line) => line['warehouse_name_snapshot']).toSet(), {
+        'warehouse A',
+      });
       // All selected requests go to one receipt warehouse, regardless of
       // source operation or local storage location.
       expect(lines.first['storage_location_id'], 100);
