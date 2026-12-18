@@ -86,7 +86,7 @@ void main() {
           'value': '1',
           'updated_at': 1,
         });
-      }, component: 'РџРµСЂРІР°СЏ Р·Р°РїРёСЃСЊ');
+      }, component: 'First write');
       await entered.future;
       final second = app.runTransaction(db, (txn) async {
         await txn.insert('app_settings', {
@@ -94,8 +94,8 @@ void main() {
           'value': '1',
           'updated_at': 2,
         });
-      }, component: 'Р’С‚РѕСЂР°СЏ Р·Р°РїРёСЃСЊ');
-      expect(app.activity.value.activeOperation, 'РџРµСЂРІР°СЏ Р·Р°РїРёСЃСЊ');
+      }, component: 'Second write');
+      expect(app.activity.value.activeOperation, 'First write');
       expect(app.activity.value.waitingCount, 1);
       release.complete();
       await Future.wait([first, second]);

@@ -15,9 +15,8 @@ class AppSqliteActivityBar extends StatelessWidget {
       final theme = Theme.of(context);
       final busy = activity.isBusy;
       final label = busy
-          ? (activity.activeOperation ??
-                'РћР¶РёРґР°РЅРёРµ РґРѕСЃС‚СѓРїР° Рє Р±Р°Р·Рµ')
-          : 'Р‘Р°Р·Р° РґР°РЅРЅС‹С… СЃРІРѕР±РѕРґРЅР°';
+          ? (activity.activeOperation ?? 'Ожидание доступа к базе')
+          : 'База данных свободна';
       return Material(
         color: theme.colorScheme.surface,
         child: Column(
@@ -53,14 +52,14 @@ class AppSqliteActivityBar extends StatelessWidget {
                   ),
                   if (activity.waitingCount > 0)
                     Text(
-                      'Р’ РѕС‡РµСЂРµРґРё: ' + activity.waitingCount.toString(),
+                      'В очереди: ' + activity.waitingCount.toString(),
                       style: theme.textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     )
                   else if (!busy)
                     Text(
-                      '0 Р·Р°РґР°С‡',
+                      '0 задач',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.secondary,
                       ),

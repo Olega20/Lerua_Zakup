@@ -42,7 +42,7 @@ class AppDatabase {
   Future<sqflite.Database> get database => _pending ??= _openTracked();
 
   Future<sqflite.Database> _openTracked() async {
-    _publishActivity('РџРѕРґРіРѕС‚РѕРІРєР° Р±Р°Р·С‹ РґР°РЅРЅС‹С…');
+    _publishActivity('Подготовка базы данных');
     try {
       return await _open();
     } finally {
@@ -102,7 +102,7 @@ class AppDatabase {
   Future<T> runTransaction<T>(
     sqflite.Database db,
     Future<T> Function(sqflite.Transaction txn) action, {
-    String component = '\u{0420}\u{2014}\u{0420}\u{00b0}\u{0420}\u{0457}\u{0420}\u{0451}\u{0421}\u{0403}\u{0421}\u{040a}\u{0020}\u{0420}\u{0406}\u{0020}\u{0420}\u{00b1}\u{0420}\u{00b0}\u{0420}\u{00b7}\u{0421}\u{0453}\u{0020}\u{0420}\u{0491}\u{0420}\u{00b0}\u{0420}\u{0405}\u{0420}\u{0405}\u{0421}\u{2039}\u{0421}\u{2026}',
+    String component = 'Database write',
     int maxRetries = 3,
   }) async {
     _waitingTransactions++;
@@ -639,7 +639,7 @@ class AppDatabase {
   }
 
   Future<sqflite.Database> _openTrackedReplacement() async {
-    _publishActivity('Р’РѕСЃСЃС‚Р°РЅРѕРІР»РµРЅРёРµ Р±Р°Р·С‹ РґР°РЅРЅС‹С…');
+    _publishActivity('Восстановление базы данных');
     try {
       return await _open(recoverInterruptedReplacement: false);
     } finally {

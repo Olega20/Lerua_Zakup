@@ -9,14 +9,14 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: AppSqliteActivityBar(database: database)),
     );
-    expect(find.text('Р‘Р°Р·Р° РґР°РЅРЅС‹С… СЃРІРѕР±РѕРґРЅР°'), findsOneWidget);
+    expect(find.text('База данных свободна'), findsOneWidget);
     database.activity.value = const SqliteActivitySnapshot(
-      activeOperation: 'РЎРѕС…СЂР°РЅРµРЅРёРµ РїСЂРёС‘РјРєРё',
+      activeOperation: 'Сохранение приёмки',
       waitingCount: 2,
     );
     await tester.pump();
-    expect(find.text('РЎРѕС…СЂР°РЅРµРЅРёРµ РїСЂРёС‘РјРєРё'), findsOneWidget);
-    expect(find.text('Р’ РѕС‡РµСЂРµРґРё: 2'), findsOneWidget);
+    expect(find.text('Сохранение приёмки'), findsOneWidget);
+    expect(find.text('В очереди: 2'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     database.activity.dispose();
   });
