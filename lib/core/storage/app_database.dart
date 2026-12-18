@@ -102,7 +102,7 @@ class AppDatabase {
   Future<T> runTransaction<T>(
     sqflite.Database db,
     Future<T> Function(sqflite.Transaction txn) action, {
-    String component = 'Database write',
+    String component = 'Запись в базу данных',
     int maxRetries = 3,
   }) async {
     _waitingTransactions++;
