@@ -33,10 +33,13 @@ class AppDatabase {
   int _waitingTransactions = 0;
 
   void _publishActivity(String? activeOperation) {
-    activity.value = SqliteActivitySnapshot(
+    final snapshot = SqliteActivitySnapshot(
       activeOperation: activeOperation,
       waitingCount: _waitingTransactions,
     );
+    // Database access can begin from a screen's initState while the Navigator
+    // is still building. Notify the global indicator after that build frame.
+    scheduleMicrotask(() => activity.value = snapshot);
   }
 
   Future<sqflite.Database> get database => _pending ??= _openTracked();

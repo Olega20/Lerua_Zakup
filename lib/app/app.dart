@@ -506,7 +506,10 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       },
       child: Column(
         children: [
-          AppSqliteActivityBar(database: _appDatabase),
+          SafeArea(
+            bottom: false,
+            child: AppSqliteActivityBar(database: _appDatabase),
+          ),
           Expanded(
             child: Listener(
               behavior: HitTestBehavior.translucent,

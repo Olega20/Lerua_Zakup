@@ -24,11 +24,11 @@ class AppSqliteActivityBar extends StatelessWidget {
           children: [
             SizedBox(
               height: 3,
-              child: busy
-                  ? const LinearProgressIndicator()
-                  : ColoredBox(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                    ),
+              child: ColoredBox(
+                color: busy
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.surfaceContainerHighest,
+              ),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
