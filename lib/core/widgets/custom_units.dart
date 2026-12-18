@@ -57,7 +57,7 @@ class CustomUnitsRepository {
         '\u041a\u043e\u044d\u0444\u0444\u0438\u0446\u0438\u0435\u043d\u0442 \u0434\u043e\u043b\u0436\u0435\u043d \u0431\u044b\u0442\u044c \u0431\u043e\u043b\u044c\u0448\u0435 \u043d\u0443\u043b\u044f.',
       );
     final db = await database.database;
-    return db.transaction((txn) async {
+    return database.runTransaction(db, (txn) async {
       final now = DateTime.now().millisecondsSinceEpoch;
       await txn.insert('custom_units', {
         'name': normalized,
@@ -125,7 +125,7 @@ class CustomUnitsRepository {
 
   Future<void> setFavorite(int productId, int customUnitId) async {
     final db = await database.database;
-    await db.transaction((txn) async {
+    await database.runTransaction(db, (txn) async {
       await txn.update(
         'product_custom_units',
         {'is_favorite': 0},

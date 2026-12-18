@@ -65,13 +65,45 @@ class AppDatabase {
     }
   }
 
+  /// Executes a write transaction and retries only transient SQLite lock
+  /// failures. The callback must contain database work only: it may be replayed
+  /// after SQLite rejects BEGIN IMMEDIATE before the transaction starts.
+  Future<T> runTransaction<T>(
+    sqflite.Database db,
+    Future<T> Function(sqflite.Transaction txn) action, {
+    String component = 'SQLite transaction',
+    int maxRetries = 3,
+  }) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await db.transaction(action);
+      } catch (error) {
+        final details = error.toString().toUpperCase();
+        final isBusy =
+            details.contains('SQLITE_BUSY') ||
+            details.contains('DATABASE IS LOCKED') ||
+            details.contains('CODE 5');
+        if (!isBusy || attempt >= maxRetries) rethrow;
+        unawaited(
+          EmergencyDiagnosticSink.record(
+            'SQLite transaction retry: $component (${attempt + 1}/$maxRetries)',
+            error,
+          ),
+        );
+        await Future<void>.delayed(
+          Duration(milliseconds: 150 * (1 << attempt)),
+        );
+      }
+    }
+  }
+
   Future<T> trackedTransaction<T>(
     String component,
     Future<T> Function(sqflite.Transaction txn) action, {
     Duration warningThreshold = const Duration(seconds: 2),
   }) => trackOperation(
     component,
-    () async => (await database).transaction(action),
+    () async => runTransaction(await database, action, component: component),
     warningThreshold: warningThreshold,
   );
 
@@ -418,7 +450,7 @@ class AppDatabase {
         );
         if (exists.isNotEmpty) {
           final rows = await old.query('warehouse_log');
-          await target.transaction((txn) async {
+          await runTransaction(target, (txn) async {
             for (final row in rows) {
               await txn.insert('warehouse_log', {
                 'timestamp': row['timestamp'],

@@ -61,7 +61,7 @@ class PurchaseRepository {
       if (selectedLocationIds.isEmpty) {
         throw StateError('Выберите хотя бы одно место хранения.');
       }
-      return await db.transaction((txn) async {
+      return await database.runTransaction(db, (txn) async {
         final existingDrafts = await txn.query(
           'business_operations',
           columns: ['id'],
@@ -158,7 +158,7 @@ class PurchaseRepository {
         throw ArgumentError.value(quantity, 'quantity');
       }
       final db = await _db;
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         final operations = await txn.query(
           'business_operations',
           columns: ['id'],
@@ -235,7 +235,7 @@ class PurchaseRepository {
   Future<void> deletePurchase(int operationId) async {
     try {
       await deleteBusinessOperation(
-        database: await _db,
+        database: database,
         operationId: operationId,
         operationType: 'purchase',
         notFoundMessage: 'Закупка не найдена или её нельзя удалить.',

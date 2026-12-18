@@ -26,7 +26,7 @@ class ApiTaskRepository {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final safeRequest = jsonEncode(_redactMap(request));
     final db = await _db;
-    return db.transaction((txn) async {
+    return _database.runTransaction(db, (txn) async {
       final existing = await txn.query(
         'api_tasks',
         where: 'task_uid = ?',
@@ -82,7 +82,7 @@ class ApiTaskRepository {
   }) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final db = await _db;
-    return db.transaction((txn) async {
+    return _database.runTransaction(db, (txn) async {
       final rows = await txn.rawQuery(
         '''
         SELECT t.* FROM api_tasks t
@@ -169,7 +169,7 @@ class ApiTaskRepository {
         ? ApiTaskStatus.failed
         : status;
     final db = await _db;
-    await db.transaction((txn) async {
+    await _database.runTransaction(db, (txn) async {
       final rows = await txn.query(
         'api_tasks',
         where: 'id = ?',
@@ -277,7 +277,7 @@ class ApiTaskRepository {
   }) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final db = await _db;
-    await db.transaction((txn) async {
+    await _database.runTransaction(db, (txn) async {
       final existing = await txn.query(
         'api_queue_state',
         where: "logical_queue = '__all__'",
@@ -312,7 +312,7 @@ class ApiTaskRepository {
   }) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final db = await _db;
-    await db.transaction((txn) async {
+    await _database.runTransaction(db, (txn) async {
       final rows = await txn.query(
         'api_queue_state',
         where: "logical_queue = '__all__'",
@@ -628,7 +628,7 @@ class ApiTaskRepository {
   Future<int> retryFailed(int taskId, {DateTime Function()? clock}) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final db = await _db;
-    return db.transaction((txn) async {
+    return _database.runTransaction(db, (txn) async {
       final rows = await txn.query(
         'api_tasks',
         where: 'id = ? AND status = ?',
@@ -694,7 +694,7 @@ class ApiTaskRepository {
   }) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final db = await _db;
-    await db.transaction((txn) async {
+    await _database.runTransaction(db, (txn) async {
       final rows = await txn.query(
         'api_tasks',
         where: 'id = ? AND status = ?',
@@ -730,7 +730,7 @@ class ApiTaskRepository {
   }) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final db = await _db;
-    return db.transaction((txn) async {
+    return _database.runTransaction(db, (txn) async {
       final where = logicalQueue == null
           ? "status IN ('pending','retry_wait')"
           : "status IN ('pending','retry_wait') AND logical_queue = ?";
@@ -761,7 +761,7 @@ class ApiTaskRepository {
 
   Future<int> deleteAllTasks() async {
     final db = await _db;
-    return db.transaction((txn) async {
+    return _database.runTransaction(db, (txn) async {
       final countRows = await txn.rawQuery(
         'SELECT COUNT(*) AS count FROM api_tasks',
       );

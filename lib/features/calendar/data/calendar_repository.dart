@@ -77,19 +77,13 @@ class CalendarRepository {
         AND (o.calendar_date=? OR
              (o.calendar_date IS NULL AND DATE('now')=?))
       ''';
-    for (var attempt = 0; ; attempt++) {
-      try {
-        // Keep the insert atomic. Multiple calendar loads may ask for the
-        // same date concurrently, so a conflict is expected and harmless.
-        await db.transaction((txn) => txn.execute(sql, [dateKey, dateKey]));
-        return;
-      } catch (error) {
-        if (!_isSqliteBusy(error) || attempt >= 4) rethrow;
-        await Future<void>.delayed(
-          Duration(milliseconds: 100 * (1 << attempt)),
-        );
-      }
-    }
+    // Keep the insert atomic. Multiple calendar loads may ask for the same
+    // date concurrently, so a conflict is expected and harmless.
+    await database.runTransaction(
+      db,
+      (txn) => txn.execute(sql, [dateKey, dateKey]),
+      component: 'Calendar: materialize supplier cards',
+    );
   }
 
   Future<List<Map<String, Object?>>> operationsForDate(DateTime date) {
@@ -301,24 +295,17 @@ class CalendarRepository {
              org.moysklad_id AS organization_moysklad_id,org.name AS organization_name,
              s.name AS supplier_name
       FROM business_operation_supplier_cards selected
-      JOIN business_operations selected_operation
-        ON selected_operation.id=selected.operation_id
-      JOIN business_operation_supplier_cards c
-        ON c.supplier_id=selected.supplier_id
-       AND c.calendar_date=selected.calendar_date
       JOIN business_operation_lines l
-        ON l.operation_id=c.operation_id AND l.supplier_id=c.supplier_id AND l.quantity > 0
-      JOIN business_operations o ON o.id=l.operation_id
+        ON l.operation_id=selected.operation_id
+       AND l.supplier_id=selected.supplier_id
+       AND l.quantity > 0
+      JOIN business_operations o ON o.id=selected.operation_id
       LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot
       LEFT JOIN products p ON p.id=l.product_id
       LEFT JOIN suppliers s ON s.id=selected.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
       WHERE selected.id=?
-        AND (
-          selected_operation.operation_uid NOT LIKE 'calendar-split-%'
-          OR c.operation_id=selected.operation_id
-        )
       ORDER BY l.warehouse_name_snapshot COLLATE NOCASE,l.product_name_snapshot COLLATE NOCASE
     ''',
         [cardId],
@@ -355,7 +342,7 @@ class CalendarRepository {
       }
 
       final db = await database.database;
-      return db.transaction((txn) async {
+      return database.runTransaction(db, (txn) async {
         final warehouses = await txn.query(
           'warehouses',
           columns: ['id', 'moysklad_id', 'name'],
@@ -467,7 +454,7 @@ class CalendarRepository {
   }) {
     return _guard('Разделение заявки по складам', () async {
       final db = await database.database;
-      return db.transaction((txn) async {
+      return database.runTransaction(db, (txn) async {
         final dateKey = _dateKey(date);
         final cards = await txn.query(
           'business_operation_supplier_cards',
@@ -757,7 +744,7 @@ class CalendarRepository {
               whereArgs: [supplierId, oldCard.first['calendar_date']],
               limit: 1,
             );
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         await txn.update(
           'business_operation_lines',
           {
