@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Keeps every scrollable's content moving as one surface at its boundaries.
 /// Flutter's default Android stretch indicator can visually distort children
