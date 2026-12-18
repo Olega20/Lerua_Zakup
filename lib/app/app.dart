@@ -17,6 +17,7 @@ import '../features/warehouse_log/data/warehouse_log_repository.dart';
 import '../features/warehouse_log/data/warehouse_log_storage.dart';
 import 'app_router.dart';
 import 'app_scroll_behavior.dart';
+import 'app_sqlite_activity_bar.dart';
 import 'app_lifecycle.dart';
 import '../core/notifications/notification_service.dart';
 import '../core/platform/storage_capacity_service.dart';
@@ -503,10 +504,17 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
         _apiManager.onTokenDeleted();
         unawaited(_apiTaskDispatcher.onTokenDeleted());
       },
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _snackbarService.dismiss(),
-        child: child ?? const SizedBox.shrink(),
+      child: Column(
+        children: [
+          AppSqliteActivityBar(database: _appDatabase),
+          Expanded(
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _snackbarService.dismiss(),
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        ],
       ),
     ),
   );

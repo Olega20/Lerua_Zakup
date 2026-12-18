@@ -67,6 +67,47 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
+  test('tracks active and queued write transactions', () async {
+    final directory = await Directory.systemTemp.createTemp('lerua-db-queue-');
+    final path = directory.path + Platform.pathSeparator + 'queue.db';
+    final app = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    try {
+      final db = await app.database;
+      final first = app.runTransaction(db, (txn) async {
+        entered.complete();
+        await release.future;
+        await txn.insert('app_settings', {
+          'key': 'first',
+          'value': '1',
+          'updated_at': 1,
+        });
+      }, component: 'РџРµСЂРІР°СЏ Р·Р°РїРёСЃСЊ');
+      await entered.future;
+      final second = app.runTransaction(db, (txn) async {
+        await txn.insert('app_settings', {
+          'key': 'second',
+          'value': '1',
+          'updated_at': 2,
+        });
+      }, component: 'Р’С‚РѕСЂР°СЏ Р·Р°РїРёСЃСЊ');
+      expect(app.activity.value.activeOperation, 'РџРµСЂРІР°СЏ Р·Р°РїРёСЃСЊ');
+      expect(app.activity.value.waitingCount, 1);
+      release.complete();
+      await Future.wait([first, second]);
+      expect(app.activity.value.isBusy, isFalse);
+      expect(app.activity.value.waitingCount, 0);
+    } finally {
+      if (!release.isCompleted) release.complete();
+      await app.close();
+      await directory.delete(recursive: true);
+    }
+  });
+
   test(
     'upgrades a version 4 database without losing existing products',
     () async {

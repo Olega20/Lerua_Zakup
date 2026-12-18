@@ -1,12 +1,21 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as sqflite;
 
 import '../diagnostics/emergency_diagnostic_sink.dart';
 
 /// Единственная SQLite-база приложения. Модули разделены таблицами и репозиториями.
+class SqliteActivitySnapshot {
+  const SqliteActivitySnapshot({this.activeOperation, this.waitingCount = 0});
+  final String? activeOperation;
+  final int waitingCount;
+  bool get isBusy => activeOperation != null || waitingCount > 0;
+}
+
 class AppDatabase {
   AppDatabase({this.databaseFactory, this.databasePath});
   final sqflite.DatabaseFactory? databaseFactory;
@@ -17,7 +26,29 @@ class AppDatabase {
   AppDatabase atPath(String path) =>
       AppDatabase(databaseFactory: _factory, databasePath: path);
   Future<sqflite.Database>? _pending;
-  Future<sqflite.Database> get database => _pending ??= _open();
+  final ValueNotifier<SqliteActivitySnapshot> activity = ValueNotifier(
+    const SqliteActivitySnapshot(),
+  );
+  Future<void> _transactionTail = Future<void>.value();
+  int _waitingTransactions = 0;
+
+  void _publishActivity(String? activeOperation) {
+    activity.value = SqliteActivitySnapshot(
+      activeOperation: activeOperation,
+      waitingCount: _waitingTransactions,
+    );
+  }
+
+  Future<sqflite.Database> get database => _pending ??= _openTracked();
+
+  Future<sqflite.Database> _openTracked() async {
+    _publishActivity('РџРѕРґРіРѕС‚РѕРІРєР° Р±Р°Р·С‹ РґР°РЅРЅС‹С…');
+    try {
+      return await _open();
+    } finally {
+      _publishActivity(null);
+    }
+  }
 
   /// Runs a database operation with diagnostics that do not write to SQLite.
   /// This is deliberately observational: it never retries or hides lock errors.
@@ -71,29 +102,48 @@ class AppDatabase {
   Future<T> runTransaction<T>(
     sqflite.Database db,
     Future<T> Function(sqflite.Transaction txn) action, {
-    String component = 'SQLite transaction',
+    String component = '\u{0420}\u{2014}\u{0420}\u{00b0}\u{0420}\u{0457}\u{0420}\u{0451}\u{0421}\u{0403}\u{0421}\u{040a}\u{0020}\u{0420}\u{0406}\u{0020}\u{0420}\u{00b1}\u{0420}\u{00b0}\u{0420}\u{00b7}\u{0421}\u{0453}\u{0020}\u{0420}\u{0491}\u{0420}\u{00b0}\u{0420}\u{0405}\u{0420}\u{0405}\u{0421}\u{2039}\u{0421}\u{2026}',
     int maxRetries = 3,
   }) async {
-    for (var attempt = 0; ; attempt++) {
-      try {
-        return await db.transaction(action);
-      } catch (error) {
-        final details = error.toString().toUpperCase();
-        final isBusy =
-            details.contains('SQLITE_BUSY') ||
-            details.contains('DATABASE IS LOCKED') ||
-            details.contains('CODE 5');
-        if (!isBusy || attempt >= maxRetries) rethrow;
-        unawaited(
-          EmergencyDiagnosticSink.record(
-            'SQLite transaction retry: $component (${attempt + 1}/$maxRetries)',
-            error,
-          ),
-        );
-        await Future<void>.delayed(
-          Duration(milliseconds: 150 * (1 << attempt)),
-        );
+    _waitingTransactions++;
+    _publishActivity(activity.value.activeOperation);
+    final previous = _transactionTail;
+    final turn = Completer<void>();
+    _transactionTail = turn.future;
+    await previous;
+    _waitingTransactions--;
+    _publishActivity(component);
+    try {
+      for (var attempt = 0; ; attempt++) {
+        try {
+          return await db.transaction(action);
+        } catch (error) {
+          final details = error.toString().toUpperCase();
+          final isBusy =
+              details.contains('SQLITE_BUSY') ||
+              details.contains('DATABASE IS LOCKED') ||
+              details.contains('CODE 5');
+          if (!isBusy || attempt >= maxRetries) rethrow;
+          unawaited(
+            EmergencyDiagnosticSink.record(
+              'SQLite transaction retry: ' +
+                  component +
+                  ' (' +
+                  (attempt + 1).toString() +
+                  '/' +
+                  maxRetries.toString() +
+                  ')',
+              error,
+            ),
+          );
+          await Future<void>.delayed(
+            Duration(milliseconds: 150 * (1 << attempt)),
+          );
+        }
       }
+    } finally {
+      _publishActivity(null);
+      turn.complete();
     }
   }
 
@@ -572,7 +622,7 @@ class AppDatabase {
       await snapshot.rename(currentPath);
       // Do not invoke the public getter here: its recovery hook must treat
       // this in-progress swap as interrupted until the replacement opens.
-      _pending = _open(recoverInterruptedReplacement: false);
+      _pending = _openTrackedReplacement();
       await _pending;
       await marker.delete();
       await _deleteDatabaseSidecars(backupPath);
@@ -585,6 +635,15 @@ class AppDatabase {
       await _deleteDatabaseSidecars(backupPath);
       if (await marker.exists()) await marker.delete();
       rethrow;
+    }
+  }
+
+  Future<sqflite.Database> _openTrackedReplacement() async {
+    _publishActivity('Р’РѕСЃСЃС‚Р°РЅРѕРІР»РµРЅРёРµ Р±Р°Р·С‹ РґР°РЅРЅС‹С…');
+    try {
+      return await _open(recoverInterruptedReplacement: false);
+    } finally {
+      _publishActivity(null);
     }
   }
 
