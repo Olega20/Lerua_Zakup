@@ -364,7 +364,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   Future<void> _openReceivingScreen(List<Map<String, Object?>> lines) async {
     final references = widget.referenceRepository;
     if (references == null || lines.isEmpty) return;
-    final eligible = useFirstAlphabeticalWarehousePerOperation(
+    final eligible = useFirstAlphabeticalWarehouseForReceipt(
       lines
           .where(
             (line) =>

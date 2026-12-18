@@ -45,49 +45,42 @@ bool _usesDisplayUnit(Map<String, Object?> line) {
       displayUnit != baseUnit;
 }
 
-/// For each source operation, route an unsplit multi-warehouse receipt to the
-/// alphabetically first warehouse. Storage locations do not participate:
-/// they are local subdivisions of a warehouse, not separate receipt stores.
-List<Map<String, Object?>> useFirstAlphabeticalWarehousePerOperation(
+/// Routes every line in one unsplit receipt to the alphabetically first
+/// warehouse that actually occurs among the selected request lines.
+/// Warehouses absent from this card are never considered. Storage locations
+/// do not participate because they are subdivisions within a warehouse.
+List<Map<String, Object?>> useFirstAlphabeticalWarehouseForReceipt(
   List<Map<String, Object?>> lines,
 ) {
-  final groups = <Object, List<Map<String, Object?>>>{};
-  for (var index = 0; index < lines.length; index++) {
-    final line = lines[index];
-    final operationId = line['operation_id'];
-    final key = operationId ?? 'line:${line['line_id'] ?? line['id'] ?? index}';
-    groups.putIfAbsent(key, () => []).add(line);
-  }
+  if (lines.isEmpty) return [];
 
-  final result = <Map<String, Object?>>[];
-  for (final operationLines in groups.values) {
-    final sorted = [...operationLines]
-      ..sort((a, b) {
-        final aName = (a['warehouse_name_snapshot'] as String? ?? '')
-            .trim()
-            .toLowerCase();
-        final bName = (b['warehouse_name_snapshot'] as String? ?? '')
-            .trim()
-            .toLowerCase();
-        final byName = aName.compareTo(bName);
-        if (byName != 0) return byName;
-        return (a['warehouse_moysklad_id_snapshot'] ?? a['warehouse_id'] ?? '')
-            .toString()
-            .compareTo(
-              (b['warehouse_moysklad_id_snapshot'] ?? b['warehouse_id'] ?? '')
-                  .toString(),
-            );
-      });
-    final selectedWarehouse = sorted.first;
-    for (final line in operationLines) {
-      result.add({
+  final sorted = [...lines]
+    ..sort((a, b) {
+      final aName = (a['warehouse_name_snapshot'] as String? ?? '')
+          .trim()
+          .toLowerCase();
+      final bName = (b['warehouse_name_snapshot'] as String? ?? '')
+          .trim()
+          .toLowerCase();
+      final byName = aName.compareTo(bName);
+      if (byName != 0) return byName;
+      return (a['warehouse_moysklad_id_snapshot'] ?? a['warehouse_id'] ?? '')
+          .toString()
+          .compareTo(
+            (b['warehouse_moysklad_id_snapshot'] ?? b['warehouse_id'] ?? '')
+                .toString(),
+          );
+    });
+  final selectedWarehouse = sorted.first;
+
+  return [
+    for (final line in lines)
+      {
         ...line,
         'warehouse_id': selectedWarehouse['warehouse_id'],
         'warehouse_name_snapshot': selectedWarehouse['warehouse_name_snapshot'],
         'warehouse_moysklad_id_snapshot':
             selectedWarehouse['warehouse_moysklad_id_snapshot'],
-      });
-    }
-  }
-  return result;
+      },
+  ];
 }
