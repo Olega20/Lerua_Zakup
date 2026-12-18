@@ -95,10 +95,12 @@ void main() {
           'updated_at': 2,
         });
       }, component: 'Second write');
+      await Future<void>.delayed(Duration.zero);
       expect(app.activity.value.activeOperation, 'First write');
       expect(app.activity.value.waitingCount, 1);
       release.complete();
       await Future.wait([first, second]);
+      await Future<void>.delayed(Duration.zero);
       expect(app.activity.value.isBusy, isFalse);
       expect(app.activity.value.waitingCount, 0);
     } finally {
