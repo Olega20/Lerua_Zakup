@@ -1,18 +1,18 @@
 import 'dart:convert';
 
-import 'package:sqflite/sqflite.dart';
+import '../../../core/storage/app_database.dart';
 
 /// Deletes the editable operation while retaining its warehouse-journal record.
 /// The operation and its lines are snapshotted before the FK cascade removes
 /// them. The journal entry is detached from the operation and receives an
 /// explicit deletion event in the same SQLite transaction.
 Future<void> deleteBusinessOperation({
-  required Database database,
+  required AppDatabase database,
   required int operationId,
   required String operationType,
   required String notFoundMessage,
 }) async {
-  await database.transaction((txn) async {
+  await database.runTransaction(await database.database, (txn) async {
     final operations = await txn.query(
       'business_operations',
       where: "id = ? AND operation_type = ? AND business_status IN ('draft', 'completed')",

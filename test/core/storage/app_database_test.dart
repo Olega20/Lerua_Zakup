@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,107 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
+
+  test(
+    'write transaction retries SQLITE_BUSY until the competing writer releases',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('lerua-db-busy-');
+      final path = '${directory.path}${Platform.pathSeparator}busy.db';
+      final first = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: path,
+      );
+      final second = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: path,
+      );
+      final releaseWriter = Completer<void>();
+      try {
+        final firstDb = await first.database;
+        final secondDb = await second.database;
+        // Force BEGIN IMMEDIATE to fail immediately so this test exercises
+        // AppDatabase's retry loop rather than SQLite's native busy timeout.
+        await firstDb.execute('PRAGMA busy_timeout = 0');
+        final writer = secondDb.transaction((txn) async {
+          await txn.insert('app_settings', {
+            'key': 'busy_writer_lock',
+            'value': '1',
+            'updated_at': 1,
+          });
+          await releaseWriter.future;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final release = Future<void>.delayed(const Duration(milliseconds: 250))
+            .then((_) {
+              if (!releaseWriter.isCompleted) releaseWriter.complete();
+            });
+        await first.runTransaction(firstDb, (txn) async {
+          await txn.insert('app_settings', {
+            'key': 'busy_retry_succeeded',
+            'value': '1',
+            'updated_at': 2,
+          });
+        }, component: 'test: busy retry');
+        await release;
+        await writer;
+        final rows = await firstDb.query(
+          'app_settings',
+          where: 'key=?',
+          whereArgs: ['busy_retry_succeeded'],
+        );
+        expect(rows, hasLength(1));
+      } finally {
+        if (!releaseWriter.isCompleted) releaseWriter.complete();
+        await first.close();
+        await second.close();
+        await directory.delete(recursive: true);
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  test('tracks active and queued write transactions', () async {
+    final directory = await Directory.systemTemp.createTemp('lerua-db-queue-');
+    final path = directory.path + Platform.pathSeparator + 'queue.db';
+    final app = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: path,
+    );
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    try {
+      final db = await app.database;
+      final first = app.runTransaction(db, (txn) async {
+        entered.complete();
+        await release.future;
+        await txn.insert('app_settings', {
+          'key': 'first',
+          'value': '1',
+          'updated_at': 1,
+        });
+      }, component: 'First write');
+      await entered.future;
+      final second = app.runTransaction(db, (txn) async {
+        await txn.insert('app_settings', {
+          'key': 'second',
+          'value': '1',
+          'updated_at': 2,
+        });
+      }, component: 'Second write');
+      await Future<void>.delayed(Duration.zero);
+      expect(app.activity.value.activeOperation, 'First write');
+      expect(app.activity.value.waitingCount, 1);
+      release.complete();
+      await Future.wait([first, second]);
+      await Future<void>.delayed(Duration.zero);
+      expect(app.activity.value.isBusy, isFalse);
+      expect(app.activity.value.waitingCount, 0);
+    } finally {
+      if (!release.isCompleted) release.complete();
+      await app.close();
+      await directory.delete(recursive: true);
+    }
+  });
 
   test(
     'upgrades a version 4 database without losing existing products',

@@ -32,7 +32,7 @@ class SqfliteWarehouseLogStorage implements WarehouseLogStorage {
   Future<void> insert(WarehouseLogEntry entry, {required int limit}) async {
     try {
       final db = await _db;
-      await db.transaction((txn) async {
+      await _appDatabase.runTransaction(db, (txn) async {
         await txn.insert('warehouse_log', {
           'timestamp': entry.timestamp.millisecondsSinceEpoch,
           'level': entry.level.name,

@@ -44,3 +44,43 @@ bool _usesDisplayUnit(Map<String, Object?> line) {
       displayUnit.isNotEmpty &&
       displayUnit != baseUnit;
 }
+
+/// Routes every line in one unsplit receipt to the alphabetically first
+/// warehouse that actually occurs among the selected request lines.
+/// Warehouses absent from this card are never considered. Storage locations
+/// do not participate because they are subdivisions within a warehouse.
+List<Map<String, Object?>> useFirstAlphabeticalWarehouseForReceipt(
+  List<Map<String, Object?>> lines,
+) {
+  if (lines.isEmpty) return [];
+
+  final sorted = [...lines]
+    ..sort((a, b) {
+      final aName = (a['warehouse_name_snapshot'] as String? ?? '')
+          .trim()
+          .toLowerCase();
+      final bName = (b['warehouse_name_snapshot'] as String? ?? '')
+          .trim()
+          .toLowerCase();
+      final byName = aName.compareTo(bName);
+      if (byName != 0) return byName;
+      return (a['warehouse_moysklad_id_snapshot'] ?? a['warehouse_id'] ?? '')
+          .toString()
+          .compareTo(
+            (b['warehouse_moysklad_id_snapshot'] ?? b['warehouse_id'] ?? '')
+                .toString(),
+          );
+    });
+  final selectedWarehouse = sorted.first;
+
+  return [
+    for (final line in lines)
+      {
+        ...line,
+        'warehouse_id': selectedWarehouse['warehouse_id'],
+        'warehouse_name_snapshot': selectedWarehouse['warehouse_name_snapshot'],
+        'warehouse_moysklad_id_snapshot':
+            selectedWarehouse['warehouse_moysklad_id_snapshot'],
+      },
+  ];
+}

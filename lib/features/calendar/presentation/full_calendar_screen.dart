@@ -364,16 +364,18 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   Future<void> _openReceivingScreen(List<Map<String, Object?>> lines) async {
     final references = widget.referenceRepository;
     if (references == null || lines.isEmpty) return;
-    final eligible = lines
-        .where(
-          (line) =>
-              (line['operation_type'] == 'purchase' ||
-                  line['operation_type'] == 'order') &&
-              line['receipt_status'] != 'accepted' &&
-              line['receipt_status'] != 'uncertain',
-        )
-        .map((line) => {...line, 'id': line['line_id']})
-        .toList();
+    final eligible = useFirstAlphabeticalWarehouseForReceipt(
+      lines
+          .where(
+            (line) =>
+                (line['operation_type'] == 'purchase' ||
+                    line['operation_type'] == 'order') &&
+                line['receipt_status'] != 'accepted' &&
+                line['receipt_status'] != 'uncertain',
+          )
+          .map((line) => {...line, 'id': line['line_id']})
+          .toList(),
+    );
     if (eligible.isEmpty) return;
     if (eligible.any(
       (line) => line['receipt_task_uid']?.toString().isNotEmpty == true,
@@ -1147,7 +1149,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               visualDensity:
                                                   VisualDensity.compact,
                                               minVerticalPadding: 0,
-                                              contentPadding: EdgeInsets.zero,
+                                              contentPadding:
+                                                  const EdgeInsets.only(
+                                                    left: 12,
+                                                  ),
                                               title: Row(
                                                 children: [
                                                   Expanded(
