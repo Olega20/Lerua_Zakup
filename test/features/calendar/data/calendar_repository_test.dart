@@ -798,28 +798,50 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 30)));
 
   test('accepted calendar line can be restored to the pending list', () async {
-    final database = AppDatabase(databaseFactory: databaseFactoryFfi, databasePath: inMemoryDatabasePath);
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
     try {
       final db = await database.database;
-      final supplierId = await db.insert('suppliers', {'moysklad_id': 'restore-supplier', 'name': 'Поставщик'});
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'restore-supplier',
+        'name': 'Поставщик',
+      });
       final operationId = await db.insert('business_operations', {
-        'operation_uid': 'restore-operation', 'operation_type': 'purchase',
-        'business_status': 'completed', 'payload_json': '{}', 'created_at': 1, 'updated_at': 1,
+        'operation_uid': 'restore-operation',
+        'operation_type': 'purchase',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'created_at': 1,
+        'updated_at': 1,
       });
       final lineId = await db.insert('business_operation_lines', {
-        'operation_id': operationId, 'product_moysklad_id_snapshot': 'restore-product',
-        'product_name_snapshot': 'Товар', 'quantity': 1, 'uom_name_snapshot': 'шт',
-        'supplier_id': supplierId, 'supplier_name_snapshot': 'Поставщик',
-        'received_at': 123, 'receipt_status': 'accepted',
-        'receipt_task_uid': 'old-task', 'receipt_moysklad_id': 'old-doc',
+        'operation_id': operationId,
+        'product_moysklad_id_snapshot': 'restore-product',
+        'product_name_snapshot': 'Товар',
+        'quantity': 1,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик',
+        'received_at': 123,
+        'receipt_status': 'accepted',
+        'receipt_task_uid': 'old-task',
+        'receipt_moysklad_id': 'old-doc',
       });
       await db.insert('business_operation_supplier_cards', {
-        'operation_id': operationId, 'supplier_id': supplierId,
-        'calendar_date': '2026-12-19', 'request_status': 'confirmed',
+        'operation_id': operationId,
+        'supplier_id': supplierId,
+        'calendar_date': '2026-12-19',
+        'request_status': 'confirmed',
       });
       final repository = CalendarRepository(database: database);
       await repository.restoreAcceptedLine(lineId);
-      final line = (await db.query('business_operation_lines', where: 'id=?', whereArgs: [lineId])).single;
+      final line = (await db.query(
+        'business_operation_lines',
+        where: 'id=?',
+        whereArgs: [lineId],
+      )).single;
       expect(line['received_at'], isNull);
       expect(line['receipt_status'], 'not_accepted');
       expect(line['receipt_task_uid'], isNull);
@@ -829,92 +851,164 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 30)));
 
-  test('supplier cards can be merged only for the same supplier and date', () async {
-    final database = AppDatabase(databaseFactory: databaseFactoryFfi, databasePath: inMemoryDatabasePath);
-    try {
-      final db = await database.database;
-      final supplierId = await db.insert('suppliers', {'moysklad_id': 'merge-supplier', 'name': 'Поставщик'});
-      final cardIds = <int>[];
-      final lineIds = <int>[];
-      for (var index = 0; index < 2; index++) {
-        final operationId = await db.insert('business_operations', {
-          'operation_uid': 'merge-operation-$index', 'operation_type': 'order',
-          'business_status': 'completed', 'payload_json': '{}', 'created_at': 1, 'updated_at': 1,
+  test(
+    'supplier cards can be merged only for the same supplier and date',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final db = await database.database;
+        final supplierId = await db.insert('suppliers', {
+          'moysklad_id': 'merge-supplier',
+          'name': 'Поставщик',
         });
-        cardIds.add(await db.insert('business_operation_supplier_cards', {
-          'operation_id': operationId, 'supplier_id': supplierId,
-          'calendar_date': '2026-12-19', 'request_status': 'confirmed',
-        }));
-        lineIds.add(await db.insert('business_operation_lines', {
-          'operation_id': operationId, 'product_moysklad_id_snapshot': 'merge-product-$index',
-          'product_name_snapshot': 'Товар $index', 'quantity': 1, 'uom_name_snapshot': 'шт',
-          'supplier_id': supplierId, 'supplier_name_snapshot': 'Поставщик',
-        }));
+        final cardIds = <int>[];
+        final lineIds = <int>[];
+        for (var index = 0; index < 2; index++) {
+          final operationId = await db.insert('business_operations', {
+            'operation_uid': 'merge-operation-$index',
+            'operation_type': 'order',
+            'business_status': 'completed',
+            'payload_json': '{}',
+            'created_at': 1,
+            'updated_at': 1,
+          });
+          cardIds.add(
+            await db.insert('business_operation_supplier_cards', {
+              'operation_id': operationId,
+              'supplier_id': supplierId,
+              'calendar_date': '2026-12-19',
+              'request_status': 'confirmed',
+            }),
+          );
+          lineIds.add(
+            await db.insert('business_operation_lines', {
+              'operation_id': operationId,
+              'product_moysklad_id_snapshot': 'merge-product-$index',
+              'product_name_snapshot': 'Товар $index',
+              'quantity': 1,
+              'uom_name_snapshot': 'шт',
+              'supplier_id': supplierId,
+              'supplier_name_snapshot': 'Поставщик',
+            }),
+          );
+        }
+        final repository = CalendarRepository(database: database);
+        await repository.mergeSupplierCards(cardIds);
+        final lines = await db.query('business_operation_lines');
+        expect(lines, hasLength(2));
+        expect(lines.map((line) => line['operation_id']).toSet(), hasLength(1));
+        expect(
+          await db.query('business_operation_supplier_cards'),
+          hasLength(1),
+        );
+        expect(
+          (await db.query('business_operation_supplier_cards'))
+              .single['request_status'],
+          'not_sent',
+        );
+      } finally {
+        await database.close();
       }
-      final repository = CalendarRepository(database: database);
-      await repository.mergeSupplierCards(cardIds);
-      final lines = await db.query('business_operation_lines');
-      expect(lines, hasLength(2));
-      expect(lines.map((line) => line['operation_id']).toSet(), hasLength(1));
-      expect(await db.query('business_operation_supplier_cards'), hasLength(1));
-      expect((await db.query('business_operation_supplier_cards')).single['request_status'], 'not_sent');
-    } finally {
-      await database.close();
-    }
-  }, timeout: const Timeout(Duration(seconds: 30)));
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
-  test('deleting supplier card removes all supplier lines from its calendar entry', () async {
-    final database = AppDatabase(databaseFactory: databaseFactoryFfi, databasePath: inMemoryDatabasePath);
-    try {
-      final db = await database.database;
-      final supplierId = await db.insert('suppliers', {'moysklad_id': 'delete-card-supplier', 'name': 'Поставщик'});
-      final operationId = await db.insert('business_operations', {
-        'operation_uid': 'delete-card-operation', 'operation_type': 'order',
-        'business_status': 'completed', 'payload_json': '{}', 'created_at': 1, 'updated_at': 1,
-      });
-      final cardId = await db.insert('business_operation_supplier_cards', {
-        'operation_id': operationId, 'supplier_id': supplierId,
-        'calendar_date': '2026-12-19', 'request_status': 'not_sent',
-      });
-      await db.insert('business_operation_lines', {
-        'operation_id': operationId, 'product_moysklad_id_snapshot': 'delete-card-product',
-        'product_name_snapshot': 'Товар', 'quantity': 1, 'uom_name_snapshot': 'шт',
-        'supplier_id': supplierId, 'supplier_name_snapshot': 'Поставщик',
-      });
-      await CalendarRepository(database: database).deleteSupplierCard(cardId);
-      expect(await db.query('business_operation_supplier_cards'), isEmpty);
-      expect(await db.query('business_operation_lines'), isEmpty);
-      expect(await db.query('business_operations'), isEmpty);
-    } finally {
-      await database.close();
-    }
-  }, timeout: const Timeout(Duration(seconds: 30)));
+  test(
+    'deleting supplier card removes all supplier lines from its calendar entry',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final db = await database.database;
+        final supplierId = await db.insert('suppliers', {
+          'moysklad_id': 'delete-card-supplier',
+          'name': 'Поставщик',
+        });
+        final operationId = await db.insert('business_operations', {
+          'operation_uid': 'delete-card-operation',
+          'operation_type': 'order',
+          'business_status': 'completed',
+          'payload_json': '{}',
+          'created_at': 1,
+          'updated_at': 1,
+        });
+        final cardId = await db.insert('business_operation_supplier_cards', {
+          'operation_id': operationId,
+          'supplier_id': supplierId,
+          'calendar_date': '2026-12-19',
+          'request_status': 'not_sent',
+        });
+        await db.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'product_moysklad_id_snapshot': 'delete-card-product',
+          'product_name_snapshot': 'Товар',
+          'quantity': 1,
+          'uom_name_snapshot': 'шт',
+          'supplier_id': supplierId,
+          'supplier_name_snapshot': 'Поставщик',
+        });
+        await CalendarRepository(database: database).deleteSupplierCard(cardId);
+        expect(await db.query('business_operation_supplier_cards'), isEmpty);
+        expect(await db.query('business_operation_lines'), isEmpty);
+        expect(await db.query('business_operations'), isEmpty);
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
-  test('unreceived supplier entries roll forward to the requested calendar day', () async {
-    final database = AppDatabase(databaseFactory: databaseFactoryFfi, databasePath: inMemoryDatabasePath);
-    try {
-      final db = await database.database;
-      final supplierId = await db.insert('suppliers', {'moysklad_id': 'roll-supplier', 'name': 'Поставщик'});
-      final operationId = await db.insert('business_operations', {
-        'operation_uid': 'roll-operation', 'operation_type': 'order',
-        'business_status': 'completed', 'payload_json': '{}', 'calendar_date': '2026-12-18',
-        'created_at': 1, 'updated_at': 1,
-      });
-      await db.insert('business_operation_supplier_cards', {
-        'operation_id': operationId, 'supplier_id': supplierId,
-        'calendar_date': '2026-12-18', 'request_status': 'not_sent',
-      });
-      await db.insert('business_operation_lines', {
-        'operation_id': operationId, 'product_moysklad_id_snapshot': 'roll-product',
-        'product_name_snapshot': 'Товар', 'quantity': 1, 'uom_name_snapshot': 'шт',
-        'supplier_id': supplierId, 'supplier_name_snapshot': 'Поставщик',
-      });
-      await CalendarRepository(database: database).operationsForDate(DateTime(2026, 12, 19));
-      final card = (await db.query('business_operation_supplier_cards')).single;
-      expect(card['calendar_date'], '2026-12-19');
-    } finally {
-      await database.close();
-    }
-  }, timeout: const Timeout(Duration(seconds: 30)));
-
+  test(
+    'unreceived supplier entries roll forward to the requested calendar day',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final db = await database.database;
+        final supplierId = await db.insert('suppliers', {
+          'moysklad_id': 'roll-supplier',
+          'name': 'Поставщик',
+        });
+        final operationId = await db.insert('business_operations', {
+          'operation_uid': 'roll-operation',
+          'operation_type': 'order',
+          'business_status': 'completed',
+          'payload_json': '{}',
+          'calendar_date': '2026-12-18',
+          'created_at': 1,
+          'updated_at': 1,
+        });
+        await db.insert('business_operation_supplier_cards', {
+          'operation_id': operationId,
+          'supplier_id': supplierId,
+          'calendar_date': '2026-12-18',
+          'request_status': 'not_sent',
+        });
+        await db.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'product_moysklad_id_snapshot': 'roll-product',
+          'product_name_snapshot': 'Товар',
+          'quantity': 1,
+          'uom_name_snapshot': 'шт',
+          'supplier_id': supplierId,
+          'supplier_name_snapshot': 'Поставщик',
+        });
+        await CalendarRepository(database: database)
+            .operationsForDate(DateTime(2026, 12, 19));
+        final card = (await db.query('business_operation_supplier_cards'))
+            .single;
+        expect(card['calendar_date'], '2026-12-19');
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 }
