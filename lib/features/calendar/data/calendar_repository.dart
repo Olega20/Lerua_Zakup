@@ -96,16 +96,17 @@ class CalendarRepository {
     return _guard('Загрузка календаря', () async {
       final db = await database.database;
       final dateKey = _dateKey(date);
-      // Any still-unreceived supplier work left on an earlier day rolls forward.
+      final todayKey = _dateKey(DateTime.now());
+      // Any still-unreceived supplier work left on an earlier day rolls forward to today.
       await db.update(
         'business_operation_supplier_cards',
-        {'calendar_date': dateKey},
+        {'calendar_date': todayKey},
         where: 'calendar_date < ? AND EXISTS ('
             'SELECT 1 FROM business_operation_lines l '
             'WHERE l.operation_id=business_operation_supplier_cards.operation_id '
             'AND l.supplier_id=business_operation_supplier_cards.supplier_id '
             'AND l.quantity > 0 AND l.received_at IS NULL)',
-        whereArgs: [dateKey],
+        whereArgs: [todayKey],
       );
       await _ensureSupplierCards(db, dateKey);
       return await db.rawQuery(
