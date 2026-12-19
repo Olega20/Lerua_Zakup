@@ -97,18 +97,21 @@ class CalendarRepository {
       final db = await database.database;
       final dateKey = _dateKey(date);
       final todayKey = _dateKey(DateTime.now());
-      // Any still-unreceived supplier work left on an earlier day rolls forward to today.
-      await db.update(
-        'business_operation_supplier_cards',
-        {'calendar_date': todayKey},
-        where:
-            'calendar_date < ? AND EXISTS ('
-            'SELECT 1 FROM business_operation_lines l '
-            'WHERE l.operation_id=business_operation_supplier_cards.operation_id '
-            'AND l.supplier_id=business_operation_supplier_cards.supplier_id '
-            'AND l.quantity > 0 AND l.received_at IS NULL)',
-        whereArgs: [todayKey],
-      );
+      // Roll overdue work forward only when opening today's calendar.
+      // Browsing historical dates must remain read-only.
+      if (dateKey == todayKey) {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'calendar_date': todayKey},
+          where:
+              'calendar_date < ? AND EXISTS ('
+              'SELECT 1 FROM business_operation_lines l '
+              'WHERE l.operation_id=business_operation_supplier_cards.operation_id '
+              'AND l.supplier_id=business_operation_supplier_cards.supplier_id '
+              'AND l.quantity > 0 AND l.received_at IS NULL)',
+          whereArgs: [todayKey],
+        );
+      }
       await _ensureSupplierCards(db, dateKey);
       return await db.rawQuery(
         '''
