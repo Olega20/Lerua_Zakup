@@ -32,6 +32,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   bool _showMonth = false;
   double _horizontalDrag = 0;
   late Future<List<Map<String, Object?>>> _operations;
+  final Set<int> _selectedSupplierCardIds = <int>{};
   late final RestorableString _restoredSelectedDate = RestorableString(
     widget.now.toIso8601String(),
   );
@@ -151,6 +152,62 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   Future<void> _changeSupplierCardStatus(int cardId, String status) async {
     await widget.repository.updateSupplierCardStatus(cardId, status);
     await _reloadOperations();
+  }
+
+  void _toggleSupplierCardSelection(int cardId) {
+    setState(() {
+      if (!_selectedSupplierCardIds.add(cardId)) {
+        _selectedSupplierCardIds.remove(cardId);
+      }
+    });
+  }
+
+  Future<void> _mergeSelectedSupplierCards() async {
+    if (_selectedSupplierCardIds.length < 2) return;
+    try {
+      await widget.repository.mergeSupplierCards(_selectedSupplierCardIds.toList());
+      setState(() => _selectedSupplierCardIds.clear());
+      await _reloadOperations();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось объединить записи: $error')),
+      );
+    }
+  }
+
+  Future<void> _deleteSupplierCard(int cardId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Удалить запись поставщика?'),
+        content: const Text('Все товары этой записи будут удалены из календаря.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Удалить')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.repository.deleteSupplierCard(cardId);
+      setState(() => _selectedSupplierCardIds.remove(cardId));
+      await _reloadOperations();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось удалить запись: $error')),
+      );
+    }
+  }
+
+  Future<void> _restoreAcceptedLine(int lineId) async {
+    try {
+      await widget.repository.restoreAcceptedLine(lineId);
+      await _reloadOperations();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось вернуть позицию: $error')),
+      );
+    }
   }
 
   Future<void> _callSupplier(String? rawPhone) async {
@@ -739,6 +796,26 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                           },
                         ),
                       ),
+                      if (_selectedSupplierCardIds.isNotEmpty)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            child: Row(
+                              children: [
+                                Expanded(child: Text('Выбрано записей: ${_selectedSupplierCardIds.length}')),
+                                TextButton(
+                                  onPressed: () => setState(() => _selectedSupplierCardIds.clear()),
+                                  child: const Text('Отмена'),
+                                ),
+                                FilledButton.icon(
+                                  onPressed: _selectedSupplierCardIds.length < 2 ? null : _mergeSelectedSupplierCards,
+                                  icon: const Icon(Icons.merge_type),
+                                  label: const Text('Объединить'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       if (groups.isEmpty &&
                           transferGroups.isEmpty &&
                           receivedLines.isEmpty)
@@ -874,7 +951,24 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                               clipBehavior: Clip.antiAlias,
                               child: ExpansionTile(
                                 initiallyExpanded: false,
-                                trailing: const Icon(Icons.expand_more),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (hasSupplierCard)
+                                      PopupMenuButton<String>(
+                                        tooltip: 'Действия с записью',
+                                        onSelected: (action) {
+                                          if (action == 'delete') _deleteSupplierCard(card['supplier_card_id'] as int);
+                                          if (action == 'select') _toggleSupplierCardSelection(card['supplier_card_id'] as int);
+                                        },
+                                        itemBuilder: (context) => const [
+                                          PopupMenuItem(value: 'select', child: Text('Выбрать для объединения')),
+                                          PopupMenuItem(value: 'delete', child: Text('Удалить запись поставщика')),
+                                        ],
+                                      ),
+                                    const Icon(Icons.expand_more),
+                                  ],
+                                ),
                                 leading: hasSupplierCard
                                     ? PopupMenuButton<String>(
                                         tooltip: 'Изменить статус заявки',
@@ -918,23 +1012,25 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                           backgroundColor: Colors.grey,
                                         ),
                                       ),
-                                title: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        supplierName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                title: GestureDetector(
+                                  onLongPress: hasSupplierCard
+                                      ? () => _toggleSupplierCardSelection(card['supplier_card_id'] as int)
+                                      : null,
+                                  child: Row(
+                                    children: [
+                                      if (hasSupplierCard && _selectedSupplierCardIds.isNotEmpty)
+                                        Checkbox(
+                                          value: _selectedSupplierCardIds.contains(card['supplier_card_id']),
+                                          onChanged: (_) => _toggleSupplierCardSelection(card['supplier_card_id'] as int),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                      Expanded(
+                                        child: Text(supplierName, maxLines: 1, overflow: TextOverflow.ellipsis),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '$productsCount ${_positionWord(productsCount)}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                  ],
+                                      const SizedBox(width: 8),
+                                      Text('$productsCount ${_positionWord(productsCount)}', style: Theme.of(context).textTheme.bodySmall),
+                                    ],
+                                  ),
                                 ),
                                 subtitle: Text(
                                   '${warehouses.length} ${_warehouseWord(warehouses.length)} • ${estimatedCost == null ? 'нет оценки' : '~${_formatMoney(estimatedCost)} ₽'}',
@@ -1285,6 +1381,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       ),
                                       subtitle: Text(
                                         '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
+                                      ),
+                                      trailing: IconButton(
+                                        tooltip: 'Вернуть в непринятые',
+                                        icon: const Icon(Icons.undo),
+                                        onPressed: () => _restoreAcceptedLine(line['line_id'] as int),
                                       ),
                                     ),
                                   ),
