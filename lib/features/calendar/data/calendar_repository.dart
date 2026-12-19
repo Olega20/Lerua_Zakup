@@ -644,42 +644,59 @@ class CalendarRepository {
     return _guard('Удаление записи поставщика из календаря', () async {
       final db = await database.database;
       await db.transaction((txn) async {
-        final cards = await txn.query(
-          'business_operation_supplier_cards',
-          where: 'id=?',
-          whereArgs: [cardId],
-          limit: 1,
+        final selected = await txn.rawQuery(
+          '''
+          SELECT c.id,c.operation_id,c.supplier_id,c.calendar_date,o.operation_uid
+          FROM business_operation_supplier_cards c
+          JOIN business_operations o ON o.id=c.operation_id
+          WHERE c.id=? LIMIT 1
+          ''',
+          [cardId],
         );
-        if (cards.isEmpty) return;
-        final card = cards.first;
-        final operationId = card['operation_id'] as int;
+        if (selected.isEmpty) return;
+        final card = selected.first;
         final supplierId = card['supplier_id'] as int;
-        await txn.delete(
-          'business_operation_lines',
-          where: 'operation_id=? AND supplier_id=?',
-          whereArgs: [operationId, supplierId],
-        );
+        final operationUid = card['operation_uid'] as String? ?? '';
+        final cards = operationUid.startsWith('calendar-split-')
+            ? [card]
+            : await txn.query(
+                'business_operation_supplier_cards',
+                where: 'supplier_id=? AND calendar_date=?',
+                whereArgs: [supplierId, card['calendar_date']],
+              );
+        final operationIds = cards.map((row) => row['operation_id'] as int).toSet();
+        for (final operationId in operationIds) {
+          await txn.delete(
+            'business_operation_lines',
+            where: 'operation_id=? AND supplier_id=?',
+            whereArgs: [operationId, supplierId],
+          );
+        }
+        final cardIds = cards.map((row) => row['id'] as int).toList();
+        final placeholders = List.filled(cardIds.length, '?').join(',');
         await txn.delete(
           'business_operation_supplier_cards',
-          where: 'id=?',
-          whereArgs: [cardId],
+          where: 'id IN ($placeholders)',
+          whereArgs: cardIds,
         );
-        final remainingLines = await txn.query(
-          'business_operation_lines',
-          columns: ['id'],
-          where: 'operation_id=?',
-          whereArgs: [operationId],
-          limit: 1,
-        );
-        final remainingCards = await txn.query(
-          'business_operation_supplier_cards',
-          columns: ['id'],
-          where: 'operation_id=?',
-          whereArgs: [operationId],
-          limit: 1,
-        );
-        if (remainingLines.isEmpty && remainingCards.isEmpty) {
-          await txn.delete('business_operations', where: 'id=?', whereArgs: [operationId]);
+        for (final operationId in operationIds) {
+          final remainingLines = await txn.query(
+            'business_operation_lines',
+            columns: ['id'],
+            where: 'operation_id=?',
+            whereArgs: [operationId],
+            limit: 1,
+          );
+          final remainingCards = await txn.query(
+            'business_operation_supplier_cards',
+            columns: ['id'],
+            where: 'operation_id=?',
+            whereArgs: [operationId],
+            limit: 1,
+          );
+          if (remainingLines.isEmpty && remainingCards.isEmpty) {
+            await txn.delete('business_operations', where: 'id=?', whereArgs: [operationId]);
+          }
         }
       });
     });
