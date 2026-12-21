@@ -882,7 +882,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     key: const ValueKey(
                                       'calendar-export-excel',
                                     ),
-                                    onPressed: _exportTodayToExcel,
+                                    onPressed: _exportSelectedDateToExcel,
                                     icon: const Icon(
                                       Icons.file_download_outlined,
                                       size: 18,
