@@ -807,8 +807,8 @@ class ReferenceDataRepository {
     }
     final now = DateTime.now().millisecondsSinceEpoch;
     final uid = _newInventoryUid();
-    return db
-        .transaction((txn) async {
+    return database
+        .runTransaction(db, (txn) async {
           final sessionId = await txn.insert('inventory_sessions', {
             'session_uid': uid,
             'organization_id': organizationId,
@@ -904,7 +904,7 @@ class ReferenceDataRepository {
     required Set<int> zeroLineIds,
   }) async {
     final db = await _db;
-    await db.transaction((txn) async {
+    await database.runTransaction(db, (txn) async {
       final skipped = await txn.query(
         'inventory_lines',
         columns: ['id'],
@@ -1168,7 +1168,7 @@ class ReferenceDataRepository {
       throw ArgumentError.value(status);
     }
     final db = await _db;
-    await db.transaction((t) async {
+    await database.runTransaction(db, (t) async {
       for (final id in ids.toSet()) {
         await t.update(
           'products',
@@ -1644,7 +1644,7 @@ class ReferenceDataRepository {
       }
       final db = await _db;
       final now = DateTime.now().millisecondsSinceEpoch;
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         final old = await txn.query(
           'suppliers',
           where: 'moysklad_id=?',
@@ -1705,7 +1705,7 @@ class ReferenceDataRepository {
         throw StateError('Место хранения не относится к выбранному складу');
       }
       final now = DateTime.now().millisecondsSinceEpoch;
-      await db.transaction((t) async {
+      await database.runTransaction(db, (t) async {
         for (final productId in productIds.toSet()) {
           await t.insert('product_storage_assignments', {
             'product_id': productId,
@@ -1732,7 +1732,7 @@ class ReferenceDataRepository {
         'STORAGE_LOCATION_REORDER_FAILED',
         () async {
           final db = await _db;
-          await db.transaction((t) async {
+          await database.runTransaction(db, (t) async {
             final existing = await t.query(
               'storage_locations',
               columns: ['id'],
@@ -1879,7 +1879,7 @@ class ReferenceDataRepository {
 
   Future<void> _assignPaymentMethod(int orgId, int? methodId) async {
     final d = await _db;
-    await d.transaction((t) async {
+    await database.runTransaction(d, (t) async {
       await t.update(
         'payment_methods',
         {'organization_id': null},
@@ -2194,7 +2194,7 @@ class ReferenceDataRepository {
         },
         'positions': positions,
       };
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         for (final item in group) {
           await txn.update(
             'business_operation_lines',
