@@ -248,15 +248,15 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     }
   }
 
-  Future<void> _exportTodayToExcel() async {
+  Future<void> _exportSelectedDateToExcel() async {
     try {
-      final today = DateTime.now();
-      final rows = await widget.repository.exportRowsForDate(today);
+      final exportDate = CalendarDate.dateOnly(_selectedDate);
+      final rows = await widget.repository.exportRowsForDate(exportDate);
       if (rows.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('За сегодня нет записей для выгрузки'),
+              content: Text('На выбранную дату нет записей для выгрузки'),
             ),
           );
         }
@@ -303,7 +303,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         throw StateError('Не удалось сформировать xls.Excel-файл.');
       }
       final dateText =
-          '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+          '${exportDate.year}-${exportDate.month.toString().padLeft(2, '0')}-${exportDate.day.toString().padLeft(2, '0')}';
       final file = File(
         '${Directory.systemTemp.path}/lerua_zakup_calendar_$dateText.xlsx',
       );
@@ -870,7 +870,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     ),
                                     tooltip: 'Выгрузить заявки за сегодня в xls.Excel',
                                     visualDensity: VisualDensity.compact,
-                                    onPressed: _exportTodayToExcel,
+                                    onPressed: _exportSelectedDateToExcel,
                                     icon: const Icon(
                                       Icons.file_download_outlined,
                                     ),
