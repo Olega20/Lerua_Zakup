@@ -1,4 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:cross_file/cross_file.dart';
+import 'package:excel/excel.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -238,6 +243,72 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Не удалось открыть звонилку')),
+        );
+      }
+    }
+  }
+
+  Future<void> _exportTodayToExcel() async {
+    try {
+      final today = DateTime.now();
+      final rows = await widget.repository.exportRowsForDate(today);
+      if (rows.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('За сегодня нет записей для выгрузки')),
+          );
+        }
+        return;
+      }
+
+      final workbook = Excel.createExcel();
+      final sheet = workbook['Заявки'];
+      sheet.appendRow([
+        TextCellValue('Склад'),
+        TextCellValue('Место хранения'),
+        TextCellValue('Поставщик'),
+        TextCellValue('Товар'),
+        TextCellValue('Количество'),
+        TextCellValue('Единица измерения'),
+      ]);
+      for (final row in rows) {
+        final quantity = row['calendar_quantity'] ??
+            row['display_quantity'] ??
+            row['quantity'];
+        sheet.appendRow([
+          TextCellValue(row['warehouse_name_snapshot']?.toString() ?? ''),
+          TextCellValue(row['storage_location_name']?.toString() ?? ''),
+          TextCellValue(row['supplier_name_snapshot']?.toString() ?? ''),
+          TextCellValue(row['product_name_snapshot']?.toString() ?? ''),
+          quantity is num
+              ? DoubleCellValue(quantity.toDouble())
+              : TextCellValue(quantity?.toString() ?? ''),
+          TextCellValue(
+            row['calendar_uom_name_snapshot']?.toString() ??
+                row['display_uom_name_snapshot']?.toString() ??
+                row['uom_name_snapshot']?.toString() ??
+                '',
+          ),
+        ]);
+      }
+      final bytes = workbook.encode();
+      if (bytes == null || bytes.isEmpty) {
+        throw StateError('Не удалось сформировать Excel-файл.');
+      }
+      final dateText =
+          '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+      final file = File(
+        '${Directory.systemTemp.path}/lerua_zakup_calendar_$dateText.xlsx',
+      );
+      await file.writeAsBytes(bytes, flush: true);
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
+        text: 'Заявки на $dateText',
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось выгрузить Excel: $error')),
         );
       }
     }
@@ -783,6 +854,21 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         .titleMedium,
                                   ),
                                 ),
+                                if (compact)
+                                  IconButton(
+                                    key: const ValueKey('calendar-export-excel'),
+                                    tooltip: 'Выгрузить заявки за сегодня в Excel',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: _exportTodayToExcel,
+                                    icon: const Icon(Icons.file_download_outlined),
+                                  )
+                                else
+                                  TextButton.icon(
+                                    key: const ValueKey('calendar-export-excel'),
+                                    onPressed: _exportTodayToExcel,
+                                    icon: const Icon(Icons.file_download_outlined, size: 18),
+                                    label: const Text('Excel'),
+                                  ),
                                 if (compact)
                                   IconButton(
                                     key: const ValueKey('calendar-add-request'),
