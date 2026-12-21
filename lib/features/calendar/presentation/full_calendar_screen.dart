@@ -868,8 +868,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     key: const ValueKey(
                                       'calendar-export-excel',
                                     ),
-                                    tooltip:
-                                        'Выгрузить заявки за сегодня в xls.Excel',
+                                    tooltip: 'Выгрузить заявки за сегодня в xls.Excel',
                                     visualDensity: VisualDensity.compact,
                                     onPressed: _exportTodayToExcel,
                                     icon: const Icon(

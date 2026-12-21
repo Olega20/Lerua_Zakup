@@ -1061,23 +1061,23 @@ void main() {
             'supplier_id': supplierId,
             'supplier_name_snapshot': 'Поставщик двух складов',
             'warehouse_id': warehouseId,
-            'warehouse_name_snapshot': index == 0 ? 'Первый склад' : 'Второй склад',
+            'warehouse_name_snapshot': index == 0
+                ? 'Первый склад'
+                : 'Второй склад',
           });
         }
 
-        final lines = await CalendarRepository(
-          database: database,
-        ).linesForSupplierCard(cardIds.first);
+        final lines = await CalendarRepository(database: database)
+            .linesForSupplierCard(cardIds.first);
         expect(lines, hasLength(2));
-        expect(
-          lines.map((line) => line['warehouse_name_snapshot']).toSet(),
-          {'Первый склад', 'Второй склад'},
-        );
+        expect(lines.map((line) => line['warehouse_name_snapshot']).toSet(), {
+          'Первый склад',
+          'Второй склад',
+        });
       } finally {
         await database.close();
       }
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
-
 }
