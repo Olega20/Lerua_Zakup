@@ -18,9 +18,9 @@ List<Map<String, Object?>> collapseEquivalentSupplierRequestLines(
         final existingQuantity = (existing['quantity'] as num?)?.toDouble();
         final sameWarehouse =
             (existing['warehouse_id'] ?? existing['warehouse_name_snapshot'])
-                    ?.toString() ==
-                (line['warehouse_id'] ?? line['warehouse_name_snapshot'])
-                    ?.toString();
+                ?.toString() ==
+            (line['warehouse_id'] ?? line['warehouse_name_snapshot'])
+                ?.toString();
         if (sameWarehouse &&
             existingProductId?.toString() == productId.toString() &&
             existingQuantity != null &&

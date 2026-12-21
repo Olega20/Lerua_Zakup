@@ -255,7 +255,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       if (rows.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('За сегодня нет записей для выгрузки')),
+            const SnackBar(
+              content: Text('За сегодня нет записей для выгрузки'),
+            ),
           );
         }
         return;
@@ -276,7 +278,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         TextCellValue('Единица измерения'),
       ]);
       for (final row in rows) {
-        final quantity = row['calendar_quantity'] ??
+        final quantity =
+            row['calendar_quantity'] ??
             row['display_quantity'] ??
             row['quantity'];
         sheet.appendRow([
@@ -305,10 +308,12 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         '${Directory.systemTemp.path}/lerua_zakup_calendar_$dateText.xlsx',
       );
       await file.writeAsBytes(bytes, flush: true);
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
-        text: 'Заявки на $dateText',
-      );
+      await Share.shareXFiles([
+        XFile(
+          file.path,
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ),
+      ], text: 'Заявки на $dateText');
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -860,17 +865,27 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 ),
                                 if (compact)
                                   IconButton(
-                                    key: const ValueKey('calendar-export-excel'),
-                                    tooltip: 'Выгрузить заявки за сегодня в Excel',
+                                    key: const ValueKey(
+                                      'calendar-export-excel',
+                                    ),
+                                    tooltip:
+                                        'Выгрузить заявки за сегодня в Excel',
                                     visualDensity: VisualDensity.compact,
                                     onPressed: _exportTodayToExcel,
-                                    icon: const Icon(Icons.file_download_outlined),
+                                    icon: const Icon(
+                                      Icons.file_download_outlined,
+                                    ),
                                   )
                                 else
                                   TextButton.icon(
-                                    key: const ValueKey('calendar-export-excel'),
+                                    key: const ValueKey(
+                                      'calendar-export-excel',
+                                    ),
                                     onPressed: _exportTodayToExcel,
-                                    icon: const Icon(Icons.file_download_outlined, size: 18),
+                                    icon: const Icon(
+                                      Icons.file_download_outlined,
+                                      size: 18,
+                                    ),
                                     label: const Text('Excel'),
                                   ),
                                 if (compact)
