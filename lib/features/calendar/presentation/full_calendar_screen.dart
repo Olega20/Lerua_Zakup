@@ -868,7 +868,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     key: const ValueKey(
                                       'calendar-export-excel',
                                     ),
-                                    tooltip: 'Выгрузить заявки за сегодня в xls.Excel',
+                                    tooltip: 'Выгрузить заявки за выбранную дату в Excel',
                                     visualDensity: VisualDensity.compact,
                                     onPressed: _exportSelectedDateToExcel,
                                     icon: const Icon(
@@ -880,12 +880,12 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     key: const ValueKey(
                                       'calendar-export-excel',
                                     ),
-                                    onPressed: _exportTodayToExcel,
+                                    onPressed: _exportSelectedDateToExcel,
                                     icon: const Icon(
                                       Icons.file_download_outlined,
                                       size: 18,
                                     ),
-                                    label: const Text('xls.Excel'),
+                                    label: const Text('Excel'),
                                   ),
                                 if (compact)
                                   IconButton(
