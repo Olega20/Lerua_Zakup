@@ -342,6 +342,35 @@ class CalendarRepository {
     });
   }
 
+  Future<List<Map<String, Object?>>> exportRowsForDate(DateTime date) async {
+    final rows = await operationsForDate(date);
+    final db = await database.database;
+    final result = <Map<String, Object?>>[];
+    for (final row in rows) {
+      final productId = row['product_id'] as int?;
+      final warehouseId = row['warehouse_id'] as int?;
+      String storageLocation = '';
+      if (productId != null && warehouseId != null) {
+        final locations = await db.rawQuery(
+          '''
+          SELECT sl.name
+          FROM product_storage_assignments psa
+          JOIN storage_locations sl ON sl.id=psa.storage_location_id
+          WHERE psa.product_id=? AND psa.warehouse_id=? AND sl.is_active=1
+          ORDER BY psa.id
+          LIMIT 1
+          ''',
+          [productId, warehouseId],
+        );
+        if (locations.isNotEmpty) {
+          storageLocation = locations.first['name']?.toString() ?? '';
+        }
+      }
+      result.add({...row, 'storage_location_name': storageLocation});
+    }
+    return result;
+  }
+
   Future<int> createQuickRequest({
     required DateTime date,
     required String operationType,
