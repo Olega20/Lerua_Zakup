@@ -77,19 +77,13 @@ class CalendarRepository {
         AND (o.calendar_date=? OR
              (o.calendar_date IS NULL AND DATE('now')=?))
       ''';
-    for (var attempt = 0; ; attempt++) {
-      try {
-        // Keep the insert atomic. Multiple calendar loads may ask for the
-        // same date concurrently, so a conflict is expected and harmless.
-        await db.transaction((txn) => txn.execute(sql, [dateKey, dateKey]));
-        return;
-      } catch (error) {
-        if (!_isSqliteBusy(error) || attempt >= 4) rethrow;
-        await Future<void>.delayed(
-          Duration(milliseconds: 100 * (1 << attempt)),
-        );
-      }
-    }
+    // Keep the insert atomic. Multiple calendar loads may ask for the same
+    // date concurrently, so a conflict is expected and harmless.
+    await database.runTransaction(
+      db,
+      (txn) => txn.execute(sql, [dateKey, dateKey]),
+      component: 'Calendar: materialize supplier cards',
+    );
   }
 
   Future<List<Map<String, Object?>>> operationsForDate(DateTime date) {
@@ -394,7 +388,7 @@ class CalendarRepository {
       }
 
       final db = await database.database;
-      return db.transaction((txn) async {
+      return database.runTransaction(db, (txn) async {
         final warehouses = await txn.query(
           'warehouses',
           columns: ['id', 'moysklad_id', 'name'],
@@ -506,7 +500,7 @@ class CalendarRepository {
   }) {
     return _guard('Разделение заявки по складам', () async {
       final db = await database.database;
-      return db.transaction((txn) async {
+      return database.runTransaction(db, (txn) async {
         final dateKey = _dateKey(date);
         final cards = await txn.query(
           'business_operation_supplier_cards',
@@ -533,9 +527,10 @@ class CalendarRepository {
             operation['id'] as int: operation,
         };
 
-        // A calendar supplier card may aggregate several source operations.
-        // Keep each source operation's type, organization and payload intact;
-        // only split its own lines by warehouse.
+        // Split strictly by warehouse, never by a product's storage location.
+        // Source operations with identical metadata can share one warehouse
+        // result; operations with different types, organizations, source
+        // documents or request statuses remain separate to preserve semantics.
         final groups = <String, Map<String, Object?>>{};
         final allLines = <Map<String, Object?>>[];
         final warehouseIds = <int>{};
@@ -550,6 +545,12 @@ class CalendarRepository {
             where: 'operation_id=? AND supplier_id=? AND quantity > 0',
             whereArgs: [operationId, supplierId],
           );
+          final operationSignature = Map<String, Object?>.from(sourceOperation)
+            ..remove('id')
+            ..remove('operation_uid')
+            ..remove('created_at')
+            ..remove('updated_at')
+            ..remove('calendar_date');
           for (final line in lines) {
             final warehouseId = line['warehouse_id'] as int?;
             if (warehouseId == null) {
@@ -558,8 +559,14 @@ class CalendarRepository {
               );
             }
             warehouseIds.add(warehouseId);
-            allLines.add(line);
-            final groupKey = '$operationId:$warehouseId';
+            final groupedLine = Map<String, Object?>.from(line)
+              ..['_source_operation_id'] = operationId;
+            allLines.add(groupedLine);
+            final groupKey = jsonEncode([
+              warehouseId,
+              operationSignature,
+              card['request_status'] ?? 'not_sent',
+            ]);
             final group = groups.putIfAbsent(
               groupKey,
               () => {
@@ -569,7 +576,7 @@ class CalendarRepository {
                 'lines': <Map<String, Object?>>[],
               },
             );
-            (group['lines'] as List<Map<String, Object?>>).add(line);
+            (group['lines'] as List<Map<String, Object?>>).add(groupedLine);
           }
         }
 
@@ -607,20 +614,22 @@ class CalendarRepository {
             'request_status': sourceCard['request_status'] ?? 'not_sent',
           });
 
-          final lineIds = groupLines.map((line) => line['id'] as int).toList();
-          final linePlaceholders = List.filled(lineIds.length, '?').join(',');
-          final moved = await txn.rawUpdate(
-            'UPDATE business_operation_lines SET operation_id=? '
-            'WHERE id IN ($linePlaceholders) '
-            'AND operation_id=? AND supplier_id=?',
-            [newOperationId, ...lineIds, sourceOperation['id'], supplierId],
-          );
-          if (moved != lineIds.length) {
-            throw StateError(
-              'Не все товары удалось перенести. Изменения отменены.',
+          for (final line in groupLines) {
+            final lineId = line['id'] as int;
+            final sourceOperationId = line['_source_operation_id'] as int;
+            final moved = await txn.update(
+              'business_operation_lines',
+              {'operation_id': newOperationId},
+              where: 'id=? AND operation_id=? AND supplier_id=?',
+              whereArgs: [lineId, sourceOperationId, supplierId],
             );
+            if (moved != 1) {
+              throw StateError(
+                'Не все товары удалось перенести. Изменения отменены.',
+              );
+            }
+            movedLineIds.add(lineId);
           }
-          movedLineIds.addAll(lineIds);
           groupIndex++;
         }
 
@@ -942,7 +951,7 @@ class CalendarRepository {
               whereArgs: [supplierId, oldCard.first['calendar_date']],
               limit: 1,
             );
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         await txn.update(
           'business_operation_lines',
           {
