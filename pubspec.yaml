@@ -1,7 +1,7 @@
-name: lerua_zakup
+﻿name: lerua_zakup
 description: "Lerua Zakup Android application."
 publish_to: 'none'
-version: 1.2.46+56
+version: 1.2.46+58
 environment:
   sdk: ^3.13.5
 
@@ -11,6 +11,9 @@ dependencies:
   material_ui: ^1.11.1
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.5.3
+  excel: ^4.0.6
+  share_plus: ^10.1.4
+  cross_file: ^0.3.4+2
   flutter_secure_storage: ^9.2.4
   package_info_plus: ^8.3.1
   path: ^1.9.1

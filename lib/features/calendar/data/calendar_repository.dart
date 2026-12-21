@@ -96,6 +96,22 @@ class CalendarRepository {
     return _guard('Загрузка календаря', () async {
       final db = await database.database;
       final dateKey = _dateKey(date);
+      final todayKey = _dateKey(DateTime.now());
+      // Roll overdue work forward only when opening today's calendar.
+      // Browsing historical dates must remain read-only.
+      if (dateKey == todayKey) {
+        await db.update(
+          'business_operation_supplier_cards',
+          {'calendar_date': todayKey},
+          where:
+              'calendar_date < ? AND EXISTS ('
+              'SELECT 1 FROM business_operation_lines l '
+              'WHERE l.operation_id=business_operation_supplier_cards.operation_id '
+              'AND l.supplier_id=business_operation_supplier_cards.supplier_id '
+              'AND l.quantity > 0 AND l.received_at IS NULL)',
+          whereArgs: [todayKey],
+        );
+      }
       await _ensureSupplierCards(db, dateKey);
       return await db.rawQuery(
         '''
@@ -301,8 +317,6 @@ class CalendarRepository {
              org.moysklad_id AS organization_moysklad_id,org.name AS organization_name,
              s.name AS supplier_name
       FROM business_operation_supplier_cards selected
-      JOIN business_operations selected_operation
-        ON selected_operation.id=selected.operation_id
       JOIN business_operation_supplier_cards c
         ON c.supplier_id=selected.supplier_id
        AND c.calendar_date=selected.calendar_date
@@ -315,15 +329,40 @@ class CalendarRepository {
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
       WHERE selected.id=?
-        AND (
-          selected_operation.operation_uid NOT LIKE 'calendar-split-%'
-          OR c.operation_id=selected.operation_id
-        )
       ORDER BY l.warehouse_name_snapshot COLLATE NOCASE,l.product_name_snapshot COLLATE NOCASE
     ''',
         [cardId],
       );
     });
+  }
+
+  Future<List<Map<String, Object?>>> exportRowsForDate(DateTime date) async {
+    final rows = await operationsForDate(date);
+    final db = await database.database;
+    final result = <Map<String, Object?>>[];
+    for (final row in rows) {
+      final productId = row['product_id'] as int?;
+      final warehouseId = row['warehouse_id'] as int?;
+      String storageLocation = '';
+      if (productId != null && warehouseId != null) {
+        final locations = await db.rawQuery(
+          '''
+          SELECT sl.name
+          FROM product_storage_assignments psa
+          JOIN storage_locations sl ON sl.id=psa.storage_location_id
+          WHERE psa.product_id=? AND psa.warehouse_id=? AND sl.is_active=1
+          ORDER BY psa.id
+          LIMIT 1
+          ''',
+          [productId, warehouseId],
+        );
+        if (locations.isNotEmpty) {
+          storageLocation = locations.first['name']?.toString() ?? '';
+        }
+      }
+      result.add({...row, 'storage_location_name': storageLocation});
+    }
+    return result;
   }
 
   Future<int> createQuickRequest({
@@ -629,6 +668,167 @@ class CalendarRepository {
     });
   }
 
+  Future<void> deleteSupplierCard(int cardId) {
+    return _guard('Удаление записи поставщика из календаря', () async {
+      final db = await database.database;
+      await db.transaction((txn) async {
+        final selected = await txn.rawQuery(
+          '''
+          SELECT c.id,c.operation_id,c.supplier_id,c.calendar_date,o.operation_uid
+          FROM business_operation_supplier_cards c
+          JOIN business_operations o ON o.id=c.operation_id
+          WHERE c.id=? LIMIT 1
+          ''',
+          [cardId],
+        );
+        if (selected.isEmpty) return;
+        final card = selected.first;
+        final supplierId = card['supplier_id'] as int;
+        final operationUid = card['operation_uid'] as String? ?? '';
+        final cards = operationUid.startsWith('calendar-split-')
+            ? [card]
+            : await txn.query(
+                'business_operation_supplier_cards',
+                where: 'supplier_id=? AND calendar_date=?',
+                whereArgs: [supplierId, card['calendar_date']],
+              );
+        final operationIds = cards
+            .map((row) => row['operation_id'] as int)
+            .toSet();
+        for (final operationId in operationIds) {
+          await txn.delete(
+            'business_operation_lines',
+            where: 'operation_id=? AND supplier_id=?',
+            whereArgs: [operationId, supplierId],
+          );
+        }
+        final cardIds = cards.map((row) => row['id'] as int).toList();
+        final placeholders = List.filled(cardIds.length, '?').join(',');
+        await txn.delete(
+          'business_operation_supplier_cards',
+          where: 'id IN ($placeholders)',
+          whereArgs: cardIds,
+        );
+        for (final operationId in operationIds) {
+          final remainingLines = await txn.query(
+            'business_operation_lines',
+            columns: ['id'],
+            where: 'operation_id=?',
+            whereArgs: [operationId],
+            limit: 1,
+          );
+          final remainingCards = await txn.query(
+            'business_operation_supplier_cards',
+            columns: ['id'],
+            where: 'operation_id=?',
+            whereArgs: [operationId],
+            limit: 1,
+          );
+          if (remainingLines.isEmpty && remainingCards.isEmpty) {
+            await txn.delete(
+              'business_operations',
+              where: 'id=?',
+              whereArgs: [operationId],
+            );
+          }
+        }
+      });
+    });
+  }
+
+  Future<void> mergeSupplierCards(List<int> cardIds) {
+    return _guard('Объединение записей поставщика', () async {
+      final uniqueIds = cardIds.toSet().toList();
+      if (uniqueIds.length < 2)
+        throw ArgumentError('Выберите минимум две записи.');
+      final db = await database.database;
+      await db.transaction((txn) async {
+        final placeholders = List.filled(uniqueIds.length, '?').join(',');
+        final cards = await txn.rawQuery('''
+          SELECT c.id,c.operation_id,c.supplier_id,c.calendar_date,
+                 o.operation_type,o.organization_moysklad_id_snapshot,
+                 o.payment_method_id_snapshot
+          FROM business_operation_supplier_cards c
+          JOIN business_operations o ON o.id=c.operation_id
+          WHERE c.id IN ($placeholders)
+          ''', uniqueIds);
+        if (cards.length != uniqueIds.length) {
+          throw StateError('Одна или несколько записей больше не существуют.');
+        }
+        final supplierIds = cards.map((row) => row['supplier_id']).toSet();
+        final dates = cards.map((row) => row['calendar_date']).toSet();
+        final types = cards.map((row) => row['operation_type']).toSet();
+        final organizations = cards
+            .map((row) => row['organization_moysklad_id_snapshot'])
+            .toSet();
+        final paymentMethods = cards
+            .map((row) => row['payment_method_id_snapshot'])
+            .toSet();
+        if (supplierIds.length != 1)
+          throw StateError('Объединять можно только записи одного поставщика.');
+        if (dates.length != 1)
+          throw StateError('Для объединения выберите записи одной даты.');
+        if (types.length != 1 ||
+            organizations.length != 1 ||
+            paymentMethods.length != 1) {
+          throw StateError(
+            'Нельзя объединить записи с разными типами операций или параметрами документа.',
+          );
+        }
+        final target = cards.first;
+        final targetOperationId = target['operation_id'] as int;
+        final supplierId = target['supplier_id'] as int;
+        for (final card in cards.skip(1)) {
+          final sourceOperationId = card['operation_id'] as int;
+          if (sourceOperationId == targetOperationId) {
+            await txn.delete(
+              'business_operation_supplier_cards',
+              where: 'id=?',
+              whereArgs: [card['id']],
+            );
+            continue;
+          }
+          await txn.rawUpdate(
+            'UPDATE business_operation_lines SET operation_id=? WHERE operation_id=? AND supplier_id=?',
+            [targetOperationId, sourceOperationId, supplierId],
+          );
+          await txn.delete(
+            'business_operation_supplier_cards',
+            where: 'id=?',
+            whereArgs: [card['id']],
+          );
+          final remainingLines = await txn.query(
+            'business_operation_lines',
+            columns: ['id'],
+            where: 'operation_id=?',
+            whereArgs: [sourceOperationId],
+            limit: 1,
+          );
+          final remainingCards = await txn.query(
+            'business_operation_supplier_cards',
+            columns: ['id'],
+            where: 'operation_id=?',
+            whereArgs: [sourceOperationId],
+            limit: 1,
+          );
+          if (remainingLines.isEmpty && remainingCards.isEmpty) {
+            await txn.delete(
+              'business_operations',
+              where: 'id=?',
+              whereArgs: [sourceOperationId],
+            );
+          }
+        }
+        await txn.update(
+          'business_operation_supplier_cards',
+          {'request_status': 'not_sent'},
+          where: 'id=?',
+          whereArgs: [target['id']],
+        );
+      });
+    });
+  }
+
   Future<void> updateSupplierCardDate(int cardId, DateTime date) {
     return _guard('Изменение даты календарной операции', () async {
       final db = await database.database;
@@ -763,6 +963,28 @@ class CalendarRepository {
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
         }
       });
+    });
+  }
+
+  Future<void> restoreAcceptedLine(int lineId) {
+    return _guard('Возврат принятой позиции в непринятые', () async {
+      final db = await database.database;
+      final changed = await db.update(
+        'business_operation_lines',
+        {
+          'received_at': null,
+          'receipt_status': 'not_accepted',
+          'receipt_moysklad_id': null,
+          'receipt_task_uid': null,
+          'receipt_quantity': null,
+          'receipt_amount': null,
+          'receipt_use_base_unit': 0,
+        },
+        where: 'id=? AND received_at IS NOT NULL',
+        whereArgs: [lineId],
+      );
+      if (changed == 0)
+        throw StateError('Позиция не найдена или ещё не была принята.');
     });
   }
 

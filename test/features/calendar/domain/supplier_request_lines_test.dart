@@ -59,4 +59,30 @@ void main() {
 
     expect(lines, hasLength(4));
   });
+  test(
+    'keeps same product and quantity when assigned to different warehouses',
+    () {
+      final lines = collapseEquivalentSupplierRequestLines([
+        {
+          'product_moysklad_id_snapshot': 'flour',
+          'quantity': 150,
+          'calendar_quantity': 3,
+          'uom_name_snapshot': 'кг',
+          'display_uom_name_snapshot': 'мешка',
+          'warehouse_id': 1,
+        },
+        {
+          'product_moysklad_id_snapshot': 'flour',
+          'quantity': 150,
+          'calendar_quantity': 3,
+          'uom_name_snapshot': 'кг',
+          'display_uom_name_snapshot': 'мешка',
+          'warehouse_id': 2,
+        },
+      ]);
+
+      expect(lines, hasLength(2));
+      expect(lines.map((line) => line['warehouse_id']), [1, 2]);
+    },
+  );
 }

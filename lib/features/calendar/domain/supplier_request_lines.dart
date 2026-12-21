@@ -16,7 +16,13 @@ List<Map<String, Object?>> collapseEquivalentSupplierRequestLines(
         final existingProductId =
             existing['product_moysklad_id_snapshot'] ?? existing['product_id'];
         final existingQuantity = (existing['quantity'] as num?)?.toDouble();
-        if (existingProductId?.toString() == productId.toString() &&
+        final sameWarehouse =
+            (existing['warehouse_id'] ?? existing['warehouse_name_snapshot'])
+                ?.toString() ==
+            (line['warehouse_id'] ?? line['warehouse_name_snapshot'])
+                ?.toString();
+        if (sameWarehouse &&
+            existingProductId?.toString() == productId.toString() &&
             existingQuantity != null &&
             existingQuantity.isFinite &&
             (existingQuantity - quantity).abs() <= 0.000001 &&
