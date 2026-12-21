@@ -4,12 +4,15 @@ on:
   pull_request:
     branches:
       - main
+  push:
+    branches:
+      - 'ai/**'
 
 permissions:
   contents: write
 
 concurrency:
-  group: pull-request-checks-${{ github.event.pull_request.number }}
+  group: pull-request-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
