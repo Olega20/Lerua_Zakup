@@ -331,7 +331,10 @@ class CalendarRepository {
           OR (
             selected_operation.operation_uid NOT LIKE 'calendar-split-%'
             AND c_operation.operation_uid NOT LIKE 'calendar-split-%'
-            AND c_operation.updated_at=selected_operation.updated_at
+            AND (
+              c_operation.updated_at=selected_operation.updated_at
+              OR c_operation.operation_type!=selected_operation.operation_type
+            )
           )
           OR (
             selected_operation.operation_uid LIKE 'calendar-split-%'
