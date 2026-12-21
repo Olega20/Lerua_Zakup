@@ -169,6 +169,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Нет операций за этот день'), findsOneWidget);
+    expect(find.byKey(const ValueKey('calendar-export-excel')), findsOneWidget);
     final selectedDate = tester.getRect(
       find.byKey(const ValueKey('calendar-date-2026-11-19')),
     );
