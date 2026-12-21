@@ -1010,8 +1010,7 @@ void main() {
           'supplier_id': supplierId,
           'supplier_name_snapshot': 'Поставщик',
         });
-        await CalendarRepository(database: database)
-            .operationsForDate(today);
+        await CalendarRepository(database: database).operationsForDate(today);
         final card = (await db.query('business_operation_supplier_cards'))
             .single;
         expect(card['calendar_date'], todayKey);
