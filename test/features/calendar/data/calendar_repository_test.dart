@@ -1011,4 +1011,73 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
+  test(
+    'sharing a split supplier card includes products from every warehouse',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final db = await database.database;
+        final supplierId = await db.insert('suppliers', {
+          'moysklad_id': 'share-multi-warehouse-supplier',
+          'name': 'Поставщик двух складов',
+        });
+        final firstWarehouse = await db.insert('warehouses', {
+          'moysklad_id': 'share-warehouse-1',
+          'name': 'Первый склад',
+        });
+        final secondWarehouse = await db.insert('warehouses', {
+          'moysklad_id': 'share-warehouse-2',
+          'name': 'Второй склад',
+        });
+        final cardIds = <int>[];
+        for (var index = 0; index < 2; index++) {
+          final warehouseId = index == 0 ? firstWarehouse : secondWarehouse;
+          final operationId = await db.insert('business_operations', {
+            'operation_uid': 'calendar-split-share-$index',
+            'operation_type': 'order',
+            'business_status': 'completed',
+            'payload_json': '{}',
+            'calendar_date': '2026-12-21',
+            'created_at': 1,
+            'updated_at': 1,
+          });
+          cardIds.add(
+            await db.insert('business_operation_supplier_cards', {
+              'operation_id': operationId,
+              'supplier_id': supplierId,
+              'calendar_date': '2026-12-21',
+              'request_status': 'not_sent',
+            }),
+          );
+          await db.insert('business_operation_lines', {
+            'operation_id': operationId,
+            'product_moysklad_id_snapshot': 'share-product-$index',
+            'product_name_snapshot': 'Товар склада ${index + 1}',
+            'quantity': index + 1,
+            'uom_name_snapshot': 'шт',
+            'supplier_id': supplierId,
+            'supplier_name_snapshot': 'Поставщик двух складов',
+            'warehouse_id': warehouseId,
+            'warehouse_name_snapshot': index == 0 ? 'Первый склад' : 'Второй склад',
+          });
+        }
+
+        final lines = await CalendarRepository(
+          database: database,
+        ).linesForSupplierCard(cardIds.first);
+        expect(lines, hasLength(2));
+        expect(
+          lines.map((line) => line['warehouse_name_snapshot']).toSet(),
+          {'Первый склад', 'Второй склад'},
+        );
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
 }
