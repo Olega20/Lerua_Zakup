@@ -556,6 +556,14 @@ void main() {
       expect(find.text('2 позиции'), findsOneWidget);
       expect(find.text('3 мешка'), findsOneWidget);
       expect(find.text('Количество: 3 мешка'), findsNothing);
+      final productTitle = find.text('Мука');
+      final productCard = find
+          .ancestor(of: productTitle, matching: find.byType(Card))
+          .first;
+      expect(
+        tester.getRect(productTitle).left - tester.getRect(productCard).left,
+        greaterThan(20),
+      );
       final cards = tester.widgetList<Card>(find.byType(Card));
       expect(cards, isNotEmpty);
       expect(
