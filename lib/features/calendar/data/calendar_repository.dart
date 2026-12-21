@@ -317,8 +317,6 @@ class CalendarRepository {
              org.moysklad_id AS organization_moysklad_id,org.name AS organization_name,
              s.name AS supplier_name
       FROM business_operation_supplier_cards selected
-      JOIN business_operations selected_operation
-        ON selected_operation.id=selected.operation_id
       JOIN business_operation_supplier_cards c
         ON c.supplier_id=selected.supplier_id
        AND c.calendar_date=selected.calendar_date
@@ -331,10 +329,6 @@ class CalendarRepository {
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
       WHERE selected.id=?
-        AND (
-          selected_operation.operation_uid NOT LIKE 'calendar-split-%'
-          OR c.operation_id=selected.operation_id
-        )
       ORDER BY l.warehouse_name_snapshot COLLATE NOCASE,l.product_name_snapshot COLLATE NOCASE
     ''',
         [cardId],
