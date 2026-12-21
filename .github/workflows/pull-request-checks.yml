@@ -23,7 +23,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -48,7 +48,7 @@ jobs:
           git add '*.dart'
           if ! git diff --cached --quiet; then
             git commit -m "style: format supplier and calendar fixes"
-            git push origin "HEAD:${{ github.head_ref }}"
+            git push origin "HEAD:${{ github.event.pull_request.head.ref || github.ref_name }}"
           fi
 
       - name: Check formatting
