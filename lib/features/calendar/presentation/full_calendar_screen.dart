@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cross_file/cross_file.dart';
-import 'package:excel/excel.dart';
+import 'package:excel/excel.dart' as xls;
 import 'package:share_plus/share_plus.dart';
 
 import 'package:flutter/services.dart';
@@ -263,19 +263,19 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
         return;
       }
 
-      final workbook = Excel.createExcel();
+      final workbook = xls.Excel.createExcel();
       final defaultSheet = workbook.getDefaultSheet();
       if (defaultSheet != null && defaultSheet != 'Заявки') {
         workbook.rename(defaultSheet, 'Заявки');
       }
       final sheet = workbook['Заявки'];
       sheet.appendRow([
-        TextCellValue('Склад'),
-        TextCellValue('Место хранения'),
-        TextCellValue('Поставщик'),
-        TextCellValue('Товар'),
-        TextCellValue('Количество'),
-        TextCellValue('Единица измерения'),
+        xls.TextCellValue('Склад'),
+        xls.TextCellValue('Место хранения'),
+        xls.TextCellValue('Поставщик'),
+        xls.TextCellValue('Товар'),
+        xls.TextCellValue('Количество'),
+        xls.TextCellValue('Единица измерения'),
       ]);
       for (final row in rows) {
         final quantity =
@@ -283,14 +283,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
             row['display_quantity'] ??
             row['quantity'];
         sheet.appendRow([
-          TextCellValue(row['warehouse_name_snapshot']?.toString() ?? ''),
-          TextCellValue(row['storage_location_name']?.toString() ?? ''),
-          TextCellValue(row['supplier_name_snapshot']?.toString() ?? ''),
-          TextCellValue(row['product_name_snapshot']?.toString() ?? ''),
+          xls.TextCellValue(row['warehouse_name_snapshot']?.toString() ?? ''),
+          xls.TextCellValue(row['storage_location_name']?.toString() ?? ''),
+          xls.TextCellValue(row['supplier_name_snapshot']?.toString() ?? ''),
+          xls.TextCellValue(row['product_name_snapshot']?.toString() ?? ''),
           quantity is num
-              ? DoubleCellValue(quantity.toDouble())
-              : TextCellValue(quantity?.toString() ?? ''),
-          TextCellValue(
+              ? xls.DoubleCellValue(quantity.toDouble())
+              : xls.TextCellValue(quantity?.toString() ?? ''),
+          xls.TextCellValue(
             row['calendar_uom_name_snapshot']?.toString() ??
                 row['display_uom_name_snapshot']?.toString() ??
                 row['uom_name_snapshot']?.toString() ??
@@ -300,7 +300,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       }
       final bytes = workbook.encode();
       if (bytes == null || bytes.isEmpty) {
-        throw StateError('Не удалось сформировать Excel-файл.');
+        throw StateError('Не удалось сформировать xls.Excel-файл.');
       }
       final dateText =
           '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
@@ -317,7 +317,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось выгрузить Excel: $error')),
+          SnackBar(content: Text('Не удалось выгрузить xls.Excel: $error')),
         );
       }
     }
@@ -869,7 +869,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       'calendar-export-excel',
                                     ),
                                     tooltip:
-                                        'Выгрузить заявки за сегодня в Excel',
+                                        'Выгрузить заявки за сегодня в xls.Excel',
                                     visualDensity: VisualDensity.compact,
                                     onPressed: _exportTodayToExcel,
                                     icon: const Icon(
@@ -886,7 +886,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       Icons.file_download_outlined,
                                       size: 18,
                                     ),
-                                    label: const Text('Excel'),
+                                    label: const Text('xls.Excel'),
                                   ),
                                 if (compact)
                                   IconButton(
