@@ -97,7 +97,7 @@ class WarehouseJournalRepository {
       'payment_method_name': paymentMethodName,
     };
     try {
-      return await db.transaction((txn) async {
+      return await database.runTransaction(db, (txn) async {
         final existing = await txn.query(
           'business_operations',
           where: 'operation_uid = ?',
@@ -171,7 +171,7 @@ class WarehouseJournalRepository {
   }) async {
     final db = await _db, now = DateTime.now().millisecondsSinceEpoch;
     try {
-      return await db.transaction((txn) async {
+      return await database.runTransaction(db, (txn) async {
         final snapshot = <String, Object?>{
           'supplier_id': supplierId,
           'organization_moysklad_id': organizationMoyskladId,
@@ -289,7 +289,7 @@ class WarehouseJournalRepository {
     if (!allowed.contains(status)) throw ArgumentError.value(status);
     final db = await _db, now = DateTime.now().millisecondsSinceEpoch;
     try {
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         final rows = await txn.query(
           'business_operations',
           where: 'id = ?',
@@ -341,7 +341,7 @@ class WarehouseJournalRepository {
     final db = await _db;
     final now = DateTime.now().millisecondsSinceEpoch;
     try {
-      return await db.transaction((txn) async {
+      return await database.runTransaction(db, (txn) async {
         final operations = await txn.query(
           'business_operations',
           where: 'id=? AND operation_type=?',
@@ -444,7 +444,7 @@ class WarehouseJournalRepository {
     final db = await _db;
     final now = DateTime.now().millisecondsSinceEpoch;
     try {
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         final existing = await txn.query(
           'warehouse_journal_entries',
           where: 'entry_uid = ?',
