@@ -976,19 +976,29 @@ void main() {
           'moysklad_id': 'roll-supplier',
           'name': 'Поставщик',
         });
+        final today = DateTime.now();
+        final todayKey =
+            '${today.year.toString().padLeft(4, '0')}-'
+            '${today.month.toString().padLeft(2, '0')}-'
+            '${today.day.toString().padLeft(2, '0')}';
+        final overdue = today.subtract(const Duration(days: 1));
+        final overdueKey =
+            '${overdue.year.toString().padLeft(4, '0')}-'
+            '${overdue.month.toString().padLeft(2, '0')}-'
+            '${overdue.day.toString().padLeft(2, '0')}';
         final operationId = await db.insert('business_operations', {
           'operation_uid': 'roll-operation',
           'operation_type': 'order',
           'business_status': 'completed',
           'payload_json': '{}',
-          'calendar_date': '2026-12-18',
+          'calendar_date': overdueKey,
           'created_at': 1,
           'updated_at': 1,
         });
         await db.insert('business_operation_supplier_cards', {
           'operation_id': operationId,
           'supplier_id': supplierId,
-          'calendar_date': '2026-12-18',
+          'calendar_date': overdueKey,
           'request_status': 'not_sent',
         });
         await db.insert('business_operation_lines', {
@@ -1001,10 +1011,10 @@ void main() {
           'supplier_name_snapshot': 'Поставщик',
         });
         await CalendarRepository(database: database)
-            .operationsForDate(DateTime(2026, 12, 19));
+            .operationsForDate(today);
         final card = (await db.query('business_operation_supplier_cards'))
             .single;
-        expect(card['calendar_date'], '2026-12-19');
+        expect(card['calendar_date'], todayKey);
       } finally {
         await database.close();
       }
