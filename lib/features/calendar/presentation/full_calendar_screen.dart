@@ -262,6 +262,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       }
 
       final workbook = Excel.createExcel();
+      final defaultSheet = workbook.getDefaultSheet();
+      if (defaultSheet != null && defaultSheet != 'Заявки') {
+        workbook.rename(defaultSheet, 'Заявки');
+      }
       final sheet = workbook['Заявки'];
       sheet.appendRow([
         TextCellValue('Склад'),
