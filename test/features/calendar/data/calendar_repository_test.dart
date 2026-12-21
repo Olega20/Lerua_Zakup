@@ -1089,4 +1089,179 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
+
+  test(
+    'supplier request lines are limited to the selected calendar card',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      try {
+        final db = await database.database;
+        final supplierId = await db.insert('suppliers', {
+          'moysklad_id': 'card-isolation-supplier',
+          'name': 'Card isolation supplier',
+        });
+        final cardIds = <int>[];
+        for (var index = 0; index < 2; index++) {
+          final operationId = await db.insert('business_operations', {
+            'operation_uid': 'card-isolation-operation-$index',
+            'operation_type': 'purchase',
+            'business_status': 'completed',
+            'payload_json': '{}',
+            'calendar_date': '2026-12-18',
+            'created_at': index + 1,
+            'updated_at': index + 1,
+          });
+          cardIds.add(
+            await db.insert('business_operation_supplier_cards', {
+              'operation_id': operationId,
+              'supplier_id': supplierId,
+              'calendar_date': '2026-12-18',
+              'request_status': 'not_sent',
+            }),
+          );
+          await db.insert('business_operation_lines', {
+            'operation_id': operationId,
+            'product_moysklad_id_snapshot': 'card-isolation-product-$index',
+            'product_name_snapshot': 'Product $index',
+            'quantity': index + 1,
+            'uom_name_snapshot': 'pcs',
+            'supplier_id': supplierId,
+            'supplier_name_snapshot': 'Card isolation supplier',
+          });
+        }
+
+        final repository = CalendarRepository(database: database);
+        final selectedLines = await repository.linesForSupplierCard(
+          cardIds.first,
+        );
+        expect(selectedLines, hasLength(1));
+        expect(
+          selectedLines.single['product_moysklad_id_snapshot'],
+          'card-isolation-product-0',
+        );
+        expect(selectedLines.single['product_name_snapshot'], 'Product 0');
+      } finally {
+        await database.close();
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  test('splitting combines compatible source rows by warehouse, not storage location', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'warehouse-only-supplier',
+        'name': 'Поставщик',
+      });
+      final warehouseId = await db.insert('warehouses', {
+        'moysklad_id': 'warehouse-only-store',
+        'name': 'Основной склад',
+      });
+      final firstLocation = await db.insert('storage_locations', {
+        'warehouse_id': warehouseId,
+        'name': 'Стеллаж А',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      final secondLocation = await db.insert('storage_locations', {
+        'warehouse_id': warehouseId,
+        'name': 'Стеллаж Б',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+
+      for (var index = 0; index < 2; index++) {
+        final operationId = await db.insert('business_operations', {
+          'operation_uid': 'warehouse-only-source-$index',
+          'operation_type': 'order',
+          'business_status': 'completed',
+          'payload_json': '{}',
+          'calendar_date': '2026-12-23',
+          'created_at': index + 1,
+          'updated_at': index + 1,
+        });
+        await db.insert('business_operation_supplier_cards', {
+          'operation_id': operationId,
+          'supplier_id': supplierId,
+          'calendar_date': '2026-12-23',
+          'request_status': 'not_sent',
+        });
+        await db.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'product_moysklad_id_snapshot': 'warehouse-only-product-$index',
+          'product_name_snapshot': 'Товар $index',
+          'quantity': index + 1,
+          'uom_name_snapshot': 'шт',
+          'supplier_id': supplierId,
+          'supplier_name_snapshot': 'Поставщик',
+          'warehouse_id': warehouseId,
+          'warehouse_name_snapshot': 'Основной склад',
+          'storage_location_id': index == 0 ? firstLocation : secondLocation,
+        });
+      }
+
+      final otherWarehouseId = await db.insert('warehouses', {
+        'moysklad_id': 'warehouse-only-store-2',
+        'name': 'Дополнительный склад',
+      });
+      final otherOperationId = await db.insert('business_operations', {
+        'operation_uid': 'warehouse-only-source-other',
+        'operation_type': 'order',
+        'business_status': 'completed',
+        'payload_json': '{}',
+        'calendar_date': '2026-12-23',
+        'created_at': 3,
+        'updated_at': 3,
+      });
+      await db.insert('business_operation_supplier_cards', {
+        'operation_id': otherOperationId,
+        'supplier_id': supplierId,
+        'calendar_date': '2026-12-23',
+        'request_status': 'not_sent',
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': otherOperationId,
+        'product_moysklad_id_snapshot': 'warehouse-only-product-other',
+        'product_name_snapshot': 'Товар другого склада',
+        'quantity': 1,
+        'uom_name_snapshot': 'шт',
+        'supplier_id': supplierId,
+        'supplier_name_snapshot': 'Поставщик',
+        'warehouse_id': otherWarehouseId,
+        'warehouse_name_snapshot': 'Дополнительный склад',
+      });
+
+      final repository = CalendarRepository(database: database);
+      expect(
+        await repository.splitSupplierRequestsByWarehouse(
+          supplierId: supplierId,
+          date: DateTime(2026, 12, 23),
+        ),
+        2,
+      );
+
+      final rows = await repository.operationsForDate(DateTime(2026, 12, 23));
+      expect(rows, hasLength(3));
+      expect(rows.map((row) => row['operation_id']).toSet(), hasLength(2));
+      expect(rows.map((row) => row['warehouse_id']).toSet(), {
+        warehouseId,
+        otherWarehouseId,
+      });
+      expect(rows.map((row) => row['product_moysklad_id_snapshot']).toSet(), {
+        'warehouse-only-product-0',
+        'warehouse-only-product-1',
+        'warehouse-only-product-other',
+      });
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }
