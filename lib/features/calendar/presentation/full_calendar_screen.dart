@@ -2079,7 +2079,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   late final List<TextEditingController> amountControllers;
   late final List<bool> amountManuallyEdited;
   late final List<bool> useBaseUnitModes;
-  late final List<GlobalKey> lineKeys;
+  late final List<GlobalKey> fieldKeys;
   int activeIndex = 0;
   bool amountActive = false;
   bool saving = false;
@@ -2135,8 +2135,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     amountManuallyEdited = widget.lines
         .map((line) => line['receipt_amount'] != null)
         .toList();
-    lineKeys = List<GlobalKey>.generate(
-      widget.lines.length,
+    fieldKeys = List<GlobalKey>.generate(
+      widget.lines.length * 2,
       (_) => GlobalKey(),
     );
   }
@@ -2147,7 +2147,9 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       amountActive = selectAmount;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final target = lineKeys[index].currentContext;
+      if (!mounted) return;
+      final target =
+          fieldKeys[index * 2 + (selectAmount ? 1 : 0)].currentContext;
       if (target != null)
         Scrollable.ensureVisible(
           target,
@@ -2361,7 +2363,6 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                       final active = activeIndex == index;
                       return Card(
                         clipBehavior: Clip.antiAlias,
-                        key: lineKeys[index],
                         margin: const EdgeInsets.symmetric(vertical: 5),
                         child: Padding(
                           padding: const EdgeInsets.all(10),
@@ -2413,6 +2414,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                     flex: verticalFields ? 0 : 1,
                                     fit: FlexFit.tight,
                                     child: _ReceivingInput(
+                                      key: fieldKeys[index * 2],
                                       label: 'Количество',
                                       value: quantityControllers[index].text,
                                       suffix: unit,
@@ -2425,6 +2427,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                     flex: verticalFields ? 0 : 1,
                                     fit: FlexFit.tight,
                                     child: _ReceivingInput(
+                                      key: fieldKeys[index * 2 + 1],
                                       label: 'Общая сумма',
                                       value: amountControllers[index].text,
                                       suffix: '₽',
@@ -2511,6 +2514,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
 
 class _ReceivingInput extends StatelessWidget {
   const _ReceivingInput({
+    super.key,
     required this.label,
     required this.value,
     required this.suffix,

@@ -104,6 +104,16 @@ void main() {
         );
       }
       final keyboard = tester.getRect(find.byType(QuantityKeyboard));
+      for (final step in [('Далее', 'Общая сумма'), ('Назад', 'Количество')]) {
+        await tester.tap(find.text(step.$1));
+        await tester.pumpAndSettle();
+        final labelRect = tester.getRect(find.text(step.$2));
+        expect(labelRect.bottom, lessThanOrEqualTo(keyboard.top));
+        expect(
+          labelRect.top,
+          greaterThanOrEqualTo(tester.getRect(find.byType(ListView)).top),
+        );
+      }
       final confirm = tester.getRect(find.text('Принять'));
       expect(confirm.top, greaterThanOrEqualTo(keyboard.bottom));
       expect(confirm.bottom, lessThanOrEqualTo(size.height));
