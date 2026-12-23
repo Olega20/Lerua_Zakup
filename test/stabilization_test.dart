@@ -167,4 +167,46 @@ void main() {
     expect(completionDate('transfer', now), '2026-12-31');
     expect(completionDate('order', now), '2027-01-01');
   });
+
+  test('journal survives deletion of the last calendar card', () async {
+    final id = await add('journal');
+    final operation = (await line())['operation_id'];
+    await db.insert('warehouse_journal_entries', {
+      'entry_uid': 'j',
+      'entry_type': 'purchase',
+      'operation_id': operation,
+      'state': 'prepared',
+      'summary': 'Test',
+      'created_at': 1,
+      'updated_at': 1,
+    });
+    final card = (await calendar.operationsForDate(date)).single;
+    await calendar.deleteSupplierCard(
+      card['supplier_card_id'] as int,
+      visibleLineIds: {id},
+    );
+    final journal = (await db.query('warehouse_journal_entries')).single;
+    expect(journal['operation_id'], isNull);
+    expect(journal['snapshot_json'], contains('journal'));
+    expect(journal['state'], 'deleted');
+    expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+  });
+  test(
+    'partial receipt stays on actual day after moving pending items',
+    () async {
+      final id = await add('partial');
+      final data = Map<String, Object?>.from(await line())..remove('id');
+      final next = await db.insert('business_operation_lines', data);
+      final card =
+          (await calendar.operationsForDate(date)).first['supplier_card_id']
+              as int;
+      await calendar.receiveLines([id], receivedAt: date);
+      final later = DateTime(2026, 1, 8);
+      await calendar.updateSupplierCardDate(card, later);
+      expect((await calendar.operationsForDate(date)).single['line_id'], id);
+      expect((await calendar.operationsForDate(later)).single['line_id'], next);
+      await calendar.deleteSupplierCard(card, visibleLineIds: {next});
+      expect((await calendar.operationsForDate(date)).single['line_id'], id);
+    },
+  );
 }

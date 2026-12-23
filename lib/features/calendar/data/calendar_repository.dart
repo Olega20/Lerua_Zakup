@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
+import '../../warehouse_journal/data/business_operation_deletion.dart';
 
 bool _isSqliteBusy(Object error) {
   final message = error.toString().toUpperCase();
@@ -50,7 +51,7 @@ class CalendarRepository {
         AND l.supplier_id IS NOT NULL
         AND l.quantity > 0
         AND (o.calendar_date=? OR
-             (o.calendar_date IS NULL AND DATE('now')=?))
+             (o.calendar_date IS NULL AND DATE('now','localtime')=?))
         AND c.id IS NULL
       LIMIT 1
       ''',
@@ -61,7 +62,7 @@ class CalendarRepository {
     const sql = '''
       INSERT OR IGNORE INTO business_operation_supplier_cards
         (operation_id,supplier_id,calendar_date,request_status)
-      SELECT DISTINCT o.id,l.supplier_id,COALESCE(o.calendar_date,DATE('now')),
+      SELECT DISTINCT o.id,l.supplier_id,COALESCE(o.calendar_date,DATE('now','localtime')),
         'not_sent'
       FROM business_operations o
       JOIN business_operation_lines l ON l.operation_id=o.id
@@ -69,7 +70,7 @@ class CalendarRepository {
         AND l.supplier_id IS NOT NULL
         AND l.quantity > 0
         AND (o.calendar_date=? OR
-             (o.calendar_date IS NULL AND DATE('now')=?))
+             (o.calendar_date IS NULL AND DATE('now','localtime')=?))
       ''';
     // Keep the insert atomic. Multiple calendar loads may ask for the same
     // date concurrently, so a conflict is expected and harmless.
@@ -692,11 +693,7 @@ class CalendarRepository {
             limit: 1,
           );
           if (remainingLines.isEmpty && remainingCards.isEmpty) {
-            await txn.delete(
-              'business_operations',
-              where: 'id=?',
-              whereArgs: [oldOperationId],
-            );
+            await deleteOperationInTransaction(txn, oldOperationId);
           }
         }
         return groups.length;
@@ -706,7 +703,7 @@ class CalendarRepository {
 
   static const _ordinaryGroup = """
  supplier_id=? AND calendar_date=? AND operation_id IN
- (SELECT id FROM business_operations WHERE operation_uid NOT LIKE 'calendar-split-%')
+ (SELECT id FROM business_operations WHERE operation_uid NOT LIKE 'calendar-split-%') AND EXISTS (SELECT 1 FROM business_operation_lines l WHERE l.operation_id=business_operation_supplier_cards.operation_id AND l.supplier_id=business_operation_supplier_cards.supplier_id AND l.received_at IS NULL AND l.quantity>0)
  """;
 
   Future<void> deleteSupplierCard(int cardId, {Set<int>? visibleLineIds}) {
@@ -737,6 +734,7 @@ class CalendarRepository {
             .map((row) => row['operation_id'] as int)
             .toSet();
         final deleted = <int>{};
+        final removedOperations = <int>{};
         for (final operationId in operationIds) {
           const scope =
               'operation_id=? AND supplier_id=? AND received_at IS NULL AND quantity>0';
@@ -751,6 +749,17 @@ class CalendarRepository {
                 line['receipt_status'] == 'uncertain')
               throw StateError('Сначала проверьте результат приёмки.');
             deleted.add(line['id'] as int);
+          }
+          // Preserve the full operation snapshot before the final FK cascade.
+          if (lines.isNotEmpty &&
+              (await txn.rawQuery(
+                    'SELECT COUNT(*) AS n FROM business_operation_lines WHERE operation_id=?',
+                    [operationId],
+                  )).single['n'] ==
+                  lines.length) {
+            await deleteOperationInTransaction(txn, operationId);
+            removedOperations.add(operationId);
+            continue;
           }
           await txn.delete(
             'business_operation_lines',
@@ -770,7 +779,7 @@ class CalendarRepository {
               """id IN ($placeholders) AND NOT EXISTS (SELECT 1 FROM business_operation_lines l WHERE l.operation_id=business_operation_supplier_cards.operation_id AND l.supplier_id=business_operation_supplier_cards.supplier_id AND l.received_at IS NOT NULL)""",
           whereArgs: cardIds,
         );
-        for (final operationId in operationIds) {
+        for (final operationId in operationIds.difference(removedOperations)) {
           final remainingLines = await txn.query(
             'business_operation_lines',
             columns: ['id'],
@@ -786,11 +795,7 @@ class CalendarRepository {
             limit: 1,
           );
           if (remainingLines.isEmpty && remainingCards.isEmpty) {
-            await txn.delete(
-              'business_operations',
-              where: 'id=?',
-              whereArgs: [operationId],
-            );
+            await deleteOperationInTransaction(txn, operationId);
           }
         }
       });
@@ -873,11 +878,7 @@ class CalendarRepository {
             limit: 1,
           );
           if (remainingLines.isEmpty && remainingCards.isEmpty) {
-            await txn.delete(
-              'business_operations',
-              where: 'id=?',
-              whereArgs: [sourceOperationId],
-            );
+            await deleteOperationInTransaction(txn, sourceOperationId);
           }
         }
         await txn.update(
@@ -893,36 +894,38 @@ class CalendarRepository {
   Future<void> updateSupplierCardDate(int cardId, DateTime date) {
     return _guard('Изменение даты календарной операции', () async {
       final db = await database.database;
-      final selected = await db.rawQuery(
-        '''
+      await database.runTransaction(db, (txn) async {
+        final selected = await txn.rawQuery(
+          '''
         SELECT c.id,c.supplier_id,c.calendar_date,o.operation_uid
         FROM business_operation_supplier_cards c
         JOIN business_operations o ON o.id=c.operation_id
         WHERE c.id=?
         LIMIT 1
         ''',
-        [cardId],
-      );
-      if (selected.isEmpty) return;
-      final card = selected.first;
-      final dateKey = _dateKey(date);
-      if ((card['operation_uid'] as String? ?? '').startsWith(
-        'calendar-split-',
-      )) {
-        await db.update(
-          'business_operation_supplier_cards',
-          {'calendar_date': dateKey},
-          where: 'id=?',
-          whereArgs: [cardId],
+          [cardId],
         );
-      } else {
-        await db.update(
-          'business_operation_supplier_cards',
-          {'calendar_date': dateKey},
-          where: _ordinaryGroup,
-          whereArgs: [card['supplier_id'], card['calendar_date']],
-        );
-      }
+        if (selected.isEmpty) return;
+        final card = selected.first;
+        final dateKey = _dateKey(date);
+        if ((card['operation_uid'] as String? ?? '').startsWith(
+          'calendar-split-',
+        )) {
+          await txn.update(
+            'business_operation_supplier_cards',
+            {'calendar_date': dateKey},
+            where: 'id=?',
+            whereArgs: [cardId],
+          );
+        } else {
+          await txn.update(
+            'business_operation_supplier_cards',
+            {'calendar_date': dateKey},
+            where: _ordinaryGroup,
+            whereArgs: [card['supplier_id'], card['calendar_date']],
+          );
+        }
+      });
     });
   }
 
@@ -932,35 +935,37 @@ class CalendarRepository {
         throw ArgumentError.value(status);
       }
       final db = await database.database;
-      final selected = await db.rawQuery(
-        '''
+      await database.runTransaction(db, (txn) async {
+        final selected = await txn.rawQuery(
+          '''
         SELECT c.id,c.supplier_id,c.calendar_date,o.operation_uid
         FROM business_operation_supplier_cards c
         JOIN business_operations o ON o.id=c.operation_id
         WHERE c.id=?
         LIMIT 1
         ''',
-        [cardId],
-      );
-      if (selected.isEmpty) return;
-      final card = selected.first;
-      if ((card['operation_uid'] as String? ?? '').startsWith(
-        'calendar-split-',
-      )) {
-        await db.update(
-          'business_operation_supplier_cards',
-          {'request_status': status},
-          where: 'id=?',
-          whereArgs: [cardId],
+          [cardId],
         );
-      } else {
-        await db.update(
-          'business_operation_supplier_cards',
-          {'request_status': status},
-          where: _ordinaryGroup,
-          whereArgs: [card['supplier_id'], card['calendar_date']],
-        );
-      }
+        if (selected.isEmpty) return;
+        final card = selected.first;
+        if ((card['operation_uid'] as String? ?? '').startsWith(
+          'calendar-split-',
+        )) {
+          await txn.update(
+            'business_operation_supplier_cards',
+            {'request_status': status},
+            where: 'id=?',
+            whereArgs: [cardId],
+          );
+        } else {
+          await txn.update(
+            'business_operation_supplier_cards',
+            {'request_status': status},
+            where: _ordinaryGroup,
+            whereArgs: [card['supplier_id'], card['calendar_date']],
+          );
+        }
+      });
     });
   }
 

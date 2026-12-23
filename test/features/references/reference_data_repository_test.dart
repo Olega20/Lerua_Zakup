@@ -72,6 +72,7 @@ class _FakeApi extends ApiTaskDispatcher {
   bool failService = false;
   bool omitProductUomName = false;
   List<Map<String, dynamic>>? productRows;
+  int? reportedProductCount;
   int productPageRequests = 0;
   int supplierSearchRequests = 0;
   int warehouseRequests = 0;
@@ -205,7 +206,7 @@ class _FakeApi extends ApiTaskDispatcher {
       final page = source.skip(offset).take(limit).toList();
       return {
         'rows': page,
-        'meta': {'size': source.length},
+        'meta': {'size': reportedProductCount ?? source.length},
       };
     }
     if (path == '/entity/counterparty') {
@@ -285,6 +286,18 @@ void main() {
     await db.close();
   });
 
+  test('short page cannot mark existing products absent', () async {
+    final sql = await db.database;
+    await sql.insert('products', {
+      'moysklad_id': 'known',
+      'name': 'Known',
+      'kind': 'product',
+    });
+    api.reportedProductCount = 250;
+    await expectLater(repository.syncProducts(), throwsFormatException);
+    expect((await sql.query('products')).single['is_present'], 1);
+    expect((await sql.query('sync_runs')).single['status'], 'failed');
+  });
   test(
     'receipt unit mode update waits for a concurrent SQLite writer',
     () async {
@@ -356,6 +369,57 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
+  test(
+    'invalid second receipt group rolls back all reservations and tasks',
+    () async {
+      final sql = await db.database;
+      final supplier = await sql.insert('suppliers', {
+        'moysklad_id': 's',
+        'name': 'Supplier',
+      });
+      final op = await sql.insert('business_operations', {
+        'operation_uid': 'op',
+        'operation_type': 'purchase',
+        'business_status': 'completed',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      final id = await sql.insert('business_operation_lines', {
+        'operation_id': op,
+        'supplier_id': supplier,
+        'product_name_snapshot': 'P',
+        'product_moysklad_id_snapshot': 'p',
+        'quantity': 1,
+        'uom_name_snapshot': 'kg',
+      });
+      await expectLater(
+        repository.createSupplierReceipts(
+          items: [
+            for (var n = 0; n < 2; n++)
+              {
+                'line': {
+                  'id': id + n,
+                  'organization_moysklad_id_snapshot': 'org',
+                  'supplier_moysklad_id': 's',
+                  'warehouse_moysklad_id_snapshot': 'w-$n',
+                  'product_moysklad_id_snapshot': 'p',
+                  'product_kind_snapshot': 'product',
+                },
+                'displayQuantity': 1.0,
+                'totalAmountCents': 100,
+              },
+          ],
+        ),
+        throwsStateError,
+      );
+      expect(await sql.query('api_tasks'), isEmpty);
+      expect(
+        (await sql.query('business_operation_lines'))
+            .single['receipt_task_uid'],
+        isNull,
+      );
+    },
+  );
   test(
     'batch supplier receipt sends one supply with store and formatted moment',
     () async {

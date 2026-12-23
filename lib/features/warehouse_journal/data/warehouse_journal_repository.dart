@@ -394,6 +394,17 @@ class WarehouseJournalRepository {
           whereArgs: [operationId],
           orderBy: 'id',
         );
+        if (status == 'draft' && operationType != 'transfer') {
+          await txn.rawInsert(
+            """
+ INSERT OR IGNORE INTO business_operation_supplier_cards(operation_id,supplier_id,calendar_date,request_status)
+ SELECT DISTINCT o.id,l.supplier_id,o.calendar_date,'not_sent' FROM business_operations o
+ JOIN business_operation_lines l ON o.id=l.operation_id
+ WHERE o.id=? AND l.quantity>0 AND l.supplier_id IS NOT NULL
+ """,
+            [operationId],
+          );
+        }
         final snapshot = <String, Object?>{
           'operation_uid': operation['operation_uid'],
           'operation_type': operationType,

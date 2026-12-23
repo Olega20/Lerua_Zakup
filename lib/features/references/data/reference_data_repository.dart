@@ -2205,8 +2205,9 @@ class ReferenceDataRepository {
               'receipt_amount': item['totalAmount'],
               'receipt_use_base_unit': item['useBaseUnit'] == true ? 1 : 0,
             },
-            where: "id=? AND receipt_task_uid IS NULL AND received_at IS NULL AND receipt_status='not_accepted' AND quantity>0",
-            whereArgs: [item['lineId']],
+            where: """id=? AND receipt_task_uid IS NULL AND received_at IS NULL AND receipt_status='not_accepted' AND quantity>0
+ AND product_moysklad_id_snapshot=? AND supplier_id IN(SELECT id FROM suppliers WHERE moysklad_id=?)""",
+            whereArgs: [item['lineId'], item['productId'], item['supplierId']],
           );
           if (changed != 1)
             throw StateError(
