@@ -222,6 +222,7 @@ class OrderRepository {
       'business_operations',
       {
         'business_status': 'completed',
+        'calendar_date': completionDate('order', DateTime.now()),
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
       where:

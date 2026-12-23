@@ -401,8 +401,9 @@ void main() {
         isNull,
       );
       expect(
-        await repository.linesForSupplierCard(card['supplier_card_id'] as int),
-        hasLength(2),
+        (await repository.linesForSupplierCard(card['supplier_card_id'] as int))
+            .map((row) => row['id']),
+        [second],
       );
       expect(await repository.receiveLines([second]), 1);
       final allReceived = await repository.operationsForDate(

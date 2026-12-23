@@ -21,12 +21,12 @@ class ApiTaskRepository {
     required String logicalQueue,
     required Map<String, Object?> request,
     Iterable<int> journalEntryIds = const [],
+    sqflite.Transaction? transaction,
     DateTime Function()? clock,
   }) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final safeRequest = jsonEncode(_redactMap(request));
-    final db = await _db;
-    return _database.runTransaction(db, (txn) async {
+    Future<ApiTask> insert(sqflite.Transaction txn) async {
       final existing = await txn.query(
         'api_tasks',
         where: 'task_uid = ?',
@@ -72,7 +72,10 @@ class ApiTaskRepository {
           limit: 1,
         )).single,
       );
-    });
+    }
+
+    if (transaction != null) return insert(transaction);
+    return _database.runTransaction(await _db, insert);
   }
 
   /// Claims the oldest due task atomically and records its attempt before I/O.
@@ -182,6 +185,13 @@ class ApiTaskRepository {
         throw StateError('API task attempt is no longer active');
       }
       final stored = ApiTask.storeStatus(effectiveStatus);
+      await _applyReceipt(
+        txn,
+        rows.single,
+        stored,
+        now,
+        documentId: response?['id']?.toString(),
+      );
       await txn.update(
         'api_task_attempts',
         {
@@ -252,6 +262,67 @@ class ApiTaskRepository {
         await _trimWarehouseLog(txn);
       }
     });
+  }
+
+  // Calendar state and task outcome must commit together, even with no UI waiter.
+  static Future<void> _applyReceipt(
+    sqflite.Transaction txn,
+    Map<String, Object?> task,
+    String state,
+    int now, {
+    String? documentId,
+  }) async {
+    if (task['task_type'] != 'supplyReceipt') return;
+    final accepted = state == 'succeeded';
+    final release = state == 'failed' || state == 'cancelled';
+    await txn.update(
+      'business_operation_lines',
+      {
+        'receipt_status': accepted
+            ? 'accepted'
+            : release
+            ? 'not_accepted'
+            : 'uncertain',
+        if (accepted) ...{
+          'received_at': now,
+          'receipt_moysklad_id': documentId,
+        },
+        if (release) 'receipt_task_uid': null,
+      },
+      where: 'receipt_task_uid=? AND received_at IS NULL',
+      whereArgs: [task['task_uid']],
+    );
+  }
+
+  // Backups deliberately omit executable requests. Recreate only a non-runnable
+  // reconciliation record for each unresolved receipt, including legacy backups.
+  static Future<void> _recoverReceipts(sqflite.Transaction txn, int now) async {
+    final pending = await txn.rawQuery("""
+ SELECT DISTINCT l.receipt_task_uid AS uid,t.status AS state
+ FROM business_operation_lines l LEFT JOIN api_tasks t ON t.task_uid=l.receipt_task_uid
+ WHERE l.received_at IS NULL AND l.receipt_task_uid IS NOT NULL
+ """);
+    for (final row in pending) {
+      final uid = row['uid'];
+      final state = row['state'];
+      if (state == 'pending' || state == 'retry_wait' || state == 'running')
+        continue;
+      if (state == null) {
+        await txn.rawInsert(
+          """
+ INSERT INTO api_tasks(task_uid,task_type,logical_queue,status,fifo_sequence,request_json,created_at,updated_at)
+ SELECT ?,'supplyReceipt','documents:supply','uncertain',COALESCE(MAX(fifo_sequence),0)+1,'{}',?,? FROM api_tasks
+ """,
+          [uid, now, now],
+        );
+      }
+      await _applyReceipt(
+        txn,
+        {'task_type': 'supplyReceipt', 'task_uid': uid},
+        state?.toString() ?? 'uncertain',
+        now,
+      );
+    }
   }
 
   Future<void> pauseQueue(
@@ -357,6 +428,12 @@ class ApiTaskRepository {
           );
           if (changed != 1) continue;
           changedCount++;
+          await _applyReceipt(
+            txn,
+            row,
+            'uncertain',
+            now.millisecondsSinceEpoch,
+          );
           await txn.update(
             'api_task_attempts',
             {
@@ -452,6 +529,7 @@ class ApiTaskRepository {
         });
         await _trimWarehouseLog(txn);
       }
+      await _recoverReceipts(txn, now);
       if (activeTasks.isNotEmpty) {
         await txn.insert('api_queue_state', {
           'logical_queue': '__all__',
@@ -617,7 +695,7 @@ class ApiTaskRepository {
       ],
       where: clauses.isEmpty ? null : clauses.join(' AND '),
       whereArgs: args.isEmpty ? null : args,
-      orderBy: 'fifo_sequence ASC',
+      orderBy: "CASE WHEN status='uncertain' THEN 0 WHEN status='failed' THEN 1 WHEN status IN ('pending','running','retry_wait') THEN 2 ELSE 3 END, fifo_sequence DESC",
       limit: limit,
     );
     return rows
@@ -641,6 +719,8 @@ class ApiTaskRepository {
         );
       }
       final old = rows.single;
+      if (old['task_type'] == 'supplyReceipt')
+        throw StateError('Повторная приёмка доступна только через календарь.');
       final uid = '${old['task_uid']}:manual:$now';
       final sequenceRows = await txn.rawQuery(
         'SELECT COALESCE(MAX(fifo_sequence),0)+1 AS n FROM api_tasks',
@@ -705,6 +785,7 @@ class ApiTaskRepository {
         throw StateError('Задача не находится в неопределённом состоянии');
       }
       final next = confirmedSucceeded ? 'succeeded' : 'failed';
+      await _applyReceipt(txn, rows.single, next, now);
       await txn.update(
         'api_tasks',
         {'status': next, 'finished_at': now, 'updated_at': now},
@@ -736,11 +817,12 @@ class ApiTaskRepository {
           : "status IN ('pending','retry_wait') AND logical_queue = ?";
       final rows = await txn.query(
         'api_tasks',
-        columns: ['id'],
+        columns: ['id', 'task_uid', 'task_type'],
         where: where,
         whereArgs: logicalQueue == null ? null : [logicalQueue],
       );
       for (final row in rows) {
+        await _applyReceipt(txn, row, 'cancelled', now);
         await txn.update(
           'api_tasks',
           {'status': 'cancelled', 'finished_at': now, 'updated_at': now},
@@ -762,6 +844,13 @@ class ApiTaskRepository {
   Future<int> deleteAllTasks() async {
     final db = await _db;
     return _database.runTransaction(db, (txn) async {
+      final live = await txn.rawQuery(
+        "SELECT 1 FROM api_tasks WHERE task_type='supplyReceipt' AND status IN ('pending','running','retry_wait','uncertain') LIMIT 1",
+      );
+      if (live.isNotEmpty)
+        throw StateError(
+          'Сначала завершите приёмки или подтвердите их результат в менеджере API.',
+        );
       final countRows = await txn.rawQuery(
         'SELECT COUNT(*) AS count FROM api_tasks',
       );

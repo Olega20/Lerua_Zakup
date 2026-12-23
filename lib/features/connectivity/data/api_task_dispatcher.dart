@@ -277,16 +277,22 @@ class ApiTaskDispatcher {
           break;
         }
         if (result.isSuccess) {
-          _deliverRequestResult(
-            claim.task.uid,
-            result.data ?? <String, Object?>{},
-          );
+          final receipt = claim.task.type == 'supplyReceipt';
+          final hasId =
+              result.data?['id']?.toString().trim().isNotEmpty == true;
           await repository.finishAttempt(
             taskId: claim.task.id,
             attemptNumber: claim.attemptNumber,
-            status: ApiTaskStatus.succeeded,
+            status: receipt && !hasId
+                ? ApiTaskStatus.uncertain
+                : ApiTaskStatus.succeeded,
+            response: receipt && hasId ? {'id': result.data!['id']} : null,
             httpStatusCode: result.statusCode,
             clock: _clock,
+          );
+          _deliverRequestResult(
+            claim.task.uid,
+            result.data ?? <String, Object?>{},
           );
           _activeClaim = null;
           continue;
@@ -427,6 +433,10 @@ class ApiTaskDispatcher {
     final deadline = _clock().add(timeout);
     while (_clock().isBefore(deadline) && !_disposed) {
       final task = await repository.getTaskByUid(uid);
+      if (task == null && resultCompleter.isCompleted) {
+        _requestResults.remove(uid);
+        return resultCompleter.future;
+      }
       if (task != null) {
         if (task.status == ApiTaskStatus.succeeded) {
           final storedResponse = task.response;
@@ -488,6 +498,10 @@ class ApiTaskDispatcher {
     final deadline = _clock().add(timeout);
     while (_clock().isBefore(deadline) && !_disposed) {
       final task = await repository.getTaskByUid(uid);
+      if (task == null && resultCompleter.isCompleted) {
+        _requestResults.remove(uid);
+        return resultCompleter.future;
+      }
       if (task != null) {
         if (task.status == ApiTaskStatus.succeeded) {
           final storedResponse = task.response;
@@ -549,6 +563,10 @@ class ApiTaskDispatcher {
     final deadline = _clock().add(timeout);
     while (_clock().isBefore(deadline)) {
       final task = await repository.getTaskByUid(uid);
+      if (task == null && resultCompleter.isCompleted) {
+        _requestResults.remove(uid);
+        return resultCompleter.future;
+      }
       if (task == null) throw StateError('Задача PUT потеряна из очереди');
       if (task.status == ApiTaskStatus.succeeded) {
         final storedResponse = task.response;

@@ -342,6 +342,7 @@ class TransferRepository {
       'business_operations',
       {
         'business_status': 'completed',
+        'calendar_date': completionDate('transfer', DateTime.now()),
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
       where: "id = ? AND operation_type = 'transfer' AND business_status = 'draft'",

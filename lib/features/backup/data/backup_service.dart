@@ -277,7 +277,11 @@ class BackupService {
     try {
       final targetDb = await snapshotDatabase.database;
       await targetDb.execute('ATTACH DATABASE ? AS source', [sourcePath]);
-      await targetDb.transaction((txn) async {
+      // Dedicated snapshot connection. A top-level SAVEPOINT starts deferred,
+      // so only the destination takes a write lock. Validate the same WAL snapshot.
+      final txn = targetDb;
+      await txn.execute('SAVEPOINT copy_snapshot');
+      try {
         await txn.execute('PRAGMA defer_foreign_keys = ON');
         final tables = await txn.rawQuery(
           "SELECT name FROM source.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -317,15 +321,20 @@ class BackupService {
             "INSERT INTO main.journal_api_task_links SELECT l.* FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retainedStatuses)",
           );
         }
-      });
+        await _compareAttached(txn, includeQueueData);
+        await txn.execute('RELEASE copy_snapshot');
+      } catch (_) {
+        await txn.execute('ROLLBACK TO copy_snapshot');
+        await txn.execute('RELEASE copy_snapshot');
+        rethrow;
+      }
       await targetDb.execute('DETACH DATABASE source');
       await targetDb.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
       await targetDb.rawQuery('PRAGMA journal_mode=DELETE');
       await snapshotDatabase.close();
-      await _validateSnapshotAgainstSource(
+      await _validateBackupDatabaseFile(
         snapshotPath,
-        sourcePath,
-        includeQueueData: includeQueueData,
+        expectedSchemaPath: sourcePath,
       );
       return snapshotPath;
     } catch (_) {
@@ -748,132 +757,135 @@ class BackupService {
     final check = await _openValidationDatabase(snapshotPath);
     try {
       await check.execute('ATTACH DATABASE ? AS source', [sourcePath]);
-      final sourceTables = await check.rawQuery(
-        "SELECT name FROM source.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-      );
-      final targetTables = await check.rawQuery(
-        "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-      );
-      final sourceNames = sourceTables.map((r) => r['name'] as String).toSet();
-      final targetNames = targetTables.map((r) => r['name'] as String).toSet();
-      if (sourceNames.difference(targetNames).isNotEmpty ||
-          targetNames.difference(sourceNames).isNotEmpty) {
-        throw const FormatException(
-          'Состав таблиц резервной копии не совпадает с исходной базой',
-        );
-      }
-      for (final table in sourceNames) {
-        if (_filteredQueueTables.contains(table)) continue;
-        final quoted = '"${table.replaceAll('"', '""')}"';
-        final sourceColumns = await check.rawQuery(
-          'PRAGMA source.table_info($quoted)',
-        );
-        final targetColumns = await check.rawQuery(
-          'PRAGMA main.table_info($quoted)',
-        );
-        final sourceColumnNames = sourceColumns
-            .map((r) => r['name'] as String)
-            .toList();
-        final targetColumnNames = targetColumns
-            .map((r) => r['name'] as String)
-            .toList();
-        if (sourceColumnNames.isEmpty ||
-            sourceColumnNames.length != targetColumnNames.length ||
-            sourceColumnNames.asMap().entries.any(
-              (e) => targetColumnNames[e.key] != e.value,
-            )) {
-          throw FormatException(
-            'Структура таблицы $table не совпадает с исходной базой',
-          );
-        }
-        final columns = sourceColumnNames
-            .map((n) => '"${n.replaceAll('"', '""')}"')
-            .join(',');
-        final sourceCount = await check.rawQuery(
-          'SELECT COUNT(*) AS count FROM source.$quoted',
-        );
-        final targetCount = await check.rawQuery(
-          'SELECT COUNT(*) AS count FROM main.$quoted',
-        );
-        if (sourceCount.single['count'] != targetCount.single['count']) {
-          throw FormatException(
-            'Потеряны записи таблицы $table: исходно ${sourceCount.single['count']}, '
-            'в копии ${targetCount.single['count']}',
-          );
-        }
-        final missingRows = await check.rawQuery(
-          'SELECT COUNT(*) AS count FROM (SELECT $columns FROM source.$quoted EXCEPT SELECT $columns FROM main.$quoted)',
-        );
-        final extraRows = await check.rawQuery(
-          'SELECT COUNT(*) AS count FROM (SELECT $columns FROM main.$quoted EXCEPT SELECT $columns FROM source.$quoted)',
-        );
-        if ((missingRows.single['count'] as num).toInt() != 0 ||
-            (extraRows.single['count'] as num).toInt() != 0) {
-          throw FormatException(
-            'Содержимое таблицы $table не совпадает с исходной базой',
-          );
-        }
-      }
-
-      if (includeQueueData) {
-        const retained =
-            "'pending','running','retry_wait','uncertain','failed'";
-        final sourceQueries = <String, String>{
-          'api_tasks':
-              "SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,CASE WHEN length(response_json)>2000 THEN substr(response_json,1,2000) ELSE response_json END,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM source.api_tasks WHERE status IN ($retained)",
-          'api_task_attempts':
-              "SELECT a.id,a.task_id,a.attempt_number,a.started_at,a.finished_at,a.http_status_code,a.outcome,a.safe_error_code,a.safe_error_message,CASE WHEN length(a.response_excerpt)>2000 THEN substr(a.response_excerpt,1,2000) ELSE a.response_excerpt END FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retained) AND a.outcome <> 'succeeded'",
-          'api_task_events':
-              "SELECT e.* FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retained)",
-          'api_queue_state': 'SELECT * FROM source.api_queue_state',
-          'journal_api_task_links':
-              "SELECT l.* FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retained)",
-        };
-        final targetQueries = <String, String>{
-          'api_tasks': 'SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,response_json,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM main.api_tasks',
-          'api_task_attempts': 'SELECT id,task_id,attempt_number,started_at,finished_at,http_status_code,outcome,safe_error_code,safe_error_message,response_excerpt FROM main.api_task_attempts',
-          'api_task_events': 'SELECT * FROM main.api_task_events',
-          'api_queue_state': 'SELECT * FROM main.api_queue_state',
-          'journal_api_task_links': 'SELECT * FROM main.journal_api_task_links',
-        };
-        for (final table in sourceQueries.keys) {
-          final sourceRows = sourceQueries[table]!;
-          final targetRows = targetQueries[table]!;
-          final missingRows = await check.rawQuery(
-            'SELECT COUNT(*) AS count FROM ($sourceRows EXCEPT $targetRows)',
-          );
-          final extraRows = await check.rawQuery(
-            'SELECT COUNT(*) AS count FROM ($targetRows EXCEPT $sourceRows)',
-          );
-          if ((missingRows.single['count'] as num).toInt() != 0 ||
-              (extraRows.single['count'] as num).toInt() != 0) {
-            throw FormatException(
-              'Содержимое сохранённых задач API не совпадает с исходной базой: $table',
-            );
-          }
-        }
-      }
-      final sourceForeignKeys = await check.rawQuery(
-        'PRAGMA source.foreign_key_check',
-      );
-      if (sourceForeignKeys.isNotEmpty) {
-        throw const FormatException(
-          'В исходной базе уже есть нарушенные внешние связи',
-        );
-      }
-      final targetForeignKeys = await check.rawQuery(
-        'PRAGMA main.foreign_key_check',
-      );
-      if (targetForeignKeys.isNotEmpty) {
-        throw const FormatException(
-          'В резервной копии обнаружены потерянные внешние связи',
-        );
-      }
+      await _compareAttached(check, includeQueueData);
     } finally {
       try {
         await check.execute('DETACH DATABASE source');
       } catch (_) {}
       await check.close();
+    }
+  }
+
+  Future<void> _compareAttached(Database check, bool includeQueueData) async {
+    final sourceTables = await check.rawQuery(
+      "SELECT name FROM source.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    );
+    final targetTables = await check.rawQuery(
+      "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    );
+    final sourceNames = sourceTables.map((r) => r['name'] as String).toSet();
+    final targetNames = targetTables.map((r) => r['name'] as String).toSet();
+    if (sourceNames.difference(targetNames).isNotEmpty ||
+        targetNames.difference(sourceNames).isNotEmpty) {
+      throw const FormatException(
+        'Состав таблиц резервной копии не совпадает с исходной базой',
+      );
+    }
+    for (final table in sourceNames) {
+      if (_filteredQueueTables.contains(table)) continue;
+      final quoted = '"${table.replaceAll('"', '""')}"';
+      final sourceColumns = await check.rawQuery(
+        'PRAGMA source.table_info($quoted)',
+      );
+      final targetColumns = await check.rawQuery(
+        'PRAGMA main.table_info($quoted)',
+      );
+      final sourceColumnNames = sourceColumns
+          .map((r) => r['name'] as String)
+          .toList();
+      final targetColumnNames = targetColumns
+          .map((r) => r['name'] as String)
+          .toList();
+      if (sourceColumnNames.isEmpty ||
+          sourceColumnNames.length != targetColumnNames.length ||
+          sourceColumnNames.asMap().entries.any(
+            (e) => targetColumnNames[e.key] != e.value,
+          )) {
+        throw FormatException(
+          'Структура таблицы $table не совпадает с исходной базой',
+        );
+      }
+      final columns = sourceColumnNames
+          .map((n) => '"${n.replaceAll('"', '""')}"')
+          .join(',');
+      final sourceCount = await check.rawQuery(
+        'SELECT COUNT(*) AS count FROM source.$quoted',
+      );
+      final targetCount = await check.rawQuery(
+        'SELECT COUNT(*) AS count FROM main.$quoted',
+      );
+      if (sourceCount.single['count'] != targetCount.single['count']) {
+        throw FormatException(
+          'Потеряны записи таблицы $table: исходно ${sourceCount.single['count']}, '
+          'в копии ${targetCount.single['count']}',
+        );
+      }
+      final missingRows = await check.rawQuery(
+        'SELECT COUNT(*) AS count FROM (SELECT $columns FROM source.$quoted EXCEPT SELECT $columns FROM main.$quoted)',
+      );
+      final extraRows = await check.rawQuery(
+        'SELECT COUNT(*) AS count FROM (SELECT $columns FROM main.$quoted EXCEPT SELECT $columns FROM source.$quoted)',
+      );
+      if ((missingRows.single['count'] as num).toInt() != 0 ||
+          (extraRows.single['count'] as num).toInt() != 0) {
+        throw FormatException(
+          'Содержимое таблицы $table не совпадает с исходной базой',
+        );
+      }
+    }
+
+    if (includeQueueData) {
+      const retained = "'pending','running','retry_wait','uncertain','failed'";
+      final sourceQueries = <String, String>{
+        'api_tasks':
+            "SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,CASE WHEN length(response_json)>2000 THEN substr(response_json,1,2000) ELSE response_json END,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM source.api_tasks WHERE status IN ($retained)",
+        'api_task_attempts':
+            "SELECT a.id,a.task_id,a.attempt_number,a.started_at,a.finished_at,a.http_status_code,a.outcome,a.safe_error_code,a.safe_error_message,CASE WHEN length(a.response_excerpt)>2000 THEN substr(a.response_excerpt,1,2000) ELSE a.response_excerpt END FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retained) AND a.outcome <> 'succeeded'",
+        'api_task_events':
+            "SELECT e.* FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retained)",
+        'api_queue_state': 'SELECT * FROM source.api_queue_state',
+        'journal_api_task_links':
+            "SELECT l.* FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retained)",
+      };
+      final targetQueries = <String, String>{
+        'api_tasks': 'SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,response_json,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM main.api_tasks',
+        'api_task_attempts': 'SELECT id,task_id,attempt_number,started_at,finished_at,http_status_code,outcome,safe_error_code,safe_error_message,response_excerpt FROM main.api_task_attempts',
+        'api_task_events': 'SELECT * FROM main.api_task_events',
+        'api_queue_state': 'SELECT * FROM main.api_queue_state',
+        'journal_api_task_links': 'SELECT * FROM main.journal_api_task_links',
+      };
+      for (final table in sourceQueries.keys) {
+        final sourceRows = sourceQueries[table]!;
+        final targetRows = targetQueries[table]!;
+        final missingRows = await check.rawQuery(
+          'SELECT COUNT(*) AS count FROM ($sourceRows EXCEPT $targetRows)',
+        );
+        final extraRows = await check.rawQuery(
+          'SELECT COUNT(*) AS count FROM ($targetRows EXCEPT $sourceRows)',
+        );
+        if ((missingRows.single['count'] as num).toInt() != 0 ||
+            (extraRows.single['count'] as num).toInt() != 0) {
+          throw FormatException(
+            'Содержимое сохранённых задач API не совпадает с исходной базой: $table',
+          );
+        }
+      }
+    }
+    final sourceForeignKeys = await check.rawQuery(
+      'PRAGMA source.foreign_key_check',
+    );
+    if (sourceForeignKeys.isNotEmpty) {
+      throw const FormatException(
+        'В исходной базе уже есть нарушенные внешние связи',
+      );
+    }
+    final targetForeignKeys = await check.rawQuery(
+      'PRAGMA main.foreign_key_check',
+    );
+    if (targetForeignKeys.isNotEmpty) {
+      throw const FormatException(
+        'В резервной копии обнаружены потерянные внешние связи',
+      );
     }
   }
 
@@ -963,7 +975,7 @@ class BackupService {
 /// introduced by newer app migrations. Missing destination columns are left
 /// to SQLite defaults (for example receipt_use_base_unit DEFAULT 0).
 Future<void> copyTableWithCompatibleColumns(
-  Transaction transaction,
+  DatabaseExecutor transaction,
   String table, {
   bool replaceConflicts = false,
 }) async {

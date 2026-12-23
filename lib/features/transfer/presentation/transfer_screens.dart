@@ -746,8 +746,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     final line = current;
     if (line == null) return;
     final raw = quantityController.text.trim().replaceAll(',', '.');
-    if (raw.isEmpty) return;
-    final quantity = double.tryParse(raw);
+    final quantity = raw.isEmpty ? 0.0 : double.tryParse(raw);
     if (quantity == null || !quantity.isFinite || quantity < 0) {
       throw StateError(
         'Проверьте количество товара «${line['product_name_snapshot']}».',

@@ -69,7 +69,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     super.initState();
     _selectedDate = CalendarDate.today(widget.now);
     _visibleMonth = DateTime(widget.now.year, widget.now.month, 1);
-    _operations = widget.repository.operationsForDate(_selectedDate);
+    _operations = Future.value([]);
   }
 
   void _changeMonth(int amount) => setState(() {
@@ -80,6 +80,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   void _changeWeek(int amount) {
     final nextDate = _selectedDate.add(Duration(days: amount * 7));
     setState(() {
+      _selectedSupplierCardIds.clear();
       _selectedDate = nextDate;
       _visibleMonth = DateTime(nextDate.year, nextDate.month, 1);
       _restoredSelectedDate.value = _selectedDate.toIso8601String();
@@ -100,6 +101,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   void _selectDate(DateTime date) {
     if (CalendarDate.sameDay(date, _selectedDate)) return;
     setState(() {
+      _selectedSupplierCardIds.clear();
       _selectedDate = CalendarDate.dateOnly(date);
       _operations = widget.repository.operationsForDate(_selectedDate);
       _restoredSelectedDate.value = _selectedDate.toIso8601String();
@@ -183,13 +185,16 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     }
   }
 
-  Future<void> _deleteSupplierCard(int cardId) async {
+  Future<void> _deleteSupplierCard(
+    int cardId,
+    List<Map<String, Object?>> lines,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Удалить запись поставщика?'),
-        content: const Text(
-          'Все товары этой записи будут удалены из календаря.',
+        content: Text(
+          'Из календаря будут удалены непринятые позиции (${lines.length}).',
         ),
         actions: [
           TextButton(
@@ -205,7 +210,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     );
     if (confirmed != true) return;
     try {
-      await widget.repository.deleteSupplierCard(cardId);
+      await widget.repository.deleteSupplierCard(
+        cardId,
+        visibleLineIds: lines.map((l) => l['line_id'] as int).toSet(),
+      );
+      if (!mounted) return;
       setState(() => _selectedSupplierCardIds.remove(cardId));
       await _reloadOperations();
     } catch (error) {
@@ -323,10 +332,18 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     }
   }
 
-  Future<void> _shareSupplierCard(Map<String, Object?> card) async {
+  Future<void> _shareSupplierCard(
+    Map<String, Object?> card,
+    List<Map<String, Object?>> visible,
+  ) async {
     final cardId = card['supplier_card_id'] as int;
     final lines = collapseEquivalentSupplierRequestLines(
-      await widget.repository.linesForSupplierCard(cardId),
+      card['operation_uid'].toString().startsWith('calendar-split-')
+          ? await widget.repository.linesForSupplierCard(cardId)
+          : [
+              for (final row in visible)
+                {...row, 'calendar_date': row['supplier_calendar_date']},
+            ],
     );
     if (lines.isEmpty) return;
     final date =
@@ -1052,7 +1069,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                         Builder(
                           builder: (context) {
                             final supplierLines = entry.value;
-                            final card = supplierLines.first;
+                            final card = supplierLines.firstWhere(
+                              (l) => l['request_status'] == 'not_sent',
+                              orElse: () => supplierLines.first,
+                            );
                             final hasSupplierCard =
                                 card['supplier_card_id'] is int;
                             final supplierName =
@@ -1091,6 +1111,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                           if (action == 'delete')
                                             _deleteSupplierCard(
                                               card['supplier_card_id'] as int,
+                                              supplierLines,
                                             );
                                           if (action == 'select')
                                             _toggleSupplierCardSelection(
@@ -1305,8 +1326,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                   height: 36,
                                                 ),
                                             padding: EdgeInsets.zero,
-                                            onPressed: () =>
-                                                _shareSupplierCard(card),
+                                            onPressed: () => _shareSupplierCard(
+                                              card,
+                                              supplierLines,
+                                            ),
                                             icon: const Icon(
                                               Icons.share,
                                               size: 20,

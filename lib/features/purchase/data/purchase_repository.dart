@@ -222,6 +222,7 @@ class PurchaseRepository {
       'business_operations',
       {
         'business_status': 'completed',
+        'calendar_date': completionDate('purchase', DateTime.now()),
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
       where: "id = ? AND operation_type = 'purchase' AND business_status = 'draft'",

@@ -62,13 +62,7 @@ class CalendarRepository {
       INSERT OR IGNORE INTO business_operation_supplier_cards
         (operation_id,supplier_id,calendar_date,request_status)
       SELECT DISTINCT o.id,l.supplier_id,COALESCE(o.calendar_date,DATE('now')),
-        COALESCE((
-          SELECT existing.request_status
-          FROM business_operation_supplier_cards existing
-          WHERE existing.supplier_id=l.supplier_id
-            AND existing.calendar_date=COALESCE(o.calendar_date,DATE('now'))
-          LIMIT 1
-        ),'not_sent')
+        'not_sent'
       FROM business_operations o
       JOIN business_operation_lines l ON l.operation_id=o.id
       WHERE o.business_status='completed'
@@ -94,17 +88,27 @@ class CalendarRepository {
       // Roll overdue work forward only when opening today's calendar.
       // Browsing historical dates must remain read-only.
       if (dateKey == todayKey) {
-        await db.update(
+        const overdue = """calendar_date < ? AND EXISTS (
+ SELECT 1 FROM business_operation_lines l WHERE l.operation_id=business_operation_supplier_cards.operation_id
+ AND l.supplier_id=business_operation_supplier_cards.supplier_id AND l.quantity>0 AND l.received_at IS NULL)""";
+        if ((await db.query(
           'business_operation_supplier_cards',
-          {'calendar_date': todayKey},
-          where:
-              'calendar_date < ? AND EXISTS ('
-              'SELECT 1 FROM business_operation_lines l '
-              'WHERE l.operation_id=business_operation_supplier_cards.operation_id '
-              'AND l.supplier_id=business_operation_supplier_cards.supplier_id '
-              'AND l.quantity > 0 AND l.received_at IS NULL)',
+          columns: ['id'],
+          where: overdue,
           whereArgs: [todayKey],
-        );
+          limit: 1,
+        )).isNotEmpty) {
+          await database.runTransaction(
+            db,
+            (txn) => txn.update(
+              'business_operation_supplier_cards',
+              {'calendar_date': todayKey},
+              where: overdue,
+              whereArgs: [todayKey],
+            ),
+            component: 'Calendar: move pending cards',
+          );
+        }
       }
       await _ensureSupplierCards(db, dateKey);
       return await db.rawQuery(
@@ -112,7 +116,8 @@ class CalendarRepository {
       SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
-             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
+             l.id AS line_id,l.quantity,l.storage_location_name_snapshot,
+ l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
@@ -158,14 +163,17 @@ class CalendarRepository {
       LEFT JOIN suppliers s ON s.id=c.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
-      WHERE o.business_status='completed' AND c.calendar_date=?
+      WHERE o.business_status='completed' AND
+ CASE WHEN l.received_at IS NULL THEN c.calendar_date
+ ELSE date(l.received_at/1000,'unixepoch','localtime') END=?
 
       UNION ALL
 
       SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
-             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
+             l.id AS line_id,l.quantity,l.storage_location_name_snapshot,
+ l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
@@ -217,7 +225,8 @@ class CalendarRepository {
       SELECT o.id AS operation_id,o.operation_uid,o.operation_type,o.calendar_date,l.received_at,
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
-             l.id AS line_id,l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
+             l.id AS line_id,l.quantity,l.storage_location_name_snapshot,
+ l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
@@ -325,7 +334,7 @@ class CalendarRepository {
       LEFT JOIN suppliers s ON s.id=selected.supplier_id
       LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
       LEFT JOIN organizations org ON org.id=pm.organization_id
-      WHERE selected.id=?
+      WHERE selected.id=? AND l.received_at IS NULL
         AND (
           c.id=selected.id
           OR (
@@ -352,30 +361,28 @@ class CalendarRepository {
   Future<List<Map<String, Object?>>> exportRowsForDate(DateTime date) async {
     final rows = await operationsForDate(date);
     final db = await database.database;
-    final result = <Map<String, Object?>>[];
-    for (final row in rows) {
-      final productId = row['product_id'] as int?;
-      final warehouseId = row['warehouse_id'] as int?;
-      String storageLocation = '';
-      if (productId != null && warehouseId != null) {
-        final locations = await db.rawQuery(
-          '''
-          SELECT sl.name
-          FROM product_storage_assignments psa
-          JOIN storage_locations sl ON sl.id=psa.storage_location_id
-          WHERE psa.product_id=? AND psa.warehouse_id=? AND sl.is_active=1
-          ORDER BY psa.id
-          LIMIT 1
-          ''',
-          [productId, warehouseId],
+    final fallback = <String, String>{};
+    if (rows.any((r) => r['storage_location_name_snapshot'] == null)) {
+      final locations = await db.rawQuery(
+        '''SELECT psa.product_id,psa.warehouse_id,sl.name FROM product_storage_assignments psa JOIN storage_locations sl ON sl.id=psa.storage_location_id WHERE sl.is_active=1 ORDER BY psa.id''',
+      );
+      for (final loc in locations) {
+        fallback.putIfAbsent(
+          "${loc['product_id']}:${loc['warehouse_id']}",
+          () => loc['name'] as String,
         );
-        if (locations.isNotEmpty) {
-          storageLocation = locations.first['name']?.toString() ?? '';
-        }
       }
-      result.add({...row, 'storage_location_name': storageLocation});
     }
-    return result;
+    return [
+      for (final row in rows)
+        {
+          ...row,
+          'storage_location_name':
+              row['storage_location_name_snapshot'] ??
+              fallback["${row['product_id']}:${row['warehouse_id']}"] ??
+              '',
+        },
+    ];
   }
 
   Future<int> createQuickRequest({
@@ -523,7 +530,7 @@ class CalendarRepository {
         final dateKey = _dateKey(date);
         final cards = await txn.query(
           'business_operation_supplier_cards',
-          where: 'supplier_id=? AND calendar_date=?',
+          where: _ordinaryGroup,
           whereArgs: [supplierId, dateKey],
         );
         if (cards.isEmpty) throw StateError('Заявка не найдена.');
@@ -561,7 +568,7 @@ class CalendarRepository {
           }
           final lines = await txn.query(
             'business_operation_lines',
-            where: 'operation_id=? AND supplier_id=? AND quantity > 0',
+            where: 'operation_id=? AND supplier_id=? AND quantity > 0 AND received_at IS NULL',
             whereArgs: [operationId, supplierId],
           );
           final operationSignature = Map<String, Object?>.from(sourceOperation)
@@ -665,7 +672,8 @@ class CalendarRepository {
         ).join(',');
         await txn.delete(
           'business_operation_supplier_cards',
-          where: 'id IN ($oldCardPlaceholders)',
+          where:
+              """id IN ($oldCardPlaceholders) AND NOT EXISTS (SELECT 1 FROM business_operation_lines l WHERE l.operation_id=business_operation_supplier_cards.operation_id AND l.supplier_id=business_operation_supplier_cards.supplier_id AND l.received_at IS NOT NULL)""",
           whereArgs: oldCardIds,
         );
         for (final oldOperationId in operationIds) {
@@ -696,10 +704,15 @@ class CalendarRepository {
     });
   }
 
-  Future<void> deleteSupplierCard(int cardId) {
+  static const _ordinaryGroup = """
+ supplier_id=? AND calendar_date=? AND operation_id IN
+ (SELECT id FROM business_operations WHERE operation_uid NOT LIKE 'calendar-split-%')
+ """;
+
+  Future<void> deleteSupplierCard(int cardId, {Set<int>? visibleLineIds}) {
     return _guard('Удаление записи поставщика из календаря', () async {
       final db = await database.database;
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         final selected = await txn.rawQuery(
           '''
           SELECT c.id,c.operation_id,c.supplier_id,c.calendar_date,o.operation_uid
@@ -717,24 +730,44 @@ class CalendarRepository {
             ? [card]
             : await txn.query(
                 'business_operation_supplier_cards',
-                where: 'supplier_id=? AND calendar_date=?',
+                where: _ordinaryGroup,
                 whereArgs: [supplierId, card['calendar_date']],
               );
         final operationIds = cards
             .map((row) => row['operation_id'] as int)
             .toSet();
+        final deleted = <int>{};
         for (final operationId in operationIds) {
+          const scope =
+              'operation_id=? AND supplier_id=? AND received_at IS NULL AND quantity>0';
+          final args = [operationId, supplierId];
+          final lines = await txn.query(
+            'business_operation_lines',
+            where: scope,
+            whereArgs: args,
+          );
+          for (final line in lines) {
+            if (line['receipt_task_uid'] != null ||
+                line['receipt_status'] == 'uncertain')
+              throw StateError('Сначала проверьте результат приёмки.');
+            deleted.add(line['id'] as int);
+          }
           await txn.delete(
             'business_operation_lines',
-            where: 'operation_id=? AND supplier_id=?',
-            whereArgs: [operationId, supplierId],
+            where: scope,
+            whereArgs: args,
           );
         }
+        if (visibleLineIds != null &&
+            (deleted.length != visibleLineIds.length ||
+                !deleted.containsAll(visibleLineIds)))
+          throw StateError('Состав заявки изменился. Обновите календарь.');
         final cardIds = cards.map((row) => row['id'] as int).toList();
         final placeholders = List.filled(cardIds.length, '?').join(',');
         await txn.delete(
           'business_operation_supplier_cards',
-          where: 'id IN ($placeholders)',
+          where:
+              """id IN ($placeholders) AND NOT EXISTS (SELECT 1 FROM business_operation_lines l WHERE l.operation_id=business_operation_supplier_cards.operation_id AND l.supplier_id=business_operation_supplier_cards.supplier_id AND l.received_at IS NOT NULL)""",
           whereArgs: cardIds,
         );
         for (final operationId in operationIds) {
@@ -770,7 +803,7 @@ class CalendarRepository {
       if (uniqueIds.length < 2)
         throw ArgumentError('Выберите минимум две записи.');
       final db = await database.database;
-      await db.transaction((txn) async {
+      await database.runTransaction(db, (txn) async {
         final placeholders = List.filled(uniqueIds.length, '?').join(',');
         final cards = await txn.rawQuery('''
           SELECT c.id,c.operation_id,c.supplier_id,c.calendar_date,
@@ -886,7 +919,7 @@ class CalendarRepository {
         await db.update(
           'business_operation_supplier_cards',
           {'calendar_date': dateKey},
-          where: 'supplier_id=? AND calendar_date=?',
+          where: _ordinaryGroup,
           whereArgs: [card['supplier_id'], card['calendar_date']],
         );
       }
@@ -924,7 +957,7 @@ class CalendarRepository {
         await db.update(
           'business_operation_supplier_cards',
           {'request_status': status},
-          where: 'supplier_id=? AND calendar_date=?',
+          where: _ordinaryGroup,
           whereArgs: [card['supplier_id'], card['calendar_date']],
         );
       }
@@ -962,32 +995,30 @@ class CalendarRepository {
         whereArgs: [line['operation_id'], line['supplier_id']],
         limit: 1,
       );
-      final matchingSupplierCards = oldCard.isEmpty
-          ? <Map<String, Object?>>[]
-          : await db.query(
-              'business_operation_supplier_cards',
-              where: 'supplier_id=? AND calendar_date=?',
-              whereArgs: [supplierId, oldCard.first['calendar_date']],
-              limit: 1,
-            );
       await database.runTransaction(db, (txn) async {
-        await txn.update(
+        final changed = await txn.update(
           'business_operation_lines',
           {
             'supplier_id': supplierId,
             'supplier_name_snapshot': suppliers.first['name'],
           },
-          where: 'id=?',
+          where: 'id=? AND received_at IS NULL AND receipt_task_uid IS NULL',
           whereArgs: [lineId],
         );
+        if (changed != 1) throw StateError('Позиция уже участвует в приёмке.');
+        if (cards.isNotEmpty)
+          await txn.update(
+            'business_operation_supplier_cards',
+            {'request_status': 'not_sent'},
+            where: 'id=?',
+            whereArgs: [cards.single['id']],
+          );
         if (cards.isEmpty && oldCard.isNotEmpty) {
           await txn.insert('business_operation_supplier_cards', {
             'operation_id': line['operation_id'],
             'supplier_id': supplierId,
             'calendar_date': oldCard.first['calendar_date'],
-            'request_status': matchingSupplierCards.isEmpty
-                ? 'not_sent'
-                : matchingSupplierCards.first['request_status'],
+            'request_status': 'not_sent',
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
         }
       });
@@ -1061,16 +1092,16 @@ class CalendarRepository {
 
   Future<void> deleteLine(int lineId) {
     return _guard('Удаление строки календарной операции', () async {
-      await database.trackOperation(
-        'Calendar: delete business_operation_lines line=$lineId',
-        () async {
-          await (await database.database).delete(
-            'business_operation_lines',
-            where: 'id=?',
-            whereArgs: [lineId],
-          );
-        },
+      final deleted = await database.trackedTransaction(
+        'Calendar: delete line',
+        (txn) => txn.delete(
+          'business_operation_lines',
+          where: 'id=? AND received_at IS NULL AND receipt_task_uid IS NULL',
+          whereArgs: [lineId],
+        ),
       );
+      if (deleted != 1)
+        throw StateError('Позиция уже участвует в приёмке или удалена.');
     });
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -139,6 +140,14 @@ class ReferenceDataRepository {
       );
       final meta = data['meta'];
       final size = meta is Map ? (meta['size'] as num?)?.toInt() : null;
+      if (rows.any((row) => row is! Map) ||
+          (size != null &&
+              rows.length < limit &&
+              offset + rows.length < size)) {
+        throw const FormatException(
+          'Неполная страница МойСклад. Обновление прервано.',
+        );
+      }
       if (rows.length < limit ||
           (size != null && offset + rows.length >= size)) {
         break;
@@ -997,7 +1006,11 @@ class ReferenceDataRepository {
       );
       Map<String, dynamic>? document;
       final existingRows = existing['rows'];
-      if (existingRows is List && existingRows.isNotEmpty) {
+      if (existingRows is! List || existingRows.length > 1)
+        throw StateError(
+          'Не удалось однозначно определить инвентаризацию в МойСклад.',
+        );
+      if (existingRows.isNotEmpty) {
         final row = existingRows.first;
         if (row is Map) document = Map<String, dynamic>.from(row);
       }
@@ -2115,27 +2128,8 @@ class ReferenceDataRepository {
       groups.putIfAbsent(key, () => []).add(item);
     }
     final tasks = <String, List<Map<String, Object?>>>{};
-    final requests = <String, Future<Map<String, Object?>>>{};
+    final bodies = <String, Map<String, Object?>>{};
     for (final group in groups.values) {
-      final ids = group.map((item) => item['lineId'] as int).toList();
-      final placeholders = List.filled(ids.length, '?').join(',');
-      final saved = await db.rawQuery(
-        'SELECT id,receipt_task_uid,receipt_status FROM business_operation_lines WHERE id IN ($placeholders)',
-        ids,
-      );
-      if (saved.length != ids.length) {
-        throw StateError('Одна или несколько позиций больше не существуют.');
-      }
-      if (saved.any(
-        (row) =>
-            row['receipt_status'] == 'accepted' ||
-            row['receipt_status'] == 'uncertain' ||
-            (row['receipt_task_uid']?.toString().isNotEmpty ?? false),
-      )) {
-        throw StateError(
-          'Для одной из позиций уже отправлялась приёмка. Проверьте результат в МойСклад перед повтором.',
-        );
-      }
       final uid = _newInventoryUid();
       final first = group.first;
       final organizationId = first['organizationId'] as String;
@@ -2168,6 +2162,7 @@ class ReferenceDataRepository {
       final body = <String, Object?>{
         'name': '',
         'moment': moment,
+        'externalCode': 'LZ-SUP-$uid',
         'organization': {
           'meta': {
             'href':
@@ -2194,9 +2189,14 @@ class ReferenceDataRepository {
         },
         'positions': positions,
       };
-      await database.runTransaction(db, (txn) async {
-        for (final item in group) {
-          await txn.update(
+      tasks[uid] = group;
+      bodies[uid] = body;
+    }
+    await database.runTransaction(db, (txn) async {
+      for (final entry in tasks.entries) {
+        final uid = entry.key;
+        for (final item in entry.value) {
+          final changed = await txn.update(
             'business_operation_lines',
             {
               'receipt_task_uid': uid,
@@ -2205,79 +2205,52 @@ class ReferenceDataRepository {
               'receipt_amount': item['totalAmount'],
               'receipt_use_base_unit': item['useBaseUnit'] == true ? 1 : 0,
             },
-            where: 'id=?',
+            where: "id=? AND receipt_task_uid IS NULL AND received_at IS NULL AND receipt_status='not_accepted' AND quantity>0",
             whereArgs: [item['lineId']],
           );
-        }
-      });
-      tasks[uid] = group;
-      requests[uid] = api.requestPost(
-        uid: uid,
-        type: 'supplyReceipt',
-        logicalQueue: 'documents:supply',
-        path: '/entity/supply',
-        body: body,
-      );
-    }
-
-    final results = <String, Object?>{};
-    for (final entry in tasks.entries) {
-      final uid = entry.key;
-      try {
-        final response = await requests[uid]!;
-        final msId = response['id']?.toString();
-        if (msId == null || msId.isEmpty) {
-          for (final item in entry.value) {
-            await db.update(
-              'business_operation_lines',
-              {'receipt_status': 'uncertain'},
-              where: 'id=?',
-              whereArgs: [item['lineId']],
+          if (changed != 1)
+            throw StateError(
+              'Позиция уже отправлена или изменилась. Обновите календарь.',
             );
-          }
-          results[uid] = 'uncertain';
-        } else {
-          for (final item in entry.value) {
-            await db.update(
-              'business_operation_lines',
-              {
-                'receipt_status': 'accepted',
-                'receipt_moysklad_id': msId,
-                'received_at': DateTime.now().millisecondsSinceEpoch,
-                'receipt_use_base_unit': item['useBaseUnit'] == true ? 1 : 0,
-              },
-              where: 'id=?',
-              whereArgs: [item['lineId']],
-            );
-          }
-          results[uid] = 'accepted';
         }
-      } on ApiTaskExecutionException catch (error) {
-        final uncertain = error.status == ApiTaskStatus.uncertain;
-        for (final item in entry.value) {
-          await db.update(
-            'business_operation_lines',
-            uncertain
-                ? {'receipt_status': 'uncertain'}
-                : {'receipt_status': 'not_accepted', 'receipt_task_uid': null},
-            where: 'id=?',
-            whereArgs: [item['lineId']],
-          );
-        }
-        results[uid] = uncertain ? 'uncertain' : 'not_accepted';
-      } catch (_) {
-        // A timeout or lost local result must never make a write look rejected:
-        // MoySklad may already have accepted the supply.
-        for (final item in entry.value) {
-          await db.update(
-            'business_operation_lines',
-            {'receipt_status': 'uncertain'},
-            where: 'id=?',
-            whereArgs: [item['lineId']],
-          );
-        }
-        results[uid] = 'uncertain';
+        await api.repository.enqueue(
+          uid: uid,
+          type: 'supplyReceipt',
+          logicalQueue: 'documents:supply',
+          request: {
+            'method': 'POST',
+            'path': '/entity/supply',
+            'body': bodies[uid],
+          },
+          transaction: txn,
+        );
       }
+    });
+    // The dispatcher owns the durable result. Leaving this screen never resends a POST.
+    final results = <String, String>{};
+    final watch = Stopwatch()..start();
+    unawaited(api.pump());
+    while (results.length < tasks.length &&
+        watch.elapsed < const Duration(minutes: 3)) {
+      for (final entry in tasks.entries) {
+        if (results.containsKey(entry.key)) continue;
+        final row = (await db.query(
+          'business_operation_lines',
+          columns: ['receipt_status', 'receipt_task_uid'],
+          where: 'id=?',
+          whereArgs: [entry.value.first['lineId']],
+        )).firstOrNull;
+        if (row == null) {
+          results[entry.key] = 'uncertain';
+          continue;
+        }
+        if (row['receipt_status'] != 'not_accepted' ||
+            row['receipt_task_uid'] != entry.key) {
+          results[entry.key] = row['receipt_status'] as String;
+        }
+      }
+      if (results.length < tasks.length)
+        await Future<void>.delayed(const Duration(milliseconds: 250));
     }
     final statuses = results.values.toSet();
     final overall = statuses.contains('uncertain')

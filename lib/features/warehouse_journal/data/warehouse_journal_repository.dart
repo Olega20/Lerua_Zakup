@@ -7,6 +7,12 @@ import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../../warehouse_log/data/warehouse_log_repository.dart';
 import '../../warehouse_log/domain/warehouse_log_entry.dart';
 
+String completionDate(String type, DateTime now) => DateTime(
+  now.year,
+  now.month,
+  now.day + (type == 'order' ? 1 : 0),
+).toIso8601String().substring(0, 10);
+
 class PreparedOperationResult {
   const PreparedOperationResult({
     required this.operationId,
@@ -370,7 +376,15 @@ class WarehouseJournalRepository {
         }
         await txn.update(
           'business_operations',
-          {'business_status': 'completed', 'updated_at': now},
+          {
+            'business_status': 'completed',
+            'updated_at': now,
+            if (status == 'draft')
+              'calendar_date': completionDate(
+                operationType,
+                DateTime.fromMillisecondsSinceEpoch(now),
+              ),
+          },
           where: 'id=?',
           whereArgs: [operationId],
         );

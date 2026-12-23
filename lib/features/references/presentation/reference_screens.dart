@@ -1740,6 +1740,7 @@ class ApiTasksScreen extends StatefulWidget {
 
 class _ApiTasksScreenState extends State<ApiTasksScreen> {
   List<ApiTask> tasks = [];
+  int _limit = 200;
   bool loading = true, paused = false, confirmation = false;
   String? loadError;
   Map<String, bool> queuePauses = {};
@@ -1757,7 +1758,7 @@ class _ApiTasksScreenState extends State<ApiTasksScreen> {
       });
     }
     try {
-      final t = await widget.api.listTaskSummaries();
+      final t = await widget.api.repository.listTaskSummaries(limit: _limit);
       final c = await widget.api.repository.requiresResumeConfirmation();
       final isPaused = await widget.api.isGloballyPaused();
       final queues = t.map((task) => task.logicalQueue).toSet();
@@ -2043,9 +2044,17 @@ class _ApiTasksScreenState extends State<ApiTasksScreen> {
               ),
               Expanded(
                 child: ListView.separated(
-                  itemCount: tasks.length,
+                  itemCount: tasks.length + (tasks.length == _limit ? 1 : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
+                    if (index == tasks.length)
+                      return TextButton(
+                        onPressed: () {
+                          _limit += 200;
+                          load();
+                        },
+                        child: const Text('Показать ещё'),
+                      );
                     final t = tasks[index];
                     return ListTile(
                       title: Row(
