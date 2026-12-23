@@ -144,61 +144,69 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                     baseFontSize: AppTheme.mainMenuFontSize,
                     minimumFontSize: 16,
                   );
-                  return Column(
-                    children: [
-                      for (final label in _businessActions)
-                        Expanded(
+                  final slot = (constraints.maxHeight / 6).clamp(
+                    56.0,
+                    double.infinity,
+                  );
+                  return SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        for (final label in _businessActions)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: slot),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: AppMenuItem(
+                                title: label,
+                                fontSize: menuFontSize,
+                                alignment: Alignment.center,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 4,
+                                ),
+                                onTap: () {
+                                  if (label == 'Прочие действия' &&
+                                      widget.onOpenOtherActions != null) {
+                                    widget.onOpenOtherActions!.call();
+                                  } else if (label == 'Закупка' &&
+                                      widget.onOpenPurchase != null) {
+                                    widget.onOpenPurchase!.call();
+                                  } else if (label == 'Заказ' &&
+                                      widget.onOpenOrder != null) {
+                                    widget.onOpenOrder!.call();
+                                  } else if (label == 'Перемещение' &&
+                                      widget.onOpenTransfer != null) {
+                                    widget.onOpenTransfer!.call();
+                                  } else if (label == 'Инвентаризация' &&
+                                      widget.onOpenInventory != null) {
+                                    widget.onOpenInventory!.call();
+                                  } else {
+                                    widget.onShowPlaceholder(
+                                      'Функция находится в разработке',
+                                    );
+                                  }
+                                },
+                              ),
+                            ),
+                          ),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: slot),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 6),
                             child: AppMenuItem(
-                              title: label,
+                              title: 'Настройки',
                               fontSize: menuFontSize,
                               alignment: Alignment.center,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                                 vertical: 4,
                               ),
-                              onTap: () {
-                                if (label == 'Прочие действия' &&
-                                    widget.onOpenOtherActions != null) {
-                                  widget.onOpenOtherActions!.call();
-                                } else if (label == 'Закупка' &&
-                                    widget.onOpenPurchase != null) {
-                                  widget.onOpenPurchase!.call();
-                                } else if (label == 'Заказ' &&
-                                    widget.onOpenOrder != null) {
-                                  widget.onOpenOrder!.call();
-                                } else if (label == 'Перемещение' &&
-                                    widget.onOpenTransfer != null) {
-                                  widget.onOpenTransfer!.call();
-                                } else if (label == 'Инвентаризация' &&
-                                    widget.onOpenInventory != null) {
-                                  widget.onOpenInventory!.call();
-                                } else {
-                                  widget.onShowPlaceholder(
-                                    'Функция находится в разработке',
-                                  );
-                                }
-                              },
+                              onTap: _openSettings,
                             ),
                           ),
                         ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: AppMenuItem(
-                            title: 'Настройки',
-                            fontSize: menuFontSize,
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 4,
-                            ),
-                            onTap: _openSettings,
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   );
                 },
               ),

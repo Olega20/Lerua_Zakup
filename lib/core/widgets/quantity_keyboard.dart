@@ -157,55 +157,39 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
           ]
         : const ['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫'];
 
+    final screen = MediaQuery.sizeOf(context);
+    final compact =
+        screen.height < 680 ||
+        screen.width < 355 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
     return SizedBox(
-      height: widget.height,
+      height: compact ? widget.height.clamp(0.0, 226.0) : widget.height,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Column(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              height: 36,
-              child: Row(
-                children: [
-                  Icon(
-                    _calculatorMode
-                        ? Icons.calculate_rounded
-                        : Icons.dialpad_rounded,
-                    size: 18,
-                    color: colors.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _calculatorMode ? 'Калькулятор' : 'Цифровая клавиатура',
-                      style: Theme.of(context).textTheme.labelLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: _calculatorMode
-                        ? 'Обычная клавиатура'
-                        : 'Открыть калькулятор',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: widget.enabled
-                        ? () =>
-                              setState(() => _calculatorMode = !_calculatorMode)
-                        : null,
-                    icon: Icon(
-                      _calculatorMode
-                          ? Icons.keyboard_alt_outlined
-                          : Icons.calculate_outlined,
-                    ),
-                  ),
-                ],
+            IconButton(
+              tooltip: _calculatorMode
+                  ? 'Обычная клавиатура'
+                  : 'Открыть калькулятор',
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.enabled
+                  ? () => setState(() => _calculatorMode = !_calculatorMode)
+                  : null,
+              icon: Icon(
+                _calculatorMode
+                    ? Icons.keyboard_alt_outlined
+                    : Icons.calculate_outlined,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(width: 4),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final columns = _calculatorMode ? 4 : 3;
                   final rows = (keys.length / columns).ceil();
-                  const spacing = 6.0;
+                  final spacing = compact ? 4.0 : 6.0;
                   final cellWidth =
                       (constraints.maxWidth - spacing * (columns - 1)) /
                       columns;
@@ -234,13 +218,16 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          child: Text(
-                            key,
-                            style: TextStyle(
-                              fontSize: key.length > 1
-                                  ? AppTheme.keypadOperatorFontSize
-                                  : AppTheme.keypadKeyFontSize,
-                              fontWeight: FontWeight.w600,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              key,
+                              style: TextStyle(
+                                fontSize: key.length > 1
+                                    ? AppTheme.keypadOperatorFontSize
+                                    : AppTheme.keypadKeyFontSize,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),

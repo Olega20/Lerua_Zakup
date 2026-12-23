@@ -213,7 +213,7 @@ void main() {
   });
 
   testWidgets(
-    'theme options stay on one line with a shared font size on narrow screens',
+    'theme options can wrap with a shared font size on narrow screens',
     (tester) async {
       tester.view.physicalSize = const Size(280, 800);
       tester.view.devicePixelRatio = 1;
@@ -224,8 +224,8 @@ void main() {
       final fontSizes = <double?>[];
       for (final label in labels) {
         final text = tester.widget<Text>(find.text(label));
-        expect(text.maxLines, 1);
-        expect(text.softWrap, isFalse);
+        expect(text.maxLines, isNull);
+        expect(text.softWrap, isTrue);
         fontSizes.add(text.style?.fontSize);
       }
       expect(fontSizes.toSet(), hasLength(1));

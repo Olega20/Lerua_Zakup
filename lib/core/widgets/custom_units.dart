@@ -410,7 +410,7 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
             icon: const Icon(Icons.straighten),
             label: Text(
               '\u0415\u0434\u0438\u043d\u0438\u0446\u0430: $label',
-              overflow: TextOverflow.ellipsis,
+              softWrap: true,
             ),
           ),
         ),

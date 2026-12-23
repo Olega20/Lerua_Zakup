@@ -63,14 +63,12 @@ class ProductWarehouseOverview extends StatelessWidget {
                       style: theme.textTheme.labelMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                     ),
                     Text(
                       'Место: ${row['location_name'] ?? '—'}',
                       style: theme.textTheme.bodySmall,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                     ),
                     Text(
                       'Остаток: $stockText',
@@ -345,6 +343,8 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: DropdownButtonFormField<String?>(
+            itemHeight: null,
+            isExpanded: true,
             initialValue: status,
             decoration: const InputDecoration(labelText: 'Статус'),
             items: const [
@@ -369,6 +369,8 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: DropdownButtonFormField<String?>(
+            itemHeight: null,
+            isExpanded: true,
             initialValue: warehouseFilter,
             decoration: const InputDecoration(labelText: 'Склад'),
             items: [
@@ -379,10 +381,7 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
               ...warehouseRows.map(
                 (w) => DropdownMenuItem<String?>(
                   value: w['moysklad_id'] as String,
-                  child: Text(
-                    w['name'] as String,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: Text(w['name'] as String, softWrap: true),
                 ),
               ),
             ],

@@ -52,13 +52,16 @@ class WeekStrip extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        CalendarDate.weekdayShort(day.weekday),
-                        style: TextStyle(
-                          color: day.weekday >= DateTime.saturday
-                              ? colors.tertiary
-                              : colors.onSurfaceVariant,
-                          fontSize: 12,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          CalendarDate.weekdayShort(day.weekday),
+                          style: TextStyle(
+                            color: day.weekday >= DateTime.saturday
+                                ? colors.tertiary
+                                : colors.onSurfaceVariant,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 5),
@@ -72,17 +75,21 @@ class WeekStrip extends StatelessWidget {
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(17),
                         ),
-                        child: Text(
-                          '${day.day}',
-                          style: TextStyle(
-                            color: CalendarDate.sameDay(day, selectedDate)
-                                ? colors.onPrimary
-                                : day.weekday >= DateTime.saturday
-                                ? colors.tertiary
-                                : colors.onSurface,
-                            fontWeight: CalendarDate.sameDay(day, selectedDate)
-                                ? FontWeight.w600
-                                : FontWeight.normal,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${day.day}',
+                            style: TextStyle(
+                              color: CalendarDate.sameDay(day, selectedDate)
+                                  ? colors.onPrimary
+                                  : day.weekday >= DateTime.saturday
+                                  ? colors.tertiary
+                                  : colors.onSurface,
+                              fontWeight:
+                                  CalendarDate.sameDay(day, selectedDate)
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
                           ),
                         ),
                       ),

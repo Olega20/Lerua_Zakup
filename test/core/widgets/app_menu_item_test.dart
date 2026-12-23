@@ -4,7 +4,7 @@ import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:lerua_zakup/core/widgets/app_menu_item.dart';
 
 void main() {
-  testWidgets('menu levels share one surface and keep titles on one line', (
+  testWidgets('menu levels share one surface and permit wrapping', (
     tester,
   ) async {
     var tapped = false;
@@ -39,11 +39,11 @@ void main() {
         matching: find.byType(Text),
       ),
     );
-    expect(titles.first.maxLines, 1);
-    expect(titles.first.softWrap, isFalse);
+    expect(titles.first.maxLines, isNull);
+    expect(titles.first.softWrap, isTrue);
     final secondaryTitle = titles.elementAt(1);
-    expect(secondaryTitle.maxLines, 1);
-    expect(secondaryTitle.softWrap, isFalse);
+    expect(secondaryTitle.maxLines, isNull);
+    expect(secondaryTitle.softWrap, isTrue);
     expect(titles.first.style!.fontSize, 20);
     expect(secondaryTitle.style!.fontSize, 16);
 
@@ -126,34 +126,41 @@ void main() {
     expect(primaryWideSize, AppTheme.mainMenuFontSize);
   });
 
-  testWidgets('long menu title does not wrap on a narrow screen', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(280, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'long menu title wraps instead of truncating on a narrow screen',
+    (tester) async {
+      tester.view.physicalSize = const Size(280, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: const Scaffold(
-          body: Padding(
-            padding: EdgeInsets.all(8),
-            child: AppMenuItem(
-              title: 'Актуальные товары МойСклад',
-              fontSize: 16,
-              onTap: null,
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(
+            body: Padding(
+              padding: EdgeInsets.all(8),
+              child: AppMenuItem(
+                title: 'Актуальные товары МойСклад',
+                fontSize: 16,
+                onTap: null,
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(tester.takeException(), isNull);
-    final title = tester.widget<Text>(find.text('Актуальные товары МойСклад'));
-    expect(title.maxLines, 1);
-    expect(title.softWrap, isFalse);
-    expect(title.overflow, TextOverflow.ellipsis);
-  });
+      expect(tester.takeException(), isNull);
+      final title = tester.widget<Text>(
+        find.text('Актуальные товары МойСклад'),
+      );
+      expect(title.maxLines, isNull);
+      expect(title.softWrap, isTrue);
+      expect(title.overflow, isNull);
+      expect(
+        tester.getSize(find.text('Актуальные товары МойСклад')).height,
+        greaterThan(24),
+      );
+    },
+  );
 }

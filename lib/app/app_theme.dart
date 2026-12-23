@@ -165,10 +165,7 @@ abstract final class AppTheme {
           disabledBackgroundColor: colors.surfaceContainerHighest,
           disabledForegroundColor: colors.onSurface.withOpacity(0.38),
           minimumSize: const Size(48, 46),
-          padding: const EdgeInsets.symmetric(
-            horizontal: cardHorizontalPadding,
-            vertical: cardVerticalPadding,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           shape: roundedShape,
           side: controlBorderSide(colors),
           textStyle: const TextStyle(
@@ -182,10 +179,7 @@ abstract final class AppTheme {
           foregroundColor: colors.primary,
           side: controlBorderSide(colors),
           minimumSize: const Size(48, 44),
-          padding: const EdgeInsets.symmetric(
-            horizontal: cardHorizontalPadding,
-            vertical: cardVerticalPadding,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           shape: roundedShape,
           textStyle: const TextStyle(
             fontSize: actionFontSize,
@@ -200,7 +194,7 @@ abstract final class AppTheme {
           side: controlBorderSide(colors),
           minimumSize: const Size(44, 42),
           padding: const EdgeInsets.symmetric(
-            horizontal: cardHorizontalPadding,
+            horizontal: 10,
             vertical: itemSpacing,
           ),
           shape: roundedShape,
@@ -314,8 +308,8 @@ abstract final class AppTheme {
         filled: true,
         fillColor: colors.surfaceContainerLow,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: cardHorizontalPadding,
-          vertical: cardVerticalPadding,
+          horizontal: 12,
+          vertical: 10,
         ),
         border: OutlineInputBorder(
           borderRadius: radius,

@@ -326,7 +326,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось выгрузить xls.Excel: $error')),
+          SnackBar(content: Text('Не удалось выгрузить Excel: $error')),
         );
       }
     }
@@ -725,14 +725,17 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        title: Text(
-          _showMonth
-              ? CalendarDate.monthTitle(
-                  _visibleMonth.year,
-                  _visibleMonth.month,
-                  currentYear: widget.now.year,
-                )
-              : _weekTitle(CalendarDate.weekDays(_selectedDate)),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            _showMonth
+                ? CalendarDate.monthTitle(
+                    _visibleMonth.year,
+                    _visibleMonth.month,
+                    currentYear: widget.now.year,
+                  )
+                : _weekTitle(CalendarDate.weekDays(_selectedDate)),
+          ),
         ),
         centerTitle: true,
         actions: [
@@ -756,13 +759,16 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                       child: Center(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            CalendarDate.weekdayShort(weekday),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: weekday >= DateTime.saturday
-                                  ? colors.tertiary
-                                  : colors.onSurfaceVariant,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              CalendarDate.weekdayShort(weekday),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: weekday >= DateTime.saturday
+                                    ? colors.tertiary
+                                    : colors.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ),
@@ -869,7 +875,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                         padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
                         child: LayoutBuilder(
                           builder: (context, constraints) {
-                            final compact = constraints.maxWidth < 360;
+                            final compact =
+                                constraints.maxWidth < 480 ||
+                                MediaQuery.textScalerOf(context).scale(14) > 17;
                             return Row(
                               children: [
                                 Expanded(
@@ -887,7 +895,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     key: const ValueKey(
                                       'calendar-export-excel',
                                     ),
-                                    tooltip: 'Выгрузить заявки за сегодня в xls.Excel',
+                                    tooltip: 'Выгрузить выбранную дату в Excel',
                                     visualDensity: VisualDensity.compact,
                                     onPressed: _exportSelectedDateToExcel,
                                     icon: const Icon(
@@ -904,7 +912,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       Icons.file_download_outlined,
                                       size: 18,
                                     ),
-                                    label: const Text('xls.Excel'),
+                                    label: const Text('Excel'),
                                   ),
                                 if (compact)
                                   IconButton(
@@ -939,12 +947,13 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                               horizontal: 12,
                               vertical: 6,
                             ),
-                            child: Row(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    'Выбрано записей: ${_selectedSupplierCardIds.length}',
-                                  ),
+                                Text(
+                                  'Выбрано записей: ${_selectedSupplierCardIds.length}',
                                 ),
                                 TextButton(
                                   onPressed: () => setState(
@@ -1101,6 +1110,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                               clipBehavior: Clip.antiAlias,
                               child: ExpansionTile(
                                 initiallyExpanded: false,
+                                tilePadding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -1203,24 +1215,28 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       Expanded(
                                         child: Text(
                                           supplierName,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                                          softWrap: true,
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        '$productsCount ${_positionWord(productsCount)}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
                                       ),
                                     ],
                                   ),
                                 ),
-                                subtitle: Text(
-                                  '${warehouses.length} ${_warehouseWord(warehouses.length)} • ${estimatedCost == null ? 'нет оценки' : '~${_formatMoney(estimatedCost)} ₽'}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                subtitle: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 2,
+                                  children: [
+                                    Text(
+                                      '$productsCount ${_positionWord(productsCount)}',
+                                    ),
+                                    Text(
+                                      '${warehouses.length} ${_warehouseWord(warehouses.length)}',
+                                    ),
+                                    Text(
+                                      estimatedCost == null
+                                          ? 'нет оценки'
+                                          : '~${_formatMoney(estimatedCost)} ₽',
+                                    ),
+                                  ],
                                 ),
                                 children: [
                                   if (!hasSupplierCard)
@@ -1245,7 +1261,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       12,
                                       8,
                                     ),
-                                    child: Row(
+                                    child: Wrap(
+                                      alignment: WrapAlignment.spaceBetween,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
                                       children: [
                                         InkWell(
                                           onTap: hasSupplierCard
@@ -1290,7 +1309,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             ),
                                           ),
                                         ),
-                                        const Spacer(),
+
                                         if ((card['supplier_phone']
                                                 ?.toString()
                                                 .trim()
@@ -1302,8 +1321,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                 VisualDensity.compact,
                                             constraints:
                                                 const BoxConstraints.tightFor(
-                                                  width: 36,
-                                                  height: 36,
+                                                  width: 44,
+                                                  height: 44,
                                                 ),
                                             padding: EdgeInsets.zero,
                                             onPressed: () => _callSupplier(
@@ -1322,8 +1341,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                 VisualDensity.compact,
                                             constraints:
                                                 const BoxConstraints.tightFor(
-                                                  width: 36,
-                                                  height: 36,
+                                                  width: 44,
+                                                  height: 44,
                                                 ),
                                             padding: EdgeInsets.zero,
                                             onPressed: () => _shareSupplierCard(
@@ -1411,8 +1430,6 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                     .first['warehouse_name_snapshot']
                                                 as String? ??
                                             'Без склада',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                       ),
                                       subtitle: Text(
                                         '${warehouse.value.length} позиций',
@@ -1437,28 +1454,31 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               title: Row(
                                                 children: [
                                                   Expanded(
-                                                    child: Text(
-                                                      line['product_name_snapshot']
-                                                          as String,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                          line['product_name_snapshot']
+                                                              as String,
+                                                        ),
+                                                        Text(
+                                                          _quantityLabel(
+                                                            line['calendar_quantity'] ??
+                                                                line['display_quantity'] ??
+                                                                line['quantity'],
+                                                            line['calendar_uom_name_snapshot'] ??
+                                                                line['display_uom_name_snapshot'] ??
+                                                                line['uom_name_snapshot'],
+                                                          ),
+                                                          style:
+                                                              Theme.of(context)
+                                                                  .textTheme
+                                                                  .labelLarge,
+                                                        ),
+                                                      ],
                                                     ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Text(
-                                                    _quantityLabel(
-                                                      line['calendar_quantity'] ??
-                                                          line['display_quantity'] ??
-                                                          line['quantity'],
-                                                      line['calendar_uom_name_snapshot'] ??
-                                                          line['display_uom_name_snapshot'] ??
-                                                          line['uom_name_snapshot'],
-                                                    ),
-                                                    maxLines: 1,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .bodySmall,
                                                   ),
                                                   PopupMenuButton<String>(
                                                     tooltip:
@@ -1809,10 +1829,13 @@ class _QuickCalendarRequestDialogState
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      contentPadding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
       title: const Text('Добавить заявку'),
       content: SizedBox(
         width: 520,
-        height: 540,
+        height: MediaQuery.textScalerOf(context).scale(14) > 18 ? 680 : 560,
         child: _loadingWarehouses
             ? const Center(child: CircularProgressIndicator())
             : _warehouses.isEmpty
@@ -1820,10 +1843,12 @@ class _QuickCalendarRequestDialogState
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
+                      SizedBox(
                         child: DropdownButtonFormField<int>(
+                          itemHeight: null,
                           value: _warehouseId,
                           isExpanded: true,
                           decoration: const InputDecoration(labelText: 'Склад'),
@@ -1833,7 +1858,7 @@ class _QuickCalendarRequestDialogState
                                   value: warehouse['id'] as int,
                                   child: Text(
                                     warehouse['name']?.toString() ?? '',
-                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: true,
                                   ),
                                 ),
                               )
@@ -1849,10 +1874,12 @@ class _QuickCalendarRequestDialogState
                           },
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(height: 8),
                       SizedBox(
-                        width: 125,
+                        width: double.infinity,
                         child: DropdownButtonFormField<String>(
+                          itemHeight: null,
+                          isExpanded: true,
                           value: _operationType,
                           decoration: const InputDecoration(
                             labelText: 'Раздел',
@@ -1913,8 +1940,7 @@ class _QuickCalendarRequestDialogState
                                 dense: true,
                                 title: Text(
                                   product['name']?.toString() ?? '',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: true,
                                 ),
                                 subtitle: Text(
                                   [
@@ -1956,42 +1982,45 @@ class _QuickCalendarRequestDialogState
                       child: ListView(
                         children: [
                           for (final entry in _selected.entries)
-                            Row(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Expanded(
+                                SizedBox(
                                   child: Text(
                                     entry.value['name']?.toString() ?? '',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: true,
                                   ),
                                 ),
-                                SizedBox(
-                                  width: 112,
-                                  child: OutlinedButton(
-                                    key: ValueKey(
-                                      'quick-request-quantity-${entry.key}',
-                                    ),
-                                    onPressed: () =>
-                                        _editProductQuantity(entry.key),
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 6,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        key: ValueKey(
+                                          'quick-request-quantity-${entry.key}',
+                                        ),
+                                        onPressed: () =>
+                                            _editProductQuantity(entry.key),
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 6,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '${_quantityControllers[entry.key]!.text} ${entry.value['uom_name'] ?? ''}'
+                                              .trim(),
+                                          softWrap: true,
+                                        ),
                                       ),
                                     ),
-                                    child: Text(
-                                      '${_quantityControllers[entry.key]!.text} ${entry.value['uom_name'] ?? ''}'
-                                          .trim(),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                    IconButton(
+                                      tooltip: 'Убрать товар',
+                                      onPressed: () =>
+                                          _removeProduct(entry.key),
+                                      icon: const Icon(Icons.close, size: 18),
                                     ),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Убрать товар',
-                                  onPressed: () => _removeProduct(entry.key),
-                                  icon: const Icon(Icons.close, size: 18),
+                                  ],
                                 ),
                               ],
                             ),
@@ -2289,49 +2318,38 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final compactLayout = constraints.maxHeight < 600;
+            final compactLayout =
+                constraints.maxHeight < 600 ||
+                MediaQuery.textScalerOf(context).scale(14) > 18;
+            final verticalFields =
+                constraints.maxWidth < 360 ||
+                MediaQuery.textScalerOf(context).scale(14) > 17;
             return Column(
               children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    compactLayout ? 2 : 8,
-                    16,
-                    compactLayout ? 2 : 4,
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        first['supplier_name_snapshot']?.toString() ??
-                            'Поставщик',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: compactLayout
-                            ? Theme.of(context).textTheme.titleMedium
-                            : Theme.of(context).textTheme.titleLarge,
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(height: compactLayout ? 2 : 4),
-                      Text(
-                        '${widget.lines.length} позиций • $warehouseCount ${_warehouseWord(warehouseCount)}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      if (!compactLayout) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Укажите количество и общую стоимость каждой позиции. Подтверждение отправит все документы одной операцией.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
                 Expanded(
                   child: ListView.builder(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                    itemCount: widget.lines.length,
-                    itemBuilder: (context, index) {
+                    itemCount: widget.lines.length + 1,
+                    itemBuilder: (context, itemIndex) {
+                      if (itemIndex == 0)
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Column(
+                            children: [
+                              Text(
+                                first['supplier_name_snapshot']?.toString() ??
+                                    'Поставщик',
+                                style: Theme.of(context).textTheme.titleMedium,
+                                textAlign: TextAlign.center,
+                              ),
+                              Text(
+                                '${widget.lines.length} позиций • $warehouseCount ${_warehouseWord(warehouseCount)}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        );
+                      final index = itemIndex - 1;
                       final line = widget.lines[index];
                       final unit =
                           (useBaseUnitModes[index]
@@ -2354,8 +2372,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                             children: [
                               Text(
                                 line['product_name_snapshot']?.toString() ?? '',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                               Row(
@@ -2363,8 +2380,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                   const Expanded(
                                     child: Text(
                                       'Основные единицы',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
+                                      softWrap: true,
                                     ),
                                   ),
                                   Checkbox(
@@ -2382,14 +2398,22 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                               const SizedBox(height: 2),
                               Text(
                                 '${line['warehouse_name_snapshot'] ?? 'Без склада'} • ${_operationLabel(line['operation_type'])}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                               const SizedBox(height: 8),
-                              Row(
+                              Flex(
+                                crossAxisAlignment: verticalFields
+                                    ? CrossAxisAlignment.stretch
+                                    : CrossAxisAlignment.center,
+                                direction: verticalFields
+                                    ? Axis.vertical
+                                    : Axis.horizontal,
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Expanded(
+                                  Flexible(
+                                    flex: verticalFields ? 0 : 1,
+                                    fit: FlexFit.tight,
                                     child: _ReceivingInput(
                                       label: 'Количество',
                                       value: quantityControllers[index].text,
@@ -2398,8 +2422,10 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                       onTap: () => _selectField(index, false),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
+                                  const SizedBox(width: 8, height: 8),
+                                  Flexible(
+                                    flex: verticalFields ? 0 : 1,
+                                    fit: FlexFit.tight,
                                     child: _ReceivingInput(
                                       label: 'Общая сумма',
                                       value: amountControllers[index].text,
@@ -2420,7 +2446,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 QuantityKeyboard(
                   controller: activeController,
                   enabled: !saving,
-                  height: compactLayout ? 200 : 276,
+                  height: compactLayout ? 212 : 276,
                   onChanged: _onKeyboardChanged,
                 ),
                 SafeArea(
@@ -2435,25 +2461,31 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            TextButton.icon(
-                              onPressed:
-                                  saving || (activeIndex == 0 && !amountActive)
-                                  ? null
-                                  : () => _moveField(-1),
-                              icon: const Icon(Icons.chevron_left, size: 18),
-                              label: const Text('Назад'),
+                            Expanded(
+                              child: TextButton.icon(
+                                onPressed:
+                                    saving ||
+                                        (activeIndex == 0 && !amountActive)
+                                    ? null
+                                    : () => _moveField(-1),
+                                icon: const Icon(Icons.chevron_left, size: 18),
+                                label: const Text('Назад'),
+                              ),
                             ),
                             SizedBox(width: compactLayout ? 8 : 20),
-                            TextButton.icon(
-                              onPressed:
-                                  saving ||
-                                      (activeIndex == widget.lines.length - 1 &&
-                                          amountActive)
-                                  ? null
-                                  : () => _moveField(1),
-                              icon: const Icon(Icons.chevron_right, size: 18),
-                              label: const Text('Далее'),
-                              iconAlignment: IconAlignment.end,
+                            Expanded(
+                              child: TextButton.icon(
+                                onPressed:
+                                    saving ||
+                                        (activeIndex ==
+                                                widget.lines.length - 1 &&
+                                            amountActive)
+                                    ? null
+                                    : () => _moveField(1),
+                                icon: const Icon(Icons.chevron_right, size: 18),
+                                label: const Text('Далее'),
+                                iconAlignment: IconAlignment.end,
+                              ),
                             ),
                           ],
                         ),
@@ -2519,8 +2551,7 @@ class _ReceivingInput extends StatelessWidget {
             const SizedBox(height: 3),
             Text(
               '$value $suffix',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              softWrap: true,
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ],
@@ -2578,7 +2609,7 @@ class _CalendarDay extends StatelessWidget {
     final dateKey =
         'calendar-date-${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     return AspectRatio(
-      aspectRatio: 1.6,
+      aspectRatio: MediaQuery.sizeOf(context).width < 400 ? 1.12 : 1.6,
       child: Padding(
         padding: const EdgeInsets.all(2),
         child: InkWell(
@@ -2599,17 +2630,20 @@ class _CalendarDay extends StatelessWidget {
                     ),
             ),
             alignment: Alignment.center,
-            child: Text(
-              '${date.day}',
-              style: TextStyle(
-                color: isSelected
-                    ? colors.onPrimary
-                    : dimOutsideMonth && !isCurrentMonth
-                    ? colors.onSurface.withValues(alpha: 0.32)
-                    : isWeekend
-                    ? colors.tertiary
-                    : colors.onSurface,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '${date.day}',
+                style: TextStyle(
+                  color: isSelected
+                      ? colors.onPrimary
+                      : dimOutsideMonth && !isCurrentMonth
+                      ? colors.onSurface.withValues(alpha: 0.32)
+                      : isWeekend
+                      ? colors.tertiary
+                      : colors.onSurface,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                ),
               ),
             ),
           ),
@@ -2680,25 +2714,16 @@ class _CalendarTotals extends StatelessWidget {
               ' ₽ + ' +
               estimate.missingPrices.toString() +
               ' поз. без цены';
-    return Row(
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 8,
+      runSpacing: 2,
       children: [
-        Expanded(
-          child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
-        ),
-        Flexible(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Text(
-                amount,
-                maxLines: 1,
-                textAlign: TextAlign.end,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ),
-          ),
+        Text(label, style: Theme.of(context).textTheme.bodyMedium),
+        Text(
+          amount,
+          style: Theme.of(context).textTheme.titleSmall,
+          textAlign: TextAlign.end,
         ),
       ],
     );

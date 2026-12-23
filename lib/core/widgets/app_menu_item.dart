@@ -51,9 +51,11 @@ class AppMenuItem extends StatelessWidget {
       final painter = TextPainter(
         text: TextSpan(text: title, style: style),
         textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
         maxLines: 1,
       )..layout();
       if (painter.width > widestTitle) widestTitle = painter.width;
+      painter.dispose();
     }
     if (widestTitle <= 0 || widestTitle <= availableWidth) {
       return baseFontSize;
@@ -95,9 +97,7 @@ class AppMenuItem extends StatelessWidget {
                           alignment: alignment,
                           child: Text(
                             title,
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
+                            softWrap: true,
                             textAlign:
                                 icon == null && alignment == Alignment.center
                                 ? TextAlign.center
@@ -109,18 +109,11 @@ class AppMenuItem extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              title,
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                              style: titleStyle,
-                            ),
+                            Text(title, softWrap: true, style: titleStyle),
                             const SizedBox(height: 3),
                             Text(
                               subtitle!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                              softWrap: true,
                               style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(color: colors.onSurfaceVariant),
                             ),

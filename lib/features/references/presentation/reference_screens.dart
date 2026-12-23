@@ -466,6 +466,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String?>(
+                      itemHeight: null,
                       initialValue: filter,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Статус'),
@@ -493,6 +494,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: DropdownButtonFormField<String?>(
+                      itemHeight: null,
                       initialValue: operationFilter,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Операция'),
@@ -1597,6 +1599,8 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    itemHeight: null,
+                    isExpanded: true,
                     initialValue: preferredContactMethod,
                     decoration: const InputDecoration(
                       labelText: 'Предпочтительный способ связи',
@@ -1658,6 +1662,8 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                   ),
                   const SizedBox(height: 18),
                   DropdownButtonFormField<String>(
+                    itemHeight: null,
+                    isExpanded: true,
                     initialValue: relevanceStatus,
                     decoration: const InputDecoration(labelText: 'Статус'),
                     items: const [
@@ -1679,6 +1685,8 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<int?>(
+                    itemHeight: null,
+                    isExpanded: true,
                     initialValue: d['payment_method_id'] as int?,
                     decoration: const InputDecoration(
                       labelText: 'Способ оплаты',
@@ -2057,26 +2065,15 @@ class _ApiTasksScreenState extends State<ApiTasksScreen> {
                       );
                     final t = tasks[index];
                     return ListTile(
-                      title: Row(
+                      title: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              t.type,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              _taskStatusLabel(t),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
-                              style: TextStyle(
-                                color: _taskStatusColor(t),
-                                fontWeight: FontWeight.w600,
-                              ),
+                          Text(t.type),
+                          Text(
+                            _taskStatusLabel(t),
+                            style: TextStyle(
+                              color: _taskStatusColor(t),
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],

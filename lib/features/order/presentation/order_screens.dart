@@ -850,15 +850,16 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
+          toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
+              ? 80
+              : 60,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text('${index + 1} из ${lines.length}'),
               Text(
-                widget.isCompletedRecord
-                    ? 'Редактирование заказа'
-                    : 'Заказ • Ввод количества',
+                widget.isCompletedRecord ? 'Редактирование заказа' : 'Заказ',
                 style: Theme.of(context).textTheme.labelSmall,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1026,7 +1027,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
                 child: Row(
                   children: [
                     if (index > 0)
@@ -1036,7 +1037,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                           child: const Text('Назад'),
                         ),
                       ),
-                    if (index > 0) const SizedBox(width: 10),
+                    if (index > 0) const SizedBox(width: 6),
                     Expanded(
                       flex: 2,
                       child: FilledButton(
@@ -1048,8 +1049,8 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                         child: Text(
                           index == lines.length - 1
                               ? widget.isCompletedRecord
-                                    ? 'Сохранить изменения'
-                                    : 'Завершить заказ'
+                                    ? 'Сохранить'
+                                    : 'Завершить'
                               : 'Далее',
                         ),
                       ),

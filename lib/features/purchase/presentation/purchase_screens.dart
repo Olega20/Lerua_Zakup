@@ -854,15 +854,16 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
+          toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
+              ? 80
+              : 60,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text('${index + 1} из ${lines.length}'),
               Text(
-                widget.isCompletedRecord
-                    ? 'Редактирование закупки'
-                    : 'Закупка • Ввод количества',
+                widget.isCompletedRecord ? 'Редактирование закупки' : 'Закупка',
                 style: Theme.of(context).textTheme.labelSmall,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -989,8 +990,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                                           .textTheme
                                           .titleLarge,
                                       decoration: const InputDecoration(
-                                        labelText:
-                                            'Количество выбранного товара',
+                                        labelText: 'Количество',
                                         border: OutlineInputBorder(),
                                         isDense: true,
                                       ),
@@ -1086,7 +1086,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
                 child: Row(
                   children: [
                     if (index > 0)
@@ -1096,7 +1096,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           child: const Text('Назад'),
                         ),
                       ),
-                    if (index > 0) const SizedBox(width: 10),
+                    if (index > 0) const SizedBox(width: 6),
                     Expanded(
                       flex: 2,
                       child: FilledButton(
@@ -1108,8 +1108,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                         child: Text(
                           index == lines.length - 1
                               ? widget.isCompletedRecord
-                                    ? 'Сохранить изменения'
-                                    : 'Завершить закупку'
+                                    ? 'Сохранить'
+                                    : 'Завершить'
                               : 'Далее',
                         ),
                       ),

@@ -97,40 +97,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final selected = _themeMode == mode;
     final content = Text(
       label,
-      maxLines: 1,
-      softWrap: false,
-      overflow: TextOverflow.clip,
+      softWrap: true,
+      textAlign: TextAlign.center,
       style: textStyle,
     );
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: selected
-            ? FilledButton(
-                onPressed: () => _changeTheme(mode),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 10,
-                  ),
-                  textStyle: textStyle,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: selected
+          ? FilledButton(
+              onPressed: () => _changeTheme(mode),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 10,
                 ),
-                child: content,
-              )
-            : OutlinedButton(
-                onPressed: () => _changeTheme(mode),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 10,
-                  ),
-                  textStyle: textStyle,
-                ),
-                child: content,
+                textStyle: textStyle,
               ),
-      ),
+              child: content,
+            )
+          : OutlinedButton(
+              onPressed: () => _changeTheme(mode),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 10,
+                ),
+                textStyle: textStyle,
+              ),
+              child: content,
+            ),
     );
   }
 
@@ -489,41 +486,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       final baseStyle =
                           Theme.of(context).textTheme.labelLarge ??
                           const TextStyle(fontSize: 14);
-                      final painter = TextPainter(
-                        text: TextSpan(text: 'Системная', style: baseStyle),
-                        maxLines: 1,
-                        textDirection: Directionality.of(context),
-                      )..layout();
-                      // All three segments use one shared font size. Calculate
-                      // it from the longest caption so no label wraps or gets
-                      // a one-off smaller style.
-                      const horizontalInsets = 14.0;
-                      final availableWidth =
-                          constraints.maxWidth / 3 - horizontalInsets;
-                      final scale = (availableWidth / painter.width)
-                          .clamp(0.72, 1.0)
-                          .toDouble();
                       final optionStyle = baseStyle.copyWith(
-                        fontSize: (baseStyle.fontSize ?? 14) * scale,
                         fontWeight: FontWeight.w600,
                       );
-                      return Row(
+                      final options = [
+                        _themeButton(
+                          ThemeMode.light,
+                          'Светлая',
+                          textStyle: optionStyle,
+                        ),
+                        _themeButton(
+                          ThemeMode.dark,
+                          'Тёмная',
+                          textStyle: optionStyle,
+                        ),
+                        _themeButton(
+                          ThemeMode.system,
+                          'Системная',
+                          textStyle: optionStyle,
+                        ),
+                      ];
+                      final wide =
+                          constraints.maxWidth >=
+                          MediaQuery.textScalerOf(context).scale(14) * 22;
+                      if (wide)
+                        return Row(
+                          children: [
+                            for (final option in options)
+                              Expanded(child: option),
+                          ],
+                        );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _themeButton(
-                            ThemeMode.light,
-                            'Светлая',
-                            textStyle: optionStyle,
-                          ),
-                          _themeButton(
-                            ThemeMode.dark,
-                            'Тёмная',
-                            textStyle: optionStyle,
-                          ),
-                          _themeButton(
-                            ThemeMode.system,
-                            'Системная',
-                            textStyle: optionStyle,
-                          ),
+                          for (final option in options)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: option,
+                            ),
                         ],
                       );
                     },

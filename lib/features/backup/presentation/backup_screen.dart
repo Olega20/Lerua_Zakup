@@ -199,7 +199,7 @@ class _BackupScreenState extends State<BackupScreen> {
                   vertical: 8,
                 ),
                 leading: const Icon(Icons.insert_drive_file_outlined),
-                title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(name, softWrap: true),
                 subtitle: Text(modified.toString()),
                 trailing: IconButton(
                   tooltip: 'Поделиться',
@@ -225,6 +225,8 @@ class _BackupScreenState extends State<BackupScreen> {
           style: Theme.of(c).textTheme.titleLarge,
         ),
         DropdownButtonFormField<int>(
+          itemHeight: null,
+          isExpanded: true,
           initialValue: retentionDays,
           decoration: const InputDecoration(labelText: 'Срок хранения'),
           items: const [
@@ -246,6 +248,8 @@ class _BackupScreenState extends State<BackupScreen> {
         const Divider(height: 32),
         Text('Экспорт данных', style: Theme.of(c).textTheme.titleLarge),
         DropdownButtonFormField<String>(
+          itemHeight: null,
+          isExpanded: true,
           initialValue: table,
           decoration: const InputDecoration(labelText: 'Раздел'),
           items: const [

@@ -84,6 +84,8 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DropdownButtonFormField<int>(
+                    itemHeight: null,
+                    isExpanded: true,
                     value: organizationId,
                     decoration: const InputDecoration(
                       labelText: 'Организация',
@@ -94,7 +96,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
                         value: organization['id'] as int,
                         child: Text(
                           organization['name'] as String,
-                          overflow: TextOverflow.ellipsis,
+                          softWrap: true,
                         ),
                       );
                     }).toList(),
@@ -103,6 +105,8 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<int>(
+                    itemHeight: null,
+                    isExpanded: true,
                     value: destinationWarehouseId,
                     decoration: const InputDecoration(
                       labelText: 'Склад назначения',
@@ -113,7 +117,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
                         value: warehouse['id'] as int,
                         child: Text(
                           warehouse['name'] as String,
-                          overflow: TextOverflow.ellipsis,
+                          softWrap: true,
                         ),
                       );
                     }).toList(),
@@ -986,6 +990,9 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
+          toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
+              ? 80
+              : 60,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1154,7 +1161,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
                 child: Row(
                   children: [
                     if (index > 0)
@@ -1164,7 +1171,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           child: const Text('Назад'),
                         ),
                       ),
-                    if (index > 0) const SizedBox(width: 10),
+                    if (index > 0) const SizedBox(width: 6),
                     Expanded(
                       flex: 2,
                       child: FilledButton(
@@ -1176,8 +1183,8 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                         child: Text(
                           index == lines.length - 1
                               ? widget.isCompletedRecord
-                                    ? 'Сохранить изменения'
-                                    : 'Завершить перемещение'
+                                    ? 'Сохранить'
+                                    : 'Завершить'
                               : 'Далее',
                         ),
                       ),

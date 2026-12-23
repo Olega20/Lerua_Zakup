@@ -61,8 +61,8 @@ void main() {
       final labelFinder = find.text(label);
       expect(labelFinder, findsOneWidget);
       final text = tester.widget<Text>(labelFinder);
-      expect(text.maxLines, 1);
-      expect(text.softWrap, isFalse);
+      expect(text.maxLines, isNull);
+      expect(text.softWrap, isTrue);
       final menuItemFinder = find.ancestor(
         of: labelFinder,
         matching: find.byType(AppMenuItem),

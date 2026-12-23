@@ -495,6 +495,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             DropdownButtonFormField<int>(
+              itemHeight: null,
               initialValue: organizationId,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Организация'),
@@ -502,10 +503,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
                   .map(
                     (row) => DropdownMenuItem(
                       value: row['id'] as int,
-                      child: Text(
-                        row['name'] as String,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: Text(row['name'] as String, softWrap: true),
                     ),
                   )
                   .toList(),
@@ -513,6 +511,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
+              itemHeight: null,
               initialValue: warehouseId,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Склад'),
@@ -520,10 +519,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
                   .map(
                     (row) => DropdownMenuItem(
                       value: row['id'] as int,
-                      child: Text(
-                        row['name'] as String,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: Text(row['name'] as String, softWrap: true),
                     ),
                   )
                   .toList(),
@@ -918,6 +914,9 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     return Scaffold(
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
+        toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
+            ? 80
+            : 60,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1028,7 +1027,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
                 child: Row(
                   children: [
                     if (index > 0)
@@ -1038,7 +1037,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                           child: const Text('Назад'),
                         ),
                       ),
-                    if (index > 0) const SizedBox(width: 10),
+                    if (index > 0) const SizedBox(width: 6),
                     Expanded(
                       flex: 2,
                       child: FilledButton(
@@ -1049,7 +1048,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                             : () => _move(1),
                         child: Text(
                           index == lines.length - 1
-                              ? 'Завершить синхронизацию'
+                              ? 'Синхронизировать'
                               : 'Далее',
                         ),
                       ),
