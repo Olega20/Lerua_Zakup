@@ -51,11 +51,13 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
     await showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         title: Text(row['summary'] as String, softWrap: true),
         content: SizedBox(
           width: 400,
-          child: ListView(
-            shrinkWrap: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: events
                 .map(
                   (e) => Card(

@@ -92,7 +92,11 @@ void main() {
       );
       for (final label in [product, 'Количество', 'Общая сумма']) {
         final finder = find.text(label);
-        await tester.ensureVisible(finder);
+        await tester.scrollUntilVisible(
+          finder,
+          64,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
         expect(
           tester.renderObject<RenderParagraph>(finder).didExceedMaxLines,
@@ -100,7 +104,7 @@ void main() {
         );
       }
       final keyboard = tester.getRect(find.byType(QuantityKeyboard));
-      final confirm = tester.getRect(find.text('Подтвердить приёмку записи'));
+      final confirm = tester.getRect(find.text('Принять'));
       expect(confirm.top, greaterThanOrEqualTo(keyboard.bottom));
       expect(confirm.bottom, lessThanOrEqualTo(size.height));
       await tester.tap(find.byTooltip('Открыть калькулятор'));

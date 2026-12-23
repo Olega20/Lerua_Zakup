@@ -1750,11 +1750,9 @@ class _QuickCalendarRequestDialogState
     final selected = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(
-          'Количество: ${product['name']?.toString() ?? 'Товар'}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        title: Text(product['name']?.toString() ?? 'Товар'),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -2303,7 +2301,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   Widget build(BuildContext context) {
     if (widget.lines.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Приёмка записи')),
+        appBar: AppBar(title: const Text('Приёмка')),
         body: const Center(child: Text('Нет позиций для приёмки')),
       );
     }
@@ -2314,7 +2312,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         .length;
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      appBar: AppBar(title: const Text('Приёмка записи')),
+      appBar: AppBar(title: const Text('Приёмка')),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -2494,9 +2492,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           child: FilledButton(
                             onPressed: saving ? null : _confirm,
                             child: Text(
-                              saving
-                                  ? 'Отправка и проверка…'
-                                  : 'Подтвердить приёмку записи',
+                              saving ? 'Отправка и проверка…' : 'Принять',
                             ),
                           ),
                         ),

@@ -91,7 +91,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Приёмка записи'), findsOneWidget);
+      expect(find.text('Приёмка'), findsOneWidget);
       expect(find.text('Крепёж'), findsOneWidget);
       expect(find.text('5 пак'), findsOneWidget);
       expect(find.text('100,00 ₽'), findsOneWidget);
@@ -120,7 +120,7 @@ void main() {
         isFalse,
       );
       expect(find.text('40,00 ₽'), findsOneWidget);
-      expect(find.text('Подтвердить приёмку записи'), findsOneWidget);
+      expect(find.text('Принять'), findsOneWidget);
       expect(find.text('Назад'), findsOneWidget);
       expect(find.text('Далее'), findsOneWidget);
 
@@ -145,7 +145,7 @@ void main() {
       await tester.pump();
       expect(find.text('123,45 ₽'), findsOneWidget);
 
-      await tester.tap(find.text('Подтвердить приёмку записи'));
+      await tester.tap(find.text('Принять'));
       await tester.pumpAndSettle();
 
       expect(submitted, hasLength(2));
@@ -422,7 +422,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(QuantityKeyboard), findsOneWidget);
-      expect(find.text('Подтвердить приёмку записи'), findsOneWidget);
+      expect(find.text('Принять'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -584,7 +584,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Приёмка записи'), findsOneWidget);
+    expect(find.text('Приёмка'), findsOneWidget);
     expect(find.text('Нет позиций для приёмки'), findsOneWidget);
     expect(find.byType(QuantityKeyboard), findsNothing);
     expect(tester.takeException(), isNull);
