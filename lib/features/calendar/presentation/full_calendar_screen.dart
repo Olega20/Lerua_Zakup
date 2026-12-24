@@ -1643,7 +1643,7 @@ class _QuickCalendarRequestDialogState
     extends State<_QuickCalendarRequestDialog> {
   final _searchController = TextEditingController();
   final _selected = <int, Map<String, Object?>>{};
-  final _quantityControllers = <int, TextEditingController>{};
+  final _quantities = <int, String>{};
   List<Map<String, Object?>> _warehouses = [];
   List<Map<String, Object?>> _candidates = [];
   int? _warehouseId;
@@ -1725,67 +1725,74 @@ class _QuickCalendarRequestDialogState
   }
 
   void _clearSelection() {
-    for (final controller in _quantityControllers.values) {
-      controller.dispose();
-    }
-    _quantityControllers.clear();
+    _quantities.clear();
     _selected.clear();
   }
 
-  void _addProduct(Map<String, Object?> product) {
+  double? _parseQuantity(String raw) {
+    final value = double.tryParse(raw.trim().replaceAll(',', '.'));
+    return value != null && value.isFinite && value > 0 ? value : null;
+  }
+
+  Future<void> _editProductQuantity(Map<String, Object?> product) async {
     final id = product['id'] as int?;
-    if (id == null || _selected.containsKey(id)) return;
+    if (id == null) return;
+    FocusScope.of(context).unfocus();
+    final initial = _quantities[id] ?? '';
+    final field = GlobalKey<FormFieldState<String>>();
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        void save() {
+          if (field.currentState?.validate() == true) {
+            Navigator.pop(dialogContext, field.currentState!.value);
+          }
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 12,
+          ),
+          title: Text(product['name']?.toString() ?? 'Товар'),
+          content: TextFormField(
+            key: field,
+            initialValue: initial,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+            ],
+            decoration: InputDecoration(
+              labelText: 'Количество',
+              suffixText: product['uom_name']?.toString(),
+            ),
+            validator: (value) => _parseQuantity(value ?? '') == null
+                ? 'Введите количество больше нуля'
+                : null,
+            onFieldSubmitted: (_) => save(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(onPressed: save, child: const Text('Сохранить')),
+          ],
+        );
+      },
+    );
+    if (selected == null || !mounted) return;
     setState(() {
       _selected[id] = product;
-      _quantityControllers[id] = TextEditingController(text: '1');
+      _quantities[id] = selected;
       _error = null;
     });
   }
 
-  Future<void> _editProductQuantity(int id) async {
-    final product = _selected[id];
-    final currentController = _quantityControllers[id];
-    if (product == null || currentController == null) return;
-    final controller = TextEditingController(text: currentController.text);
-    final selected = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        title: Text(product['name']?.toString() ?? 'Товар'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-          ],
-          decoration: InputDecoration(
-            labelText: 'Количество',
-            suffixText: product['uom_name']?.toString(),
-          ),
-          onSubmitted: (value) => Navigator.pop(dialogContext, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Сохранить'),
-          ),
-        ],
-      ),
-    );
-    if (selected != null && mounted && _quantityControllers[id] != null) {
-      setState(() => _quantityControllers[id]!.text = selected);
-    }
-    controller.dispose();
-  }
-
   void _removeProduct(int id) {
-    _quantityControllers.remove(id)?.dispose();
+    _quantities.remove(id);
     setState(() => _selected.remove(id));
   }
 
@@ -1796,9 +1803,8 @@ class _QuickCalendarRequestDialogState
     }
     final items = <Map<String, Object?>>[];
     for (final id in _selected.keys) {
-      final raw = _quantityControllers[id]!.text.trim().replaceAll(',', '.');
-      final quantity = double.tryParse(raw);
-      if (quantity == null || !quantity.isFinite || quantity <= 0) {
+      final quantity = _parseQuantity(_quantities[id]!);
+      if (quantity == null) {
         setState(() {
           _error = 'Укажите корректное количество для каждого товара.';
         });
@@ -1818,9 +1824,6 @@ class _QuickCalendarRequestDialogState
   @override
   void dispose() {
     _searchController.dispose();
-    for (final controller in _quantityControllers.values) {
-      controller.dispose();
-    }
     super.dispose();
   }
 
@@ -1955,7 +1958,7 @@ class _QuickCalendarRequestDialogState
                                       : 'Добавить товар',
                                   onPressed: alreadyAdded
                                       ? null
-                                      : () => _addProduct(product),
+                                      : () => _editProductQuantity(product),
                                   icon: Icon(
                                     alreadyAdded
                                         ? Icons.check
@@ -1964,7 +1967,7 @@ class _QuickCalendarRequestDialogState
                                 ),
                                 onTap: alreadyAdded
                                     ? null
-                                    : () => _addProduct(product),
+                                    : () => _editProductQuantity(product),
                               );
                             },
                           ),
@@ -1997,7 +2000,7 @@ class _QuickCalendarRequestDialogState
                                           'quick-request-quantity-${entry.key}',
                                         ),
                                         onPressed: () =>
-                                            _editProductQuantity(entry.key),
+                                            _editProductQuantity(entry.value),
                                         style: OutlinedButton.styleFrom(
                                           visualDensity: VisualDensity.compact,
                                           padding: const EdgeInsets.symmetric(
@@ -2006,7 +2009,7 @@ class _QuickCalendarRequestDialogState
                                           ),
                                         ),
                                         child: Text(
-                                          '${_quantityControllers[entry.key]!.text} ${entry.value['uom_name'] ?? ''}'
+                                          '${_quantities[entry.key]!} ${entry.value['uom_name'] ?? ''}'
                                               .trim(),
                                           softWrap: true,
                                         ),

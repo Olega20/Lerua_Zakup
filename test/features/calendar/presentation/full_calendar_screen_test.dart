@@ -5,6 +5,40 @@ import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
 import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.dart';
 import 'package:lerua_zakup/core/widgets/quantity_keyboard.dart';
+import 'package:lerua_zakup/features/references/data/reference_data_repository.dart';
+
+class _QuickReferences extends Fake implements ReferenceDataRepository {
+  @override
+  Future<List<Map<String, Object?>>> warehouses() async => [
+    {'id': 1, 'name': 'Склад 1', 'moysklad_id': 'store'},
+  ];
+
+  @override
+  Future<List<Map<String, Object?>>> products({
+    String search = '',
+    String? status,
+    String? operationFilter,
+    bool archived = false,
+    String? warehouseMoyskladId,
+  }) async => [
+    {'id': 42, 'name': 'Мука', 'uom_name': 'кг'},
+  ];
+}
+
+class _QuickCalendar extends _EmptyCalendarRepository {
+  List<Map<String, Object?>>? saved;
+
+  @override
+  Future<int> createQuickRequest({
+    required DateTime date,
+    required String operationType,
+    required int warehouseId,
+    required List<Map<String, Object?>> items,
+  }) async {
+    saved = items;
+    return 1;
+  }
+}
 
 class _EmptyCalendarRepository extends CalendarRepository {
   _EmptyCalendarRepository() : super(database: AppDatabase());
@@ -26,6 +60,55 @@ class _LinesCalendarRepository extends CalendarRepository {
 
 void main() {
   final now = DateTime(2026, 11, 19);
+
+  testWidgets('Быстрая заявка требует количество до добавления товара', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repository = _QuickCalendar();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullCalendarScreen(
+          now: now,
+          repository: repository,
+          referenceRepository: _QuickReferences(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('calendar-add-request')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Му');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Добавить товар'));
+    await tester.pumpAndSettle();
+    final quantity = find.byType(TextFormField);
+    expect(quantity, findsOneWidget);
+    await tester.enterText(quantity, '0');
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Введите количество больше нуля'), findsOneWidget);
+    await tester.tap(find.text('Отмена').last);
+    await tester.pumpAndSettle();
+    expect(find.text('В заявке: 1'), findsNothing);
+    await tester.tap(find.text('Мука'));
+    await tester.pumpAndSettle();
+    await tester.enterText(quantity, '2,5');
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(find.text('2,5 кг'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('quick-request-quantity-42')));
+    await tester.pumpAndSettle();
+    await tester.enterText(quantity, '3.75');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Создать'));
+    await tester.pumpAndSettle();
+    expect(repository.saved, [
+      {'product_id': 42, 'quantity': 3.75},
+    ]);
+  });
 
   Future<void> pumpCalendar(WidgetTester tester) async {
     await tester.pumpWidget(
