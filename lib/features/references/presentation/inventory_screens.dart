@@ -6,6 +6,9 @@ import '../../../core/widgets/quantity_keyboard.dart';
 
 import '../data/reference_data_repository.dart';
 
+import 'product_inventory_screens.dart';
+import 'reference_card_link.dart';
+
 class InventoryHomeScreen extends StatefulWidget {
   const InventoryHomeScreen({super.key, required this.repository});
   final ReferenceDataRepository repository;
@@ -650,6 +653,34 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     load();
   }
 
+  Widget _productLink(
+    Map<String, Object?> line, {
+    TextStyle? style,
+    TextAlign? textAlign,
+  }) => ReferenceCardLink(
+    line['product_name_snapshot'] as String,
+    style: style,
+    textAlign: textAlign,
+    onTap: syncing || line['product_id'] is! int
+        ? null
+        : () async {
+            final productId = line['product_id'] as int;
+            await openProductDetails(context, widget.repository, productId);
+            final product = await widget.repository.productById(productId);
+            if (!mounted ||
+                product == null ||
+                session?['status'] == 'completed')
+              return;
+            setState(() {
+              for (final item in lines.where(
+                (row) => row['product_id'] == productId,
+              )) {
+                item['product_name_snapshot'] = product['name'];
+              }
+            });
+          },
+  );
+
   Future<void> load() async {
     setState(() {
       loading = true;
@@ -953,7 +984,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                       return ListTile(
                         selected: itemIndex == index,
                         leading: CircleAvatar(child: Text('${itemIndex + 1}')),
-                        title: Text(item['product_name_snapshot'] as String),
+                        title: _productLink(item),
                         subtitle: Text(
                           'Учёт: ${book == null ? '—' : _formatQuantity((book as num).toDouble())} • Факт: ${actual == null ? 'не внесён' : _formatQuantity((actual as num).toDouble())} ${item['uom_name_snapshot']}',
                         ),
@@ -974,8 +1005,8 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                     children: [
-                      Text(
-                        line['product_name_snapshot'] as String,
+                      _productLink(
+                        line,
                         style: Theme.of(context).textTheme.headlineSmall,
                         textAlign: TextAlign.center,
                       ),
@@ -1119,6 +1150,20 @@ class _MoySkladInventoryScreenState extends State<MoySkladInventoryScreen> {
         loading = false;
       });
     }
+  }
+
+  Future<void> _openLocalProduct(String moyskladId) async {
+    final id = await widget.repository.localProductId(moyskladId);
+    if (!mounted) return;
+    if (id == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Товар отсутствует в локальном справочнике'),
+        ),
+      );
+      return;
+    }
+    await openProductDetails(context, widget.repository, id);
   }
 
   Future<void> editPosition(Map<String, dynamic> position) async {
@@ -1273,6 +1318,9 @@ class _MoySkladInventoryScreenState extends State<MoySkladInventoryScreen> {
                           itemBuilder: (context, index) {
                             final position = positions[index];
                             final assortment = position['assortment'];
+                            final moyskladProductId = assortment is Map
+                                ? assortment['id']?.toString()
+                                : null;
                             final productName = assortment is Map
                                 ? assortment['name']?.toString() ?? 'Товар'
                                 : 'Товар';
@@ -1283,7 +1331,16 @@ class _MoySkladInventoryScreenState extends State<MoySkladInventoryScreen> {
                                 (position['calculatedQuantity'] as num?)
                                     ?.toString();
                             return ListTile(
-                              title: Text(productName),
+                              title: ReferenceCardLink(
+                                productName,
+                                onTap:
+                                    saving ||
+                                        moyskladProductId == null ||
+                                        moyskladProductId.isEmpty
+                                    ? null
+                                    : () =>
+                                          _openLocalProduct(moyskladProductId),
+                              ),
                               subtitle: Text(
                                 'Учётное количество: $quantity'
                                 '${calculated == null ? '' : ' • Расчётный остаток: $calculated'}',

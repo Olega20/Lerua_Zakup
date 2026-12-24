@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/reference_data_repository.dart';
+import 'reference_card_link.dart';
+import 'reference_screens.dart' show openSupplierDetails;
 import '../../../core/widgets/custom_units.dart';
 
 FilterChip _productMarkerChip(String label) => FilterChip(
@@ -524,6 +526,22 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
   );
 }
 
+Future<void> openProductDetails(
+  BuildContext context,
+  ReferenceDataRepository repository,
+  Object? productId,
+) async {
+  if (productId is! int) return;
+  final product = await repository.productById(productId);
+  if (!context.mounted || product == null) return;
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          ProductDetailScreen(repository: repository, product: product),
+    ),
+  );
+}
+
 class ProductDetailScreen extends StatefulWidget {
   const ProductDetailScreen({
     super.key,
@@ -710,11 +728,21 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-            title: Text(
+            title: ReferenceCardLink(
               supplier?['name'] as String? ?? 'Не назначен',
               style: !loading && supplier == null
                   ? TextStyle(color: Theme.of(context).colorScheme.error)
                   : null,
+              onTap: supplier == null
+                  ? null
+                  : () async {
+                      await openSupplierDetails(
+                        context,
+                        widget.repository,
+                        supplier?['id'],
+                      );
+                      await load();
+                    },
             ),
             subtitle: Text(supplier?['phone'] as String? ?? ''),
             trailing: const Icon(Icons.search),
@@ -1314,7 +1342,12 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
 }
 
 class SupplierPickerDialog extends StatefulWidget {
-  const SupplierPickerDialog({super.key, required this.repository});
+  const SupplierPickerDialog({
+    super.key,
+    required this.repository,
+    this.showLocalSuppliers = false,
+  });
+  final bool showLocalSuppliers;
   final ReferenceDataRepository repository;
 
   @override
@@ -1328,6 +1361,30 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
   bool loading = false;
   String? searchError;
   int generation = 0;
+
+  List<Map<String, dynamic>> _localSuppliers = [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showLocalSuppliers) unawaited(_loadLocalSuppliers());
+  }
+
+  Future<void> _loadLocalSuppliers() async {
+    final current = await widget.repository.suppliers(status: 'current');
+    final other = await widget.repository.suppliers(status: 'other');
+    if (!mounted) return;
+    setState(() {
+      _localSuppliers = [
+        for (final supplier in [...current, ...other])
+          {
+            ...supplier,
+            '_local_id': supplier['id'],
+            'id': supplier['moysklad_id'],
+          },
+      ];
+    });
+  }
 
   void search(String value) {
     timer?.cancel();
@@ -1371,74 +1428,83 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text(
-      '\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a',
-    ),
-    content: SizedBox(
-      width: 480,
-      height: 420,
-      child: Column(
-        children: [
-          TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: '\u041f\u043e\u0438\u0441\u043a \u043e\u0442 \u0434\u0432\u0443\u0445 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432',
+  Widget build(BuildContext context) {
+    final query = controller.text.trim().toLowerCase();
+    final matches = {
+      for (final supplier in results) supplier['id']: supplier,
+      for (final supplier in _localSuppliers)
+        if ((supplier['name']?.toString().toLowerCase() ?? '').contains(query))
+          supplier['id']: supplier,
+    }.values.toList();
+    return AlertDialog(
+      title: const Text(
+        '\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a',
+      ),
+      content: SizedBox(
+        width: 480,
+        height: 420,
+        child: Column(
+          children: [
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: '\u041f\u043e\u0438\u0441\u043a \u043e\u0442 \u0434\u0432\u0443\u0445 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432',
+              ),
+              onChanged: search,
             ),
-            onChanged: search,
-          ),
-          if (loading) const LinearProgressIndicator(),
-          Expanded(
-            child: controller.text.trim().length < 2
-                ? const Center(
-                    child: Text(
-                      '\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043d\u0435 \u043c\u0435\u043d\u0435\u0435 \u0434\u0432\u0443\u0445 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432',
+            if (loading) const LinearProgressIndicator(),
+            Expanded(
+              child: matches.isEmpty && query.length < 2
+                  ? const Center(
+                      child: Text(
+                        '\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043d\u0435 \u043c\u0435\u043d\u0435\u0435 \u0434\u0432\u0443\u0445 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432',
+                      ),
+                    )
+                  : matches.isEmpty && searchError != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Не удалось выполнить поиск поставщиков'),
+                          Text(searchError!, textAlign: TextAlign.center),
+                          TextButton.icon(
+                            onPressed: () => search(controller.text),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Повторить'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : matches.isEmpty && !loading
+                  ? const Center(
+                      child: Text(
+                        '\u041f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a\u0438 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u044b',
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: matches.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final supplier = matches[index];
+                        return ListTile(
+                          title: Text(supplier['name']?.toString() ?? ''),
+                          subtitle: Text(supplier['phone']?.toString() ?? ''),
+                          onTap: () => Navigator.pop(context, supplier),
+                        );
+                      },
                     ),
-                  )
-                : searchError != null
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('Не удалось выполнить поиск поставщиков'),
-                        Text(searchError!, textAlign: TextAlign.center),
-                        TextButton.icon(
-                          onPressed: () => search(controller.text),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Повторить'),
-                        ),
-                      ],
-                    ),
-                  )
-                : results.isEmpty && !loading
-                ? const Center(
-                    child: Text(
-                      '\u041f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a\u0438 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u044b',
-                    ),
-                  )
-                : ListView.separated(
-                    itemCount: results.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, index) {
-                      final supplier = results[index];
-                      return ListTile(
-                        title: Text(supplier['name']?.toString() ?? ''),
-                        subtitle: Text(supplier['phone']?.toString() ?? ''),
-                        onTap: () => Navigator.pop(context, supplier),
-                      );
-                    },
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('\u041e\u0442\u043c\u0435\u043d\u0430'),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('\u041e\u0442\u043c\u0435\u043d\u0430'),
+        ),
+      ],
+    );
+  }
 }

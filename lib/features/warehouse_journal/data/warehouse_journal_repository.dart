@@ -530,6 +530,22 @@ class WarehouseJournalRepository {
     );
   }
 
+  Future<List<Map<String, Object?>>> operationReferences(
+    int operationId,
+  ) async {
+    return (await _db).rawQuery(
+      """SELECT DISTINCT l.product_id,l.product_name_snapshot,
+                COALESCE(l.supplier_id,o.supplier_id) AS supplier_id,
+                COALESCE(l.supplier_name_snapshot,s.name) AS supplier_name
+         FROM business_operations o
+         JOIN business_operation_lines l ON l.operation_id=o.id
+         LEFT JOIN suppliers s ON s.id=COALESCE(l.supplier_id,o.supplier_id)
+         WHERE o.id=? AND (l.product_id IS NOT NULL OR s.id IS NOT NULL)
+         ORDER BY l.product_name_snapshot COLLATE NOCASE""",
+      [operationId],
+    );
+  }
+
   Future<List<Map<String, Object?>>> events(int journalEntryId) async {
     final db = await _db;
     return db.query(

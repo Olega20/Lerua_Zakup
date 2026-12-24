@@ -259,6 +259,62 @@ class _FakeApi extends ApiTaskDispatcher {
   }
 }
 
+class _SupplierEditorReferences extends Fake
+    implements ReferenceDataRepository {
+  final releasePhoneWrite = Completer<void>();
+  final supplier = <String, Object?>{
+    'id': 42,
+    'moysklad_id': 'remote-supplier',
+    'name': 'Поставщик из поиска',
+    'relevance_status': 'other',
+  };
+
+  @override
+  Future<List<Map<String, Object?>>> suppliers({
+    String search = '',
+    String status = 'current',
+  }) async => status == 'other' ? [Map.of(supplier)] : [];
+
+  @override
+  Future<List<Map<String, dynamic>>> searchSuppliers(String q) async => [
+    {'id': 'remote-supplier', 'name': 'Поставщик из поиска'},
+  ];
+
+  @override
+  Future<void> openSupplierCard(Map<String, dynamic> r) async {}
+
+  @override
+  Future<Map<String, Object?>?> supplierByMoyskladId(String id) async =>
+      Map.of(supplier);
+
+  @override
+  Future<List<Map<String, Object?>>> supplierPaymentDetails(int id) async => [
+    Map.of(supplier),
+  ];
+
+  @override
+  Future<List<Map<String, Object?>>> paymentMethods() async => [
+    {'id': 7, 'name': 'Карта организации'},
+  ];
+
+  @override
+  Future<void> setSupplierPaymentMethod(int id, int? method) async {
+    supplier['payment_method_id'] = method;
+    supplier['organization_name'] = method == 7 ? 'ООО Снабжение' : null;
+  }
+
+  @override
+  Future<void> updateSupplierContact({
+    required int supplierId,
+    required String phone,
+    required String method,
+  }) async {
+    await releasePhoneWrite.future;
+    supplier['phone'] = phone;
+    supplier['preferred_contact_method'] = method;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -919,6 +975,43 @@ void main() {
     expect(api.postedBody?['name'], '');
     final positions = api.postedBody?['positions'] as List;
     expect(positions.single['quantity'], 6.0);
+  });
+
+  testWidgets('supplier search shows locally saved phone and organization', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final references = _SupplierEditorReferences();
+    await tester.pumpWidget(
+      MaterialApp(home: SuppliersScreen(repository: references)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Поставщик');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(find.text('Номер не указан'), findsOneWidget);
+    expect(find.text('Организация не указана'), findsOneWidget);
+
+    await tester.tap(find.text('Поставщик из поиска'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Не назначен'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Карта организации').last);
+    await tester.pumpAndSettle();
+    expect(find.text('ООО Снабжение'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '+79990001122');
+    await tester.pump();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Карточка поставщика'), findsOneWidget);
+    references.releasePhoneWrite.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('+79990001122 • Поделиться'), findsOneWidget);
+    expect(find.text('ООО Снабжение'), findsOneWidget);
+    expect(find.text('Номер не указан'), findsNothing);
+    expect(find.text('Организация не указана'), findsNothing);
   });
 
   testWidgets('supplier search waits for typing to pause', (tester) async {

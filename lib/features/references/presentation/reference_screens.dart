@@ -18,6 +18,7 @@ import '../../backup/data/backup_service.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../data/reference_data_repository.dart';
 import 'product_inventory_screens.dart';
+import 'reference_card_link.dart';
 import 'negative_stock_screen.dart';
 
 class OtherActionsScreen extends StatelessWidget {
@@ -130,7 +131,10 @@ class OtherActionsScreen extends StatelessWidget {
               onTap: () => Navigator.push(
                 c,
                 MaterialPageRoute<void>(
-                  builder: (_) => WarehouseJournalScreen(repository: journal),
+                  builder: (_) => WarehouseJournalScreen(
+                    repository: journal,
+                    referenceRepository: repository,
+                  ),
                 ),
               ),
             ),
@@ -357,7 +361,15 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                       () => v == true ? selected.add(id) : selected.remove(id),
                     ),
                   ),
-            title: Text(r['name'] as String),
+            title: ReferenceCardLink(
+              r['name'] as String,
+              onTap: selected.isNotEmpty
+                  ? null
+                  : () async {
+                      await openProductDetails(context, widget.repository, id);
+                      await load();
+                    },
+            ),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -378,7 +390,19 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text('Поставщик: ${r['supplier_name'] ?? 'Не назначен'}'),
+                ReferenceCardLink(
+                  'Поставщик: ${r['supplier_name'] ?? 'Не назначен'}',
+                  onTap: selected.isNotEmpty || r['supplier_id'] == null
+                      ? null
+                      : () async {
+                          await openSupplierDetails(
+                            context,
+                            widget.repository,
+                            r['supplier_id'],
+                          );
+                          await load();
+                        },
+                ),
                 const SizedBox(height: 4),
                 ProductWarehouseOverview(
                   rows: warehouseOverview[id] ?? const [],
@@ -591,7 +615,24 @@ class ProductReviewScreen extends StatefulWidget {
 class _ProductReviewScreenState extends State<ProductReviewScreen> {
   late int i = widget.index;
   bool saving = false;
-  Map<String, Object?> get r => widget.items[i];
+  final _refreshed = <int, Map<String, Object?>>{};
+  Map<String, Object?> get r => _refreshed[i] ?? widget.items[i];
+
+  Future<void> _openCard() async {
+    final index = i;
+    final id = r['id'] as int;
+    await openProductDetails(context, widget.repository, id);
+    final product = await widget.repository.productById(id);
+    final supplier = await widget.repository.productSupplier(id);
+    if (!mounted || product == null) return;
+    setState(() {
+      _refreshed[index] = {
+        ...product,
+        'supplier_id': supplier?['id'],
+        'supplier_name': supplier?['name'],
+      };
+    });
+  }
 
   Future<void> assign(String status) async {
     if (saving) return;
@@ -636,9 +677,10 @@ class _ProductReviewScreenState extends State<ProductReviewScreen> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          Text(
+          ReferenceCardLink(
             r['name']?.toString() ?? '\u0422\u043e\u0432\u0430\u0440 \u0431\u0435\u0437 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u044f',
             style: Theme.of(c).textTheme.headlineSmall,
+            onTap: saving ? null : _openCard,
           ),
           const SizedBox(height: 16),
           Text('Поставщик: ${r['supplier_name'] ?? 'Не назначен'}'),
@@ -1134,6 +1176,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
   final ctl = TextEditingController();
   List<Map<String, dynamic>> remote = [];
   List<Map<String, Object?>> local = [];
+  Map<String, Map<String, Object?>> _localByMoyskladId = {};
   bool current = true, busy = false;
   Timer? _searchTimer;
   int _searchGeneration = 0;
@@ -1144,10 +1187,17 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
   }
 
   Future<void> load() async {
-    final r = await widget.repository.suppliers(
-      status: current ? 'current' : 'other',
-    );
-    if (mounted) setState(() => local = r);
+    final selectedStatus = current;
+    final currentRows = await widget.repository.suppliers(status: 'current');
+    final otherRows = await widget.repository.suppliers(status: 'other');
+    if (!mounted || selectedStatus != current) return;
+    setState(() {
+      local = current ? currentRows : otherRows;
+      _localByMoyskladId = {
+        for (final supplier in [...currentRows, ...otherRows])
+          supplier['moysklad_id'].toString(): supplier,
+      };
+    });
   }
 
   void search(String q) {
@@ -1196,35 +1246,18 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
   }
 
   Future<void> openLocal(Map<String, Object?> supplier) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => SupplierCardScreen(
-          repository: widget.repository,
-          supplier: supplier,
-        ),
-      ),
-    );
+    await openSupplierDetails(context, widget.repository, supplier['id']);
     await load();
   }
 
   Future<void> open(Map<String, dynamic> r) async {
     try {
       await widget.repository.openSupplierCard(r);
-      final currentRows = await widget.repository.suppliers(status: 'current');
-      final otherRows = await widget.repository.suppliers(status: 'other');
-      final localRows = [...currentRows, ...otherRows];
-      final found = localRows.where((x) => x['moysklad_id'] == r['id']);
-      if (found.isNotEmpty && mounted) {
-        await Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => SupplierCardScreen(
-              repository: widget.repository,
-              supplier: found.first,
-            ),
-          ),
-        );
+      final supplier = await widget.repository.supplierByMoyskladId(
+        r['id'].toString(),
+      );
+      if (mounted && supplier != null) {
+        await openSupplierDetails(context, widget.repository, supplier['id']);
       }
       await load();
     } catch (_) {
@@ -1287,6 +1320,27 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
     );
   }
 
+  Widget _supplierTile(Map<String, Object?> supplier, VoidCallback onTap) {
+    final phone = supplier['phone']?.toString();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      child: Card(
+        child: ListTile(
+          title: Text(supplier['name']?.toString() ?? ''),
+          subtitle: _supplierInfo(supplier),
+          trailing: IconButton(
+            tooltip: 'Позвонить поставщику',
+            onPressed: phone == null || phone.trim().isEmpty
+                ? null
+                : () => _callSupplier(phone),
+            icon: const Icon(Icons.call_outlined),
+          ),
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('Поставщики')),
@@ -1312,37 +1366,14 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                       horizontal: 8,
                       vertical: 8,
                     ),
-                    children: remote
-                        .map(
-                          (r) => Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 5,
-                            ),
-                            child: Card(
-                              child: ListTile(
-                                title: Text(r['name']?.toString() ?? ''),
-                                subtitle: _supplierInfo(r),
-                                trailing: IconButton(
-                                  tooltip: 'Позвонить поставщику',
-                                  onPressed:
-                                      (r['phone']
-                                              ?.toString()
-                                              .trim()
-                                              .isNotEmpty ??
-                                          false)
-                                      ? () => _callSupplier(
-                                          r['phone']?.toString(),
-                                        )
-                                      : null,
-                                  icon: const Icon(Icons.call_outlined),
-                                ),
-                                onTap: () => open(r),
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
+                    children: [
+                      for (final supplier in remote)
+                        _supplierTile(
+                          _localByMoyskladId[supplier['id'].toString()] ??
+                              supplier,
+                          () => open(supplier),
+                        ),
+                    ],
                   ),
           )
         else ...[
@@ -1363,36 +1394,30 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              children: local
-                  .map(
-                    (r) => Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      child: Card(
-                        child: ListTile(
-                          title: Text(r['name'] as String),
-                          subtitle: _supplierInfo(r),
-                          trailing: IconButton(
-                            tooltip: 'Позвонить поставщику',
-                            onPressed:
-                                (r['phone']?.toString().trim().isNotEmpty ??
-                                    false)
-                                ? () => _callSupplier(r['phone']?.toString())
-                                : null,
-                            icon: const Icon(Icons.call_outlined),
-                          ),
-                          onTap: () => openLocal(r),
-                        ),
-                      ),
-                    ),
-                  )
-                  .toList(),
+              children: [
+                for (final supplier in local)
+                  _supplierTile(supplier, () => openLocal(supplier)),
+              ],
             ),
           ),
         ],
       ],
+    ),
+  );
+}
+
+Future<void> openSupplierDetails(
+  BuildContext context,
+  ReferenceDataRepository repository,
+  Object? supplierId,
+) async {
+  if (supplierId is! int) return;
+  final rows = await repository.supplierPaymentDetails(supplierId);
+  if (!context.mounted || rows.isEmpty) return;
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          SupplierCardScreen(repository: repository, supplier: rows.first),
     ),
   );
 }
@@ -1416,6 +1441,41 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
   String preferredContactMethod = 'share';
   bool includeRequestOrganization = true;
   bool includeRequestWarehouse = true;
+  Future<void> _pendingSave = Future<void>.value();
+  int _pendingWrites = 0;
+  bool _returning = false;
+  bool _allowPop = false;
+
+  Future<void> _save(Future<void> Function() write) {
+    if (_pendingWrites++ == 0) setState(() {});
+    final save = _pendingSave.then((_) async {
+      try {
+        await write();
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Не удалось сохранить поставщика: $error')),
+          );
+        }
+      } finally {
+        if (--_pendingWrites == 0 && mounted) setState(() {});
+      }
+    });
+    _pendingSave = save;
+    return save;
+  }
+
+  Future<void> _finish() async {
+    if (_returning) return;
+    setState(() => _returning = true);
+    await _pendingSave;
+    if (!mounted) return;
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).maybePop();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1441,37 +1501,34 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
       setState(() {
         methods = m;
         details = d;
-        if (d.isNotEmpty) {
-          phoneController.text =
-              d.first['phone'] as String? ?? phoneController.text;
-          preferredContactMethod =
-              d.first['preferred_contact_method'] as String? ??
-              preferredContactMethod;
-          includeRequestOrganization =
-              (d.first['include_request_organization'] as int? ?? 1) == 1;
-          includeRequestWarehouse =
-              (d.first['include_request_warehouse'] as int? ?? 1) == 1;
-        }
       });
     }
   }
 
-  Future<void> _saveContact({String? phone, String? method}) async {
-    await widget.repository.updateSupplierContact(
-      supplierId: widget.supplier['id'] as int,
-      phone: phone ?? phoneController.text,
-      method: method ?? preferredContactMethod,
+  Future<void> _saveContact({String? phone, String? method}) {
+    final savedPhone = phone ?? phoneController.text;
+    final savedMethod = method ?? preferredContactMethod;
+    return _save(
+      () => widget.repository.updateSupplierContact(
+        supplierId: widget.supplier['id'] as int,
+        phone: savedPhone,
+        method: savedMethod,
+      ),
     );
   }
 
   Future<void> _saveRequestOptions({
     bool? includeOrganization,
     bool? includeWarehouse,
-  }) async {
-    await widget.repository.updateSupplierRequestOptions(
-      supplierId: widget.supplier['id'] as int,
-      includeOrganization: includeOrganization ?? includeRequestOrganization,
-      includeWarehouse: includeWarehouse ?? includeRequestWarehouse,
+  }) {
+    final organization = includeOrganization ?? includeRequestOrganization;
+    final warehouse = includeWarehouse ?? includeRequestWarehouse;
+    return _save(
+      () => widget.repository.updateSupplierRequestOptions(
+        supplierId: widget.supplier['id'] as int,
+        includeOrganization: organization,
+        includeWarehouse: warehouse,
+      ),
     );
   }
 
@@ -1566,169 +1623,193 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
   @override
   Widget build(BuildContext c) {
     final d = details.isEmpty ? <String, Object?>{} : details.first;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Карточка поставщика')),
-      body: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          primary: true,
-          physics: const ClampingScrollPhysics(),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.supplier['name'] as String,
-                    style: Theme.of(c).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: phoneController,
-                    keyboardType: TextInputType.phone,
-                    onChanged: (value) => _saveContact(phone: value),
-                    decoration: InputDecoration(
-                      labelText: 'Номер телефона',
-                      suffixIcon: IconButton(
-                        tooltip: 'Выбрать из контактов',
-                        onPressed: pickPhoneFromContacts,
-                        icon: const Icon(Icons.contacts_outlined),
+    return PopScope<void>(
+      canPop: _allowPop || _pendingWrites == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_finish());
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Карточка поставщика')),
+        body: IgnorePointer(
+          ignoring: _returning,
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              primary: true,
+              physics: const ClampingScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.supplier['name'] as String,
+                        style: Theme.of(c).textTheme.headlineSmall,
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    itemHeight: null,
-                    isExpanded: true,
-                    initialValue: preferredContactMethod,
-                    decoration: const InputDecoration(
-                      labelText: 'Предпочтительный способ связи',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'telegram',
-                        child: Text('Telegram'),
-                      ),
-                      DropdownMenuItem(value: 'sms', child: Text('SMS')),
-                      DropdownMenuItem(
-                        value: 'share',
-                        child: Text('Системное меню «Поделиться»'),
-                      ),
-                    ],
-                    onChanged: (value) async {
-                      if (value == null) return;
-                      setState(() => preferredContactMethod = value);
-                      await _saveContact(method: value);
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    'Указывать в заявке',
-                    style: Theme.of(c).textTheme.titleMedium,
-                  ),
-                  Card(
-                    margin: EdgeInsets.zero,
-                    clipBehavior: Clip.antiAlias,
-                    child: CheckboxListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                      ),
-                      title: const Text('Организация'),
-                      value: includeRequestOrganization,
-                      onChanged: (value) async {
-                        final enabled = value ?? false;
-                        setState(() => includeRequestOrganization = enabled);
-                        await _saveRequestOptions(includeOrganization: enabled);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    margin: EdgeInsets.zero,
-                    clipBehavior: Clip.antiAlias,
-                    child: CheckboxListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                      ),
-                      title: const Text('Склад'),
-                      value: includeRequestWarehouse,
-                      onChanged: (value) async {
-                        final enabled = value ?? false;
-                        setState(() => includeRequestWarehouse = enabled);
-                        await _saveRequestOptions(includeWarehouse: enabled);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  DropdownButtonFormField<String>(
-                    itemHeight: null,
-                    isExpanded: true,
-                    initialValue: relevanceStatus,
-                    decoration: const InputDecoration(labelText: 'Статус'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'current',
-                        child: Text('Актуальный'),
-                      ),
-                      DropdownMenuItem(value: 'other', child: Text('Прочие')),
-                    ],
-                    onChanged: (v) async {
-                      if (v != null) {
-                        await widget.repository.setSupplierStatus(
-                          widget.supplier['id'] as int,
-                          v,
-                        );
-                        if (mounted) setState(() => relevanceStatus = v);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int?>(
-                    itemHeight: null,
-                    isExpanded: true,
-                    initialValue: d['payment_method_id'] as int?,
-                    decoration: const InputDecoration(
-                      labelText: 'Способ оплаты',
-                    ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('Не назначен'),
-                      ),
-                      ...methods.map(
-                        (m) => DropdownMenuItem<int?>(
-                          value: m['id'] as int,
-                          child: Text(m['name'] as String),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: phoneController,
+                        keyboardType: TextInputType.phone,
+                        onChanged: (value) => _saveContact(phone: value),
+                        decoration: InputDecoration(
+                          labelText: 'Номер телефона',
+                          suffixIcon: IconButton(
+                            tooltip: 'Выбрать из контактов',
+                            onPressed: pickPhoneFromContacts,
+                            icon: const Icon(Icons.contacts_outlined),
+                          ),
                         ),
                       ),
-                    ],
-                    onChanged: (v) async {
-                      await widget.repository.setSupplierPaymentMethod(
-                        widget.supplier['id'] as int,
-                        v,
-                      );
-                      await load();
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  Card(
-                    margin: EdgeInsets.zero,
-                    clipBehavior: Clip.antiAlias,
-                    child: d['organization_name'] == null
-                        ? const ListTile(
-                            leading: Icon(Icons.warning_amber),
-                            title: Text('Организация не определена'),
-                            subtitle: Text(
-                              'Назначьте способ оплаты организации.',
-                            ),
-                          )
-                        : ListTile(
-                            title: const Text('Организация'),
-                            subtitle: Text(d['organization_name'] as String),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        itemHeight: null,
+                        isExpanded: true,
+                        initialValue: preferredContactMethod,
+                        decoration: const InputDecoration(
+                          labelText: 'Предпочтительный способ связи',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'telegram',
+                            child: Text('Telegram'),
                           ),
+                          DropdownMenuItem(value: 'sms', child: Text('SMS')),
+                          DropdownMenuItem(
+                            value: 'share',
+                            child: Text('Системное меню «Поделиться»'),
+                          ),
+                        ],
+                        onChanged: (value) async {
+                          if (value == null) return;
+                          setState(() => preferredContactMethod = value);
+                          await _saveContact(method: value);
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        'Указывать в заявке',
+                        style: Theme.of(c).textTheme.titleMedium,
+                      ),
+                      Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: CheckboxListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                          ),
+                          title: const Text('Организация'),
+                          value: includeRequestOrganization,
+                          onChanged: (value) async {
+                            final enabled = value ?? false;
+                            setState(
+                              () => includeRequestOrganization = enabled,
+                            );
+                            await _saveRequestOptions(
+                              includeOrganization: enabled,
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: CheckboxListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                          ),
+                          title: const Text('Склад'),
+                          value: includeRequestWarehouse,
+                          onChanged: (value) async {
+                            final enabled = value ?? false;
+                            setState(() => includeRequestWarehouse = enabled);
+                            await _saveRequestOptions(
+                              includeWarehouse: enabled,
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      DropdownButtonFormField<String>(
+                        itemHeight: null,
+                        isExpanded: true,
+                        initialValue: relevanceStatus,
+                        decoration: const InputDecoration(labelText: 'Статус'),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'current',
+                            child: Text('Актуальный'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'other',
+                            child: Text('Прочие'),
+                          ),
+                        ],
+                        onChanged: (v) async {
+                          if (v != null) {
+                            await _save(() async {
+                              await widget.repository.setSupplierStatus(
+                                widget.supplier['id'] as int,
+                                v,
+                              );
+                              if (mounted) setState(() => relevanceStatus = v);
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<int?>(
+                        itemHeight: null,
+                        isExpanded: true,
+                        initialValue: d['payment_method_id'] as int?,
+                        decoration: const InputDecoration(
+                          labelText: 'Способ оплаты',
+                        ),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('Не назначен'),
+                          ),
+                          ...methods.map(
+                            (m) => DropdownMenuItem<int?>(
+                              value: m['id'] as int,
+                              child: Text(m['name'] as String),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) async {
+                          await _save(() async {
+                            await widget.repository.setSupplierPaymentMethod(
+                              widget.supplier['id'] as int,
+                              v,
+                            );
+                            await load();
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: d['organization_name'] == null
+                            ? const ListTile(
+                                leading: Icon(Icons.warning_amber),
+                                title: Text('Организация не определена'),
+                                subtitle: Text(
+                                  'Назначьте способ оплаты организации.',
+                                ),
+                              )
+                            : ListTile(
+                                title: const Text('Организация'),
+                                subtitle: Text(
+                                  d['organization_name'] as String,
+                                ),
+                              ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

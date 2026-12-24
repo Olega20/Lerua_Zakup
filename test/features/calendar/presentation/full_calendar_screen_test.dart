@@ -58,8 +58,95 @@ class _LinesCalendarRepository extends CalendarRepository {
       rows;
 }
 
+class _EditableCalendarRepository extends _LinesCalendarRepository {
+  _EditableCalendarRepository(super.rows);
+
+  Set<int>? selected;
+  DateTime? newDate;
+
+  @override
+  Future<void> changeRequestLines(
+    Set<int> lineIds, {
+    DateTime? date,
+    int? supplierId,
+    DateTime? expectedDate,
+  }) async {
+    selected = lineIds;
+    newDate = date;
+  }
+}
+
 void main() {
   final now = DateTime(2026, 11, 19);
+
+  testWidgets('calendar groups actions and moves selected products together', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repository = _EditableCalendarRepository([
+      for (var id = 1; id <= 3; id++)
+        {
+          'operation_id': 1,
+          'operation_type': 'purchase',
+          'calendar_date': '2026-11-19',
+          'supplier_card_id': 1,
+          'supplier_calendar_date': '2026-11-19',
+          'request_status': 'not_sent',
+          'line_id': id,
+          'product_moysklad_id_snapshot': 'product-$id',
+          'product_name_snapshot': 'Товар $id',
+          'supplier_id': 1,
+          'supplier_name_snapshot': 'Поставщик',
+          'supplier_phone': '+7 (999) 123-45-67',
+          'quantity': 1,
+          'calendar_quantity': 1,
+          'uom_name_snapshot': 'шт',
+          'warehouse_id': 1,
+          'warehouse_name_snapshot': 'Склад 1',
+        },
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullCalendarScreen(now: now, repository: repository),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Действия с записью'));
+    await tester.pumpAndSettle();
+    expect(find.text('Поделиться заявкой'), findsOneWidget);
+    expect(find.text('Позвонить поставщику'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Поставщик'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.text('19.11')).dx,
+      lessThan(tester.getCenter(find.text('Принять запись')).dx),
+    );
+    await tester.tap(find.text('Склад 1'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Товар 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Товар 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Выбрано товаров: 2'), findsOneWidget);
+    await tester.tap(find.text('Изменить дату'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    final monday = find.descendant(of: dialog, matching: find.text('Пн'));
+    final sunday = find.descendant(of: dialog, matching: find.text('Вс'));
+    expect(tester.getCenter(monday).dx, lessThan(tester.getCenter(sunday).dx));
+    await tester.tap(
+      find.byKey(const ValueKey('calendar-picker-date-2026-11-20')),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.selected, {1, 2});
+    expect(repository.newDate, DateTime(2026, 11, 20));
+    expect(find.text('Выбрано товаров: 2'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Быстрая заявка требует количество до добавления товара', (
     tester,

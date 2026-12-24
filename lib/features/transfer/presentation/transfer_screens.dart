@@ -8,10 +8,19 @@ import '../../../core/widgets/custom_units.dart';
 
 import '../data/transfer_repository.dart';
 
+import '../../references/data/reference_data_repository.dart';
+import '../../references/presentation/product_inventory_screens.dart';
+import '../../references/presentation/reference_card_link.dart';
+
 class TransferHomeScreen extends StatefulWidget {
-  const TransferHomeScreen({super.key, required this.repository});
+  const TransferHomeScreen({
+    super.key,
+    required this.repository,
+    this.referenceRepository,
+  });
 
   final TransferRepository repository;
+  final ReferenceDataRepository? referenceRepository;
 
   @override
   State<TransferHomeScreen> createState() => _TransferHomeScreenState();
@@ -161,6 +170,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
         MaterialPageRoute(
           builder: (_) => TransferDraftScreen(
             repository: widget.repository,
+            referenceRepository: widget.referenceRepository,
             operationId: id,
           ),
         ),
@@ -181,8 +191,11 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            TransferDraftScreen(repository: widget.repository, operationId: id),
+        builder: (_) => TransferDraftScreen(
+          repository: widget.repository,
+          referenceRepository: widget.referenceRepository,
+          operationId: id,
+        ),
       ),
     );
     await load();
@@ -227,6 +240,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
       context: context,
       builder: (_) => TransferRecordDialog(
         repository: widget.repository,
+        referenceRepository: widget.referenceRepository,
         operation: operation,
       ),
     );
@@ -236,6 +250,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
         MaterialPageRoute(
           builder: (_) => TransferDraftScreen(
             repository: widget.repository,
+            referenceRepository: widget.referenceRepository,
             operationId: id,
             isCompletedRecord: true,
           ),
@@ -399,11 +414,13 @@ class TransferDraftScreen extends StatefulWidget {
   const TransferDraftScreen({
     super.key,
     required this.repository,
+    this.referenceRepository,
     required this.operationId,
     this.isCompletedRecord = false,
   });
 
   final TransferRepository repository;
+  final ReferenceDataRepository? referenceRepository;
   final int operationId;
   final bool isCompletedRecord;
 
@@ -480,6 +497,39 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       );
     }).toList();
   }
+
+  int _referenceRevision = 0;
+
+  Future<void> _openProductCard(Map<String, Object?> line) async {
+    final references = widget.referenceRepository;
+    final productId = line['product_id'];
+    if (references == null || productId is! int) return;
+    await openProductDetails(context, references, productId);
+    if (!mounted || widget.isCompletedRecord) return;
+    final product = await references.productById(productId);
+    final stock = await widget.repository.productWarehouseOverview([productId]);
+    if (!mounted) return;
+    setState(() {
+      _referenceRevision++;
+      warehouseOverview[productId] = stock;
+      for (final item in lines.where((row) => row['product_id'] == productId)) {
+        if (product != null) item['product_name_snapshot'] = product['name'];
+      }
+    });
+  }
+
+  Widget _productLink(
+    Map<String, Object?> line, {
+    TextStyle? style,
+    TextAlign? textAlign,
+  }) => ReferenceCardLink(
+    line['product_name_snapshot'] as String,
+    style: style,
+    textAlign: textAlign,
+    onTap: widget.referenceRepository == null || line['product_id'] is! int
+        ? null
+        : () => _openProductCard(line),
+  );
 
   Future<void> load() async {
     try {
@@ -893,7 +943,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           item['uom_name_snapshot'];
                       return ListTile(
                         dense: true,
-                        title: Text(item['product_name_snapshot'] as String),
+                        title: _productLink(item),
                         subtitle: Text(
                           'Источник: ${item['warehouse_name_snapshot']}',
                         ),
@@ -1043,7 +1093,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           leading: CircleAvatar(
                             child: Text('${itemIndex + 1}'),
                           ),
-                          title: Text(item['product_name_snapshot'] as String),
+                          title: _productLink(item),
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
@@ -1090,8 +1140,8 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                       children: [
-                        Text(
-                          line['product_name_snapshot'] as String,
+                        _productLink(
+                          line,
                           style: Theme.of(context).textTheme.headlineSmall,
                           textAlign: TextAlign.center,
                         ),
@@ -1137,6 +1187,10 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                         const SizedBox(height: 8),
                         if (line['product_id'] is int)
                           CustomUnitSelector(
+                            key: ValueKey((
+                              line['product_id'],
+                              _referenceRevision,
+                            )),
                             repository: customUnitsRepository,
                             productId: line['product_id'] as int,
                             baseUnit: line['uom_name_snapshot'] as String,
@@ -1205,10 +1259,12 @@ class TransferRecordDialog extends StatelessWidget {
   const TransferRecordDialog({
     super.key,
     required this.repository,
+    this.referenceRepository,
     required this.operation,
   });
 
   final TransferRepository repository;
+  final ReferenceDataRepository? referenceRepository;
   final Map<String, Object?> operation;
 
   @override
@@ -1239,7 +1295,17 @@ class TransferRecordDialog extends StatelessWidget {
               final line = rows[index];
               final quantity = (line['quantity'] as num).toString();
               return ListTile(
-                title: Text(line['product_name_snapshot'] as String),
+                title: ReferenceCardLink(
+                  line['product_name_snapshot'] as String,
+                  onTap:
+                      referenceRepository == null || line['product_id'] is! int
+                      ? null
+                      : () => openProductDetails(
+                          context,
+                          referenceRepository!,
+                          line['product_id'],
+                        ),
+                ),
                 subtitle: Text(
                   'Количество: ${quantity.endsWith('.0') ? quantity.substring(0, quantity.length - 2) : quantity} ${line['uom_name_snapshot']}'
                   '\nИсточник: ${line['warehouse_name_snapshot'] ?? 'Не выбран'}',

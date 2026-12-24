@@ -10,6 +10,257 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
 
+  test('selected request lines retain identity and move atomically', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    addTearDown(database.close);
+    final db = await database.database;
+    final supplier1 = await db.insert('suppliers', {
+      'moysklad_id': 'batch-supplier-1',
+      'name': 'Поставщик 1',
+      'relevance_status': 'current',
+    });
+    final supplier2 = await db.insert('suppliers', {
+      'moysklad_id': 'batch-supplier-2',
+      'name': 'Поставщик 2',
+      'relevance_status': 'current',
+    });
+    final operation = await db.insert('business_operations', {
+      'operation_uid': 'batch-purchase',
+      'operation_type': 'purchase',
+      'business_status': 'completed',
+      'organization_name_snapshot': 'Исходная организация',
+      'calendar_date': '2090-02-01',
+      'created_at': 1,
+      'updated_at': 2,
+    });
+    final sourceDate = DateTime(2090, 2, 1);
+    final otherDate = DateTime(2090, 2, 2);
+    final thirdDate = DateTime(2090, 2, 3);
+    await db.insert('business_operation_supplier_cards', {
+      'operation_id': operation,
+      'supplier_id': supplier1,
+      'calendar_date': '2090-02-01',
+      'request_status': 'confirmed',
+    });
+    await db.insert('business_operation_supplier_cards', {
+      'operation_id': operation,
+      'supplier_id': supplier2,
+      'calendar_date': '2090-02-02',
+      'request_status': 'confirmed',
+    });
+
+    Future<int> line(int supplierId, String name) =>
+        db.insert('business_operation_lines', {
+          'operation_id': operation,
+          'supplier_id': supplierId,
+          'product_moysklad_id_snapshot': name,
+          'product_name_snapshot': name,
+          'quantity': 2,
+          'uom_name_snapshot': 'шт',
+        });
+
+    final first = await line(supplier1, 'Первый');
+    final second = await line(supplier1, 'Второй');
+    final third = await line(supplier1, 'Третий');
+    final other = await line(supplier2, 'Другой');
+    final repository = CalendarRepository(database: database);
+    final selected = {first, second};
+
+    await db.update(
+      'business_operation_lines',
+      {'receipt_status': 'uncertain'},
+      where: 'id=?',
+      whereArgs: [second],
+    );
+    for (final date in [null, thirdDate]) {
+      await expectLater(
+        repository.changeRequestLines(
+          selected,
+          date: date,
+          expectedDate: sourceDate,
+        ),
+        throwsStateError,
+      );
+    }
+    expect(await repository.operationsForDate(sourceDate), hasLength(3));
+
+    await db.update(
+      'business_operation_lines',
+      {'receipt_status': 'not_accepted'},
+      where: 'id=?',
+      whereArgs: [second],
+    );
+    await repository.changeRequestLines(
+      selected,
+      supplierId: supplier2,
+      expectedDate: sourceDate,
+    );
+    final reassigned = await repository.operationsForDate(sourceDate);
+    expect(reassigned, hasLength(3));
+    expect(
+      reassigned
+          .where((row) => row['supplier_id'] == supplier2)
+          .map((row) => row['line_id']),
+      unorderedEquals(selected),
+    );
+    expect(
+      (await repository.operationsForDate(otherDate)).single['line_id'],
+      other,
+    );
+
+    await repository.changeRequestLines(
+      selected,
+      date: thirdDate,
+      expectedDate: sourceDate,
+    );
+    expect(
+      (await repository.operationsForDate(sourceDate)).single['line_id'],
+      third,
+    );
+    final moved = await repository.operationsForDate(thirdDate);
+    expect(moved.map((row) => row['line_id']), unorderedEquals(selected));
+    expect(moved.map((row) => row['quantity']), everyElement(2));
+    expect(moved.map((row) => row['request_status']), everyElement('not_sent'));
+    await repository.changeRequestLines(selected, expectedDate: thirdDate);
+    expect(await repository.operationsForDate(thirdDate), isEmpty);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('supplier reassignment retains a confirmed destination card', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    addTearDown(database.close);
+    final db = await database.database;
+    final date = DateTime(2090, 3, 10);
+    final operationId = await db.insert('business_operations', {
+      'operation_uid': 'confirmed-destination',
+      'operation_type': 'purchase',
+      'business_status': 'completed',
+      'calendar_date': '2090-03-10',
+      'created_at': 1,
+      'updated_at': 2,
+    });
+    final cards = <int>[];
+    final lines = <int>[];
+    final suppliers = <int>[];
+    for (var index = 0; index < 2; index++) {
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'supplier-$index',
+        'name': 'Поставщик $index',
+      });
+      suppliers.add(supplierId);
+      cards.add(
+        await db.insert('business_operation_supplier_cards', {
+          'operation_id': operationId,
+          'supplier_id': supplierId,
+          'calendar_date': '2090-03-10',
+          'request_status': index == 0 ? 'not_sent' : 'confirmed',
+        }),
+      );
+      lines.add(
+        await db.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'supplier_id': supplierId,
+          'product_moysklad_id_snapshot': 'product-$index',
+          'product_name_snapshot': 'Товар $index',
+          'quantity': 1,
+          'uom_name_snapshot': 'шт',
+          if (index == 1) 'receipt_task_uid': 'pending-receipt',
+        }),
+      );
+    }
+
+    final repository = CalendarRepository(database: database);
+    await repository.changeRequestLines(
+      {lines.first},
+      supplierId: suppliers.last,
+      expectedDate: date,
+    );
+    final visible = await repository.operationsForDate(date);
+    final existing = visible.singleWhere((row) => row['line_id'] == lines.last);
+    expect(existing['supplier_card_id'], cards.last);
+    expect(existing['operation_id'], operationId);
+    expect(existing['request_status'], 'confirmed');
+    expect(existing['receipt_task_uid'], 'pending-receipt');
+    final changed = visible.singleWhere((row) => row['line_id'] == lines.first);
+    expect(changed['operation_id'], isNot(operationId));
+    expect(changed['supplier_id'], suppliers.last);
+    expect(changed['request_status'], 'not_sent');
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test(
+    'moving every unassigned line keeps the operation and journal',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      addTearDown(database.close);
+      final db = await database.database;
+      final sourceDate = DateTime(2090, 3, 11);
+      final targetDate = DateTime(2090, 3, 12);
+      final operationId = await db.insert('business_operations', {
+        'operation_uid': 'unassigned-move',
+        'operation_type': 'order',
+        'business_status': 'completed',
+        'calendar_date': '2090-03-11',
+        'created_at': 1,
+        'updated_at': 2,
+      });
+      final journalId = await db.insert('warehouse_journal_entries', {
+        'entry_uid': 'unassigned-move-event',
+        'entry_type': 'order',
+        'operation_id': operationId,
+        'state': 'prepared',
+        'summary': 'Заказ',
+        'created_at': 1,
+        'updated_at': 2,
+      });
+      final lines = <int>{};
+      for (var index = 0; index < 2; index++) {
+        lines.add(
+          await db.insert('business_operation_lines', {
+            'operation_id': operationId,
+            'product_moysklad_id_snapshot': 'unassigned-$index',
+            'product_name_snapshot': 'Товар $index',
+            'quantity': 1,
+            'uom_name_snapshot': 'шт',
+          }),
+        );
+      }
+      final repository = CalendarRepository(database: database);
+      await repository.changeRequestLines(
+        lines,
+        date: targetDate,
+        expectedDate: sourceDate,
+      );
+
+      expect(await repository.operationsForDate(sourceDate), isEmpty);
+      final moved = await repository.operationsForDate(targetDate);
+      expect(
+        moved.map((row) => row['operation_id']),
+        everyElement(operationId),
+      );
+      expect(
+        moved.map((row) => row['operation_uid']),
+        everyElement('unassigned-move'),
+      );
+      expect(moved.map((row) => row['line_id']), unorderedEquals(lines));
+      final entries = await db.query(
+        'warehouse_journal_entries',
+        where: 'id=?',
+        whereArgs: [journalId],
+      );
+      expect(entries.single['operation_id'], operationId);
+      expect(entries.single['state'], 'prepared');
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
   test('calendar line deletion waits for a concurrent SQLite writer', () async {
     final directory = await Directory.systemTemp.createTemp(
       'lerua-calendar-delete-busy-',

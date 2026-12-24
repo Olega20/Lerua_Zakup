@@ -9,10 +9,20 @@ import '../data/order_repository.dart';
 import '../../business_operations/domain/operation_unit.dart';
 import '../../business_operations/presentation/operation_scope_picker.dart';
 
+import '../../references/data/reference_data_repository.dart';
+import '../../references/presentation/product_inventory_screens.dart';
+import '../../references/presentation/reference_card_link.dart';
+import '../../references/presentation/reference_screens.dart';
+
 class OrderHomeScreen extends StatefulWidget {
-  const OrderHomeScreen({super.key, required this.repository});
+  const OrderHomeScreen({
+    super.key,
+    required this.repository,
+    this.referenceRepository,
+  });
 
   final OrderRepository repository;
+  final ReferenceDataRepository? referenceRepository;
 
   @override
   State<OrderHomeScreen> createState() => _OrderHomeScreenState();
@@ -72,8 +82,11 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
-          builder: (_) =>
-              OrderDraftScreen(repository: widget.repository, operationId: id),
+          builder: (_) => OrderDraftScreen(
+            repository: widget.repository,
+            referenceRepository: widget.referenceRepository,
+            operationId: id,
+          ),
         ),
       );
       await load();
@@ -92,8 +105,11 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            OrderDraftScreen(repository: widget.repository, operationId: id),
+        builder: (_) => OrderDraftScreen(
+          repository: widget.repository,
+          referenceRepository: widget.referenceRepository,
+          operationId: id,
+        ),
       ),
     );
     await load();
@@ -138,6 +154,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
       context: context,
       builder: (_) => OrderRecordDialog(
         repository: widget.repository,
+        referenceRepository: widget.referenceRepository,
         operation: operation,
       ),
     );
@@ -147,6 +164,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
         MaterialPageRoute(
           builder: (_) => OrderDraftScreen(
             repository: widget.repository,
+            referenceRepository: widget.referenceRepository,
             operationId: id,
             isCompletedRecord: true,
           ),
@@ -308,11 +326,13 @@ class OrderDraftScreen extends StatefulWidget {
   const OrderDraftScreen({
     super.key,
     required this.repository,
+    this.referenceRepository,
     required this.operationId,
     this.isCompletedRecord = false,
   });
 
   final OrderRepository repository;
+  final ReferenceDataRepository? referenceRepository;
   final int operationId;
   final bool isCompletedRecord;
 
@@ -347,6 +367,53 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
   String _formatQuantity(double value) => value == value.roundToDouble()
       ? value.toInt().toString()
       : value.toString();
+
+  int _referenceRevision = 0;
+
+  Future<void> _openProductCard(Map<String, Object?> line) async {
+    final references = widget.referenceRepository;
+    final productId = line['product_id'];
+    if (references == null || productId is! int) return;
+    await openProductDetails(context, references, productId);
+    if (!mounted || widget.isCompletedRecord) return;
+    final product = await references.productById(productId);
+    final supplier = await references.productSupplier(productId);
+    if (!mounted) return;
+    setState(() {
+      _referenceRevision++;
+      for (final item in lines.where((row) => row['product_id'] == productId)) {
+        if (product != null) item['product_name_snapshot'] = product['name'];
+        item['supplier_id'] = supplier?['id'];
+        item['supplier_name_snapshot'] = supplier?['name'];
+      }
+    });
+  }
+
+  Widget _productLink(
+    Map<String, Object?> line, {
+    TextStyle? style,
+    TextAlign? textAlign,
+  }) => ReferenceCardLink(
+    line['product_name_snapshot'] as String,
+    style: style,
+    textAlign: textAlign,
+    onTap: widget.referenceRepository == null || line['product_id'] is! int
+        ? null
+        : () => _openProductCard(line),
+  );
+
+  Widget _supplierLink(Map<String, Object?> line, {TextAlign? textAlign}) {
+    final references = widget.referenceRepository;
+    final supplier = line['supplier_id'];
+    final name = line['supplier_name_snapshot']?.toString() ?? 'Не назначен';
+    return ReferenceCardLink(
+      'Поставщик: $name',
+      textAlign: textAlign,
+      onTap: references == null || supplier is! int
+          ? null
+          : () => openSupplierDetails(context, references, supplier),
+    );
+  }
 
   Future<void> load() async {
     try {
@@ -906,9 +973,15 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                           leading: CircleAvatar(
                             child: Text('${itemIndex + 1}'),
                           ),
-                          title: Text(item['product_name_snapshot'] as String),
-                          subtitle: Text(
-                            '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity <= 0 ? '\u2014' : _formatQuantity(quantity)} $displayUnit',
+                          title: _productLink(item),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity <= 0 ? '\u2014' : _formatQuantity(quantity)} $displayUnit',
+                              ),
+                              _supplierLink(item),
+                            ],
                           ),
                           trailing:
                               widget.isCompletedRecord &&
@@ -937,11 +1010,12 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                       children: [
-                        Text(
-                          line['product_name_snapshot'] as String,
+                        _productLink(
+                          line,
                           style: Theme.of(context).textTheme.headlineSmall,
                           textAlign: TextAlign.center,
                         ),
+                        _supplierLink(line, textAlign: TextAlign.center),
                         const SizedBox(height: 12),
                         Text(
                           'Текущее количество: ${currentDisplayQuantity <= 0 ? '—' : _formatQuantity(currentDisplayQuantity)} $currentDisplayUnit',
@@ -982,6 +1056,10 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                           const SizedBox(height: 8),
                           if (line['product_id'] is int)
                             CustomUnitSelector(
+                              key: ValueKey((
+                                line['product_id'],
+                                _referenceRevision,
+                              )),
                               repository: CustomUnitsRepository(
                                 database: widget.repository.database,
                               ),
@@ -1053,10 +1131,12 @@ class OrderRecordDialog extends StatelessWidget {
   const OrderRecordDialog({
     super.key,
     required this.repository,
+    this.referenceRepository,
     required this.operation,
   });
 
   final OrderRepository repository;
+  final ReferenceDataRepository? referenceRepository;
   final Map<String, Object?> operation;
 
   @override
@@ -1085,7 +1165,17 @@ class OrderRecordDialog extends StatelessWidget {
               final line = rows[index];
               final quantity = (line['quantity'] as num).toString();
               return ListTile(
-                title: Text(line['product_name_snapshot'] as String),
+                title: ReferenceCardLink(
+                  line['product_name_snapshot'] as String,
+                  onTap:
+                      referenceRepository == null || line['product_id'] is! int
+                      ? null
+                      : () => openProductDetails(
+                          context,
+                          referenceRepository!,
+                          line['product_id'],
+                        ),
+                ),
                 subtitle: Text(
                   'Количество: ${quantity.endsWith('.0') ? quantity.substring(0, quantity.length - 2) : quantity} ${line['uom_name_snapshot']}',
                 ),

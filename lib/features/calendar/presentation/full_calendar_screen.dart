@@ -10,6 +10,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../references/data/reference_data_repository.dart';
+import '../../references/presentation/product_inventory_screens.dart';
+import '../../references/presentation/reference_screens.dart';
+import '../../references/presentation/reference_card_link.dart';
 import '../../../core/widgets/quantity_keyboard.dart';
 
 import '../domain/calendar_date.dart';
@@ -38,6 +41,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   double _horizontalDrag = 0;
   late Future<List<Map<String, Object?>>> _operations;
   final Set<int> _selectedSupplierCardIds = <int>{};
+  final Set<int> _selectedLineIds = <int>{};
+  bool _editingLines = false;
   late final RestorableString _restoredSelectedDate = RestorableString(
     widget.now.toIso8601String(),
   );
@@ -81,6 +86,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     final nextDate = _selectedDate.add(Duration(days: amount * 7));
     setState(() {
       _selectedSupplierCardIds.clear();
+      _selectedLineIds.clear();
       _selectedDate = nextDate;
       _visibleMonth = DateTime(nextDate.year, nextDate.month, 1);
       _restoredSelectedDate.value = _selectedDate.toIso8601String();
@@ -102,6 +108,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     if (CalendarDate.sameDay(date, _selectedDate)) return;
     setState(() {
       _selectedSupplierCardIds.clear();
+      _selectedLineIds.clear();
       _selectedDate = CalendarDate.dateOnly(date);
       _operations = widget.repository.operationsForDate(_selectedDate);
       _restoredSelectedDate.value = _selectedDate.toIso8601String();
@@ -144,16 +151,21 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     }
   }
 
+  Future<DateTime?> _pickCalendarDate(DateTime initial) => showDialog<DateTime>(
+    context: context,
+    builder: (_) => _CalendarDateDialog(
+      initialDate: initial,
+      today: CalendarDate.today(widget.now),
+    ),
+  );
+
   Future<void> _changeSupplierCardDate(int cardId, DateTime current) async {
-    final chosen = await showDatePicker(
-      context: context,
-      initialDate: current,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
-    if (chosen == null) return;
+    final chosen = await _pickCalendarDate(current);
+    if (chosen == null || !mounted || CalendarDate.sameDay(chosen, current)) {
+      return;
+    }
     await widget.repository.updateSupplierCardDate(cardId, chosen);
-    _selectDate(chosen);
+    if (mounted) _selectDate(chosen);
   }
 
   Future<void> _changeSupplierCardStatus(int cardId, String status) async {
@@ -163,6 +175,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
 
   void _toggleSupplierCardSelection(int cardId) {
     setState(() {
+      _selectedLineIds.clear();
       if (!_selectedSupplierCardIds.add(cardId)) {
         _selectedSupplierCardIds.remove(cardId);
       }
@@ -562,147 +575,154 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
           lines: eligible,
           onConfirm: references.createSupplierReceipts,
           onUnitModeChanged: references.updateReceiptUnitMode,
+          referenceRepository: references,
         ),
       ),
     );
     await _reloadOperations();
   }
 
-  Future<void> _editProductLine(
-    Map<String, Object?> line,
-    String action,
-  ) async {
-    final lineId = line['line_id'] as int;
-    if (action == 'delete') {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Удалить товар из записи?'),
-          content: Text(line['product_name_snapshot'] as String? ?? ''),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Удалить'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed == true) {
-        try {
-          await widget.repository.deleteLine(lineId);
-          await _reloadOperations();
-        } catch (error) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Не удалось удалить товар из записи: $error'),
-            ),
-          );
-        }
-      }
-      return;
-    }
+  Future<void> _openCalendarProduct(Map<String, Object?> line) async {
     final references = widget.referenceRepository;
     if (references == null) return;
-    final chosen = await _chooseReplacementSupplier(references);
-    if (chosen == null) return;
-    await references.openSupplierCard(chosen);
-    final current = await references.suppliers(status: 'current');
-    final other = await references.suppliers(status: 'other');
-    final saved = [
-      ...current,
-      ...other,
-    ].where((row) => row['moysklad_id'] == chosen['id']);
-    if (saved.isEmpty) return;
-    await widget.repository.reassignLineSupplier(
-      lineId,
-      saved.first['id'] as int,
-    );
+    await openProductDetails(context, references, line['product_id']);
     await _reloadOperations();
   }
 
-  Future<Map<String, dynamic>?> _chooseReplacementSupplier(
-    ReferenceDataRepository references,
-  ) async {
-    final controller = TextEditingController();
-    var candidates = <Map<String, dynamic>>[];
-    var searching = false;
-    final selected = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Выбрать поставщика'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Поиск от двух символов',
-                  ),
-                  onChanged: (value) async {
-                    if (value.trim().length < 2) {
-                      setDialogState(() {
-                        candidates = [];
-                        searching = false;
-                      });
-                      return;
-                    }
-                    setDialogState(() => searching = true);
-                    final found = await references.searchSuppliers(value);
-                    if (dialogContext.mounted)
-                      setDialogState(() {
-                        candidates = found;
-                        searching = false;
-                      });
-                  },
-                ),
-                const SizedBox(height: 8),
-                if (searching) const LinearProgressIndicator(),
-                SizedBox(
-                  height: 240,
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: candidates
-                        .map(
-                          (supplier) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
-                              title: Text(supplier['name']?.toString() ?? ''),
-                              subtitle: Text(
-                                supplier['phone']?.toString() ?? '',
-                              ),
-                              onTap: () =>
-                                  Navigator.pop(dialogContext, supplier),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Отмена'),
-            ),
-          ],
-        ),
-      ),
-    );
-    controller.dispose();
-    return selected;
+  Future<void> _openCalendarSupplier(Map<String, Object?> line) async {
+    final references = widget.referenceRepository;
+    if (references == null) return;
+    await openSupplierDetails(context, references, line['supplier_id']);
+    await _reloadOperations();
   }
+
+  bool _canEditRequestLine(Map<String, Object?> line) =>
+      (line['operation_type'] == 'purchase' ||
+          line['operation_type'] == 'order') &&
+      line['received_at'] == null &&
+      line['receipt_status'] != 'accepted' &&
+      line['receipt_status'] != 'uncertain' &&
+      line['receipt_task_uid'] == null;
+
+  void _toggleLineSelection(int lineId) => setState(() {
+    _selectedSupplierCardIds.clear();
+    if (!_selectedLineIds.add(lineId)) _selectedLineIds.remove(lineId);
+  });
+
+  Future<void> _editRequestLines(Set<int> lineIds, String action) async {
+    if (_editingLines) return;
+    setState(() => _editingLines = true);
+    final sourceDate = _selectedDate;
+    try {
+      DateTime? date;
+      int? supplierId;
+      if (action == 'delete') {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(
+              lineIds.length == 1
+                  ? 'Удалить товар из записи?'
+                  : 'Удалить выбранные товары из заявок?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Удалить'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+      } else if (action == 'date') {
+        date = await _pickCalendarDate(sourceDate);
+        if (date == null) return;
+      } else {
+        final references = widget.referenceRepository;
+        if (references == null) return;
+        final chosen = await showDialog<Map<String, dynamic>>(
+          context: context,
+          builder: (_) => SupplierPickerDialog(
+            repository: references,
+            showLocalSuppliers: true,
+          ),
+        );
+        if (chosen == null) return;
+        supplierId = chosen['_local_id'] as int?;
+        if (supplierId == null) {
+          await references.openSupplierCard(chosen);
+          final saved = await references.supplierByMoyskladId(
+            chosen['id'].toString(),
+          );
+          supplierId = saved?['id'] as int?;
+        }
+        if (supplierId == null) throw StateError('Поставщик не найден.');
+      }
+      if (!mounted) return;
+      await widget.repository.changeRequestLines(
+        lineIds,
+        date: date,
+        supplierId: supplierId,
+        expectedDate: sourceDate,
+      );
+      if (!mounted) return;
+      setState(() => _selectedLineIds.removeAll(lineIds));
+      if (date != null && !CalendarDate.sameDay(date, _selectedDate)) {
+        _selectDate(date);
+      } else {
+        await _reloadOperations();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось изменить товары заявки: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _editingLines = false);
+    }
+  }
+
+  Widget _lineSelectionBar() => Card(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Wrap(
+        spacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('Выбрано товаров: ${_selectedLineIds.length}'),
+          TextButton(
+            onPressed: _editingLines
+                ? null
+                : () => _editRequestLines({..._selectedLineIds}, 'date'),
+            child: const Text('Изменить дату'),
+          ),
+          TextButton(
+            onPressed: _editingLines || widget.referenceRepository == null
+                ? null
+                : () => _editRequestLines({..._selectedLineIds}, 'supplier'),
+            child: const Text('Сменить поставщика'),
+          ),
+          TextButton(
+            onPressed: _editingLines
+                ? null
+                : () => _editRequestLines({..._selectedLineIds}, 'delete'),
+            child: const Text('Удалить'),
+          ),
+          IconButton(
+            tooltip: 'Снять выбор товаров',
+            onPressed: _editingLines
+                ? null
+                : () => setState(_selectedLineIds.clear),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   void dispose() {
@@ -752,30 +772,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  for (var weekday = 1; weekday <= 7; weekday++)
-                    Expanded(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              CalendarDate.weekdayShort(weekday),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: weekday >= DateTime.saturday
-                                    ? colors.tertiary
-                                    : colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              child: _CalendarWeekdays(colors: colors),
             ),
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -826,6 +823,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
               ),
             ),
             const Divider(height: 1),
+            if (_selectedLineIds.isNotEmpty) _lineSelectionBar(),
             Expanded(
               child: FutureBuilder<List<Map<String, Object?>>>(
                 future: _operations,
@@ -1054,9 +1052,17 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               bottom: 8,
                                             ),
                                             child: ListTile(
+                                              onTap:
+                                                  widget.referenceRepository ==
+                                                      null
+                                                  ? null
+                                                  : () => _openCalendarProduct(
+                                                      line,
+                                                    ),
                                               dense: true,
                                               title: Text(
-                                                line['product_name_snapshot']
+                                                (line['product_name'] ??
+                                                        line['product_name_snapshot'])
                                                     as String,
                                               ),
                                               subtitle: Text(
@@ -1085,8 +1091,25 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                             final hasSupplierCard =
                                 card['supplier_card_id'] is int;
                             final supplierName =
-                                card['supplier_name_snapshot'] as String? ??
+                                (card['supplier_name'] ??
+                                        card['supplier_name_snapshot'])
+                                    as String? ??
                                 'Без поставщика';
+                            final cardDate =
+                                DateTime.tryParse(
+                                  card['supplier_calendar_date']?.toString() ??
+                                      '',
+                                ) ??
+                                _selectedDate;
+                            final canReceive =
+                                hasSupplierCard &&
+                                supplierLines.any(_canEditRequestLine);
+                            final phone = card['supplier_phone']?.toString();
+                            final canCall =
+                                phone != null && phone.trim().isNotEmpty;
+                            final canOpenSupplier =
+                                widget.referenceRepository != null &&
+                                card['supplier_id'] is int;
                             final estimatedCost = _supplierEstimatedCost(
                               supplierLines,
                             );
@@ -1109,6 +1132,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                             return Card(
                               clipBehavior: Clip.antiAlias,
                               child: ExpansionTile(
+                                key: PageStorageKey('request-${entry.key}'),
                                 initiallyExpanded: false,
                                 tilePadding: const EdgeInsets.symmetric(
                                   horizontal: 8,
@@ -1120,6 +1144,16 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       PopupMenuButton<String>(
                                         tooltip: 'Действия с записью',
                                         onSelected: (action) {
+                                          if (action == 'share') {
+                                            _shareSupplierCard(
+                                              card,
+                                              supplierLines,
+                                            );
+                                          }
+                                          if (action == 'call')
+                                            _callSupplier(phone);
+                                          if (action == 'supplier')
+                                            _openCalendarSupplier(card);
                                           if (action == 'delete')
                                             _deleteSupplierCard(
                                               card['supplier_card_id'] as int,
@@ -1130,14 +1164,32 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               card['supplier_card_id'] as int,
                                             );
                                         },
-                                        itemBuilder: (context) => const [
-                                          PopupMenuItem(
+                                        itemBuilder: (context) => [
+                                          if (canCall)
+                                            const PopupMenuItem(
+                                              value: 'call',
+                                              child: Text(
+                                                'Позвонить поставщику',
+                                              ),
+                                            ),
+                                          const PopupMenuItem(
+                                            value: 'share',
+                                            child: Text('Поделиться заявкой'),
+                                          ),
+                                          if (canOpenSupplier)
+                                            const PopupMenuItem(
+                                              value: 'supplier',
+                                              child: Text(
+                                                'Карточка поставщика',
+                                              ),
+                                            ),
+                                          const PopupMenuItem(
                                             value: 'select',
                                             child: Text(
                                               'Выбрать для объединения',
                                             ),
                                           ),
-                                          PopupMenuItem(
+                                          const PopupMenuItem(
                                             value: 'delete',
                                             child: Text(
                                               'Удалить запись поставщика',
@@ -1213,9 +1265,19 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                           visualDensity: VisualDensity.compact,
                                         ),
                                       Expanded(
-                                        child: Text(
-                                          supplierName,
-                                          softWrap: true,
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: InkWell(
+                                            onTap: canOpenSupplier
+                                                ? () => _openCalendarSupplier(
+                                                    card,
+                                                  )
+                                                : null,
+                                            child: Text(
+                                              supplierName,
+                                              softWrap: true,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -1256,132 +1318,33 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     ),
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                      16,
+                                      12,
                                       0,
                                       12,
                                       8,
                                     ),
-                                    child: Wrap(
-                                      alignment: WrapAlignment.spaceBetween,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
+                                    child: Row(
                                       children: [
-                                        InkWell(
-                                          onTap: hasSupplierCard
-                                              ? () => _changeSupplierCardDate(
-                                                  card['supplier_card_id']
-                                                      as int,
-                                                  DateTime.tryParse(
-                                                        card['supplier_calendar_date']
-                                                                as String? ??
-                                                            '',
-                                                      ) ??
-                                                      _selectedDate,
-                                                )
-                                              : null,
-                                          borderRadius: BorderRadius.circular(
-                                            6,
-                                          ),
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 8,
-                                              horizontal: 4,
+                                        Tooltip(
+                                          message: 'Изменить дату поставки',
+                                          child: TextButton(
+                                            key: ValueKey(
+                                              'request-date-${card['supplier_card_id']}',
                                             ),
+                                            onPressed: hasSupplierCard
+                                                ? () => _changeSupplierCardDate(
+                                                    card['supplier_card_id']
+                                                        as int,
+                                                    cardDate,
+                                                  )
+                                                : null,
                                             child: Text(
-                                              _dateLabel(
-                                                DateTime.tryParse(
-                                                      card['supplier_calendar_date']
-                                                              as String? ??
-                                                          '',
-                                                    ) ??
-                                                    _selectedDate,
-                                              ),
-                                              style: TextStyle(
-                                                color: hasSupplierCard
-                                                    ? Theme.of(context)
-                                                          .colorScheme
-                                                          .primary
-                                                    : Theme.of(context)
-                                                          .colorScheme
-                                                          .onSurfaceVariant,
-                                                fontWeight: FontWeight.w500,
-                                              ),
+                                              '${cardDate.day.toString().padLeft(2, '0')}.${cardDate.month.toString().padLeft(2, '0')}',
                                             ),
                                           ),
                                         ),
-
-                                        if ((card['supplier_phone']
-                                                ?.toString()
-                                                .trim()
-                                                .isNotEmpty ??
-                                            false))
-                                          IconButton(
-                                            tooltip: 'Позвонить поставщику',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            constraints:
-                                                const BoxConstraints.tightFor(
-                                                  width: 44,
-                                                  height: 44,
-                                                ),
-                                            padding: EdgeInsets.zero,
-                                            onPressed: () => _callSupplier(
-                                              card['supplier_phone']
-                                                  ?.toString(),
-                                            ),
-                                            icon: const Icon(
-                                              Icons.call_outlined,
-                                              size: 20,
-                                            ),
-                                          ),
-                                        if (hasSupplierCard)
-                                          IconButton(
-                                            tooltip: 'Поделиться заявкой',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            constraints:
-                                                const BoxConstraints.tightFor(
-                                                  width: 44,
-                                                  height: 44,
-                                                ),
-                                            padding: EdgeInsets.zero,
-                                            onPressed: () => _shareSupplierCard(
-                                              card,
-                                              supplierLines,
-                                            ),
-                                            icon: const Icon(
-                                              Icons.share,
-                                              size: 20,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (hasSupplierCard &&
-                                      supplierLines.any(
-                                        (line) =>
-                                            (line['operation_type'] ==
-                                                    'purchase' ||
-                                                line['operation_type'] ==
-                                                    'order') &&
-                                            line['receipt_status'] !=
-                                                'accepted' &&
-                                            line['receipt_status'] !=
-                                                'uncertain' &&
-                                            line['receipt_task_uid']
-                                                    ?.toString()
-                                                    .isNotEmpty !=
-                                                true,
-                                      ))
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        16,
-                                        0,
-                                        16,
-                                        8,
-                                      ),
-                                      child: Row(
-                                        children: [
+                                        if (canReceive) ...[
+                                          const SizedBox(width: 8),
                                           Expanded(
                                             child: FilledButton.icon(
                                               onPressed: () =>
@@ -1399,9 +1362,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                           const SizedBox(width: 8),
                                           IconButton.filledTonal(
                                             key: ValueKey(
-                                              'split-request-' +
-                                                  card['supplier_card_id']
-                                                      .toString(),
+                                              'split-request-${card['supplier_card_id']}',
                                             ),
                                             tooltip:
                                                 'Разбить заявку по складам',
@@ -1415,10 +1376,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             icon: const Icon(Icons.call_split),
                                           ),
                                         ],
-                                      ),
+                                      ],
                                     ),
+                                  ),
                                   for (final warehouse in warehouses.entries)
                                     ExpansionTile(
+                                      key: PageStorageKey(
+                                        'request-${entry.key}-${warehouse.key}',
+                                      ),
                                       dense: true,
                                       visualDensity: VisualDensity.compact,
                                       tilePadding: const EdgeInsets.symmetric(
@@ -1443,6 +1408,36 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               vertical: 2,
                                             ),
                                             child: ListTile(
+                                              key: ValueKey(
+                                                'request-line-${line['line_id']}',
+                                              ),
+                                              selected: _selectedLineIds
+                                                  .contains(line['line_id']),
+                                              onTap: _selectedLineIds.isEmpty
+                                                  ? (widget.referenceRepository !=
+                                                            null
+                                                        ? () =>
+                                                              _openCalendarProduct(
+                                                                line,
+                                                              )
+                                                        : null)
+                                                  : (_canEditRequestLine(
+                                                              line,
+                                                            ) &&
+                                                            !_editingLines
+                                                        ? () =>
+                                                              _toggleLineSelection(
+                                                                line['line_id']
+                                                                    as int,
+                                                              )
+                                                        : null),
+                                              onLongPress:
+                                                  _canEditRequestLine(line) &&
+                                                      !_editingLines
+                                                  ? () => _toggleLineSelection(
+                                                      line['line_id'] as int,
+                                                    )
+                                                  : null,
                                               dense: true,
                                               visualDensity:
                                                   VisualDensity.compact,
@@ -1460,7 +1455,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                               .start,
                                                       children: [
                                                         Text(
-                                                          line['product_name_snapshot']
+                                                          (line['product_name'] ??
+                                                                  line['product_name_snapshot'])
                                                               as String,
                                                         ),
                                                         Text(
@@ -1480,36 +1476,47 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                       ],
                                                     ),
                                                   ),
-                                                  PopupMenuButton<String>(
-                                                    tooltip:
-                                                        'Действия с товаром',
-                                                    padding: EdgeInsets.zero,
-                                                    constraints:
-                                                        const BoxConstraints(
-                                                          minWidth: 40,
-                                                          minHeight: 40,
+                                                  if (_selectedLineIds
+                                                          .isEmpty &&
+                                                      _canEditRequestLine(line))
+                                                    PopupMenuButton<String>(
+                                                      tooltip:
+                                                          'Действия с товаром',
+                                                      padding: EdgeInsets.zero,
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minWidth: 40,
+                                                            minHeight: 40,
+                                                          ),
+                                                      onSelected: (value) =>
+                                                          _editRequestLines({
+                                                            line['line_id']
+                                                                as int,
+                                                          }, value),
+                                                      itemBuilder: (context) => [
+                                                        const PopupMenuItem(
+                                                          value: 'date',
+                                                          child: Text(
+                                                            'Изменить дату',
+                                                          ),
                                                         ),
-                                                    onSelected: (value) =>
-                                                        _editProductLine(
-                                                          line,
-                                                          value,
-                                                        ),
-                                                    itemBuilder: (context) =>
-                                                        const [
-                                                          PopupMenuItem(
+                                                        if (widget
+                                                                .referenceRepository !=
+                                                            null)
+                                                          const PopupMenuItem(
                                                             value: 'supplier',
                                                             child: Text(
                                                               'Сменить поставщика',
                                                             ),
                                                           ),
-                                                          PopupMenuItem(
-                                                            value: 'delete',
-                                                            child: Text(
-                                                              'Удалить товар из записи',
-                                                            ),
+                                                        const PopupMenuItem(
+                                                          value: 'delete',
+                                                          child: Text(
+                                                            'Удалить товар из записи',
                                                           ),
-                                                        ],
-                                                  ),
+                                                        ),
+                                                      ],
+                                                    ),
                                                 ],
                                               ),
                                               trailing:
@@ -1563,12 +1570,22 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 Icons.check_circle,
                                 color: Colors.green,
                               ),
-                              title: Text(
+                              title: ReferenceCardLink(
                                 receivedGroup
                                             .value
                                             .first['supplier_name_snapshot']
                                         as String? ??
                                     'Без контрагента',
+                                onTap:
+                                    widget.referenceRepository == null ||
+                                        receivedGroup
+                                                .value
+                                                .first['supplier_id'] ==
+                                            null
+                                    ? null
+                                    : () => _openCalendarSupplier(
+                                        receivedGroup.value.first,
+                                      ),
                               ),
                               subtitle: Text(
                                 '${receivedGroup.value.length} принятых товаров',
@@ -1578,6 +1595,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 8),
                                     child: ListTile(
+                                      onTap: widget.referenceRepository == null
+                                          ? null
+                                          : () => _openCalendarProduct(line),
                                       dense: true,
                                       leading: const Icon(
                                         Icons.check,
@@ -1723,6 +1743,33 @@ class _QuickCalendarRequestDialogState
       });
     }
   }
+
+  Future<void> _openQuickRequestProduct(int productId) async {
+    await openProductDetails(context, widget.references, productId);
+    if (!mounted) return;
+    if (_selected.containsKey(productId)) {
+      final product = await widget.references.productById(productId);
+      final supplier = await widget.references.productSupplier(productId);
+      if (!mounted) return;
+      final selected = _selected[productId];
+      if (selected != null && product != null) {
+        setState(() {
+          _selected[productId] = {
+            ...selected,
+            ...product,
+            'supplier_name': supplier?['name'],
+          };
+        });
+      }
+    }
+    await _searchProducts(_searchController.text);
+  }
+
+  Widget _quickProductCardButton(int productId) => IconButton(
+    tooltip: 'Карточка товара',
+    onPressed: () => _openQuickRequestProduct(productId),
+    icon: const Icon(Icons.info_outline),
+  );
 
   void _clearSelection() {
     _quantities.clear();
@@ -1952,18 +1999,25 @@ class _QuickCalendarRequestDialogState
                                       .where((part) => part.isNotEmpty)
                                       .join(' • '),
                                 ),
-                                trailing: IconButton(
-                                  tooltip: alreadyAdded
-                                      ? 'Уже добавлен'
-                                      : 'Добавить товар',
-                                  onPressed: alreadyAdded
-                                      ? null
-                                      : () => _editProductQuantity(product),
-                                  icon: Icon(
-                                    alreadyAdded
-                                        ? Icons.check
-                                        : Icons.add_circle_outline,
-                                  ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (productId != null)
+                                      _quickProductCardButton(productId),
+                                    IconButton(
+                                      tooltip: alreadyAdded
+                                          ? 'Уже добавлен'
+                                          : 'Добавить товар',
+                                      onPressed: alreadyAdded
+                                          ? null
+                                          : () => _editProductQuantity(product),
+                                      icon: Icon(
+                                        alreadyAdded
+                                            ? Icons.check
+                                            : Icons.add_circle_outline,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 onTap: alreadyAdded
                                     ? null
@@ -2015,6 +2069,7 @@ class _QuickCalendarRequestDialogState
                                         ),
                                       ),
                                     ),
+                                    _quickProductCardButton(entry.key),
                                     IconButton(
                                       tooltip: 'Убрать товар',
                                       onPressed: () =>
@@ -2063,9 +2118,11 @@ class ReceiveGoodsScreen extends StatefulWidget {
     required this.lines,
     required this.onConfirm,
     this.onUnitModeChanged,
+    this.referenceRepository,
   });
 
   final List<Map<String, Object?>> lines;
+  final ReferenceDataRepository? referenceRepository;
   final Future<Map<String, Object?>> Function({
     required List<Map<String, Object?>> items,
   })
@@ -2339,11 +2396,19 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           child: Column(
                             children: [
-                              Text(
+                              ReferenceCardLink(
                                 first['supplier_name_snapshot']?.toString() ??
                                     'Поставщик',
                                 style: Theme.of(context).textTheme.titleMedium,
                                 textAlign: TextAlign.center,
+                                onTap:
+                                    saving || widget.referenceRepository == null
+                                    ? null
+                                    : () => openSupplierDetails(
+                                        context,
+                                        widget.referenceRepository!,
+                                        first['supplier_id'],
+                                      ),
                               ),
                               Text(
                                 '${widget.lines.length} позиций • $warehouseCount ${_warehouseWord(warehouseCount)}',
@@ -2372,9 +2437,16 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(
+                              ReferenceCardLink(
                                 line['product_name_snapshot']?.toString() ?? '',
-                                softWrap: true,
+                                onTap:
+                                    saving || widget.referenceRepository == null
+                                    ? null
+                                    : () => openProductDetails(
+                                        context,
+                                        widget.referenceRepository!,
+                                        line['product_id'],
+                                      ),
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                               Row(
@@ -2588,6 +2660,124 @@ Map<String, List<Map<String, Object?>>> _groupReceivedLines(
   return groups;
 }
 
+class _CalendarDateDialog extends StatefulWidget {
+  const _CalendarDateDialog({required this.initialDate, required this.today});
+
+  final DateTime initialDate;
+  final DateTime today;
+
+  @override
+  State<_CalendarDateDialog> createState() => _CalendarDateDialogState();
+}
+
+class _CalendarDateDialogState extends State<_CalendarDateDialog> {
+  late DateTime _month = CalendarDate.addMonths(widget.initialDate, 0);
+
+  void _changeMonth(int direction) => setState(() {
+    _month = CalendarDate.addMonths(_month, direction);
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Выбрать дату'),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Предыдущий месяц',
+                  onPressed: () => _changeMonth(-1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: Text(
+                    CalendarDate.monthTitle(
+                      _month.year,
+                      _month.month,
+                      currentYear: widget.today.year,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Следующий месяц',
+                  onPressed: () => _changeMonth(1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+            _CalendarWeekdays(colors: colors),
+            for (final week in CalendarDate.monthGrid(
+              _month.year,
+              _month.month,
+            ))
+              Row(
+                children: [
+                  for (final day in week)
+                    Expanded(
+                      child: _CalendarDay(
+                        date: day,
+                        selectedDate: widget.initialDate,
+                        today: widget.today,
+                        visibleMonth: _month,
+                        dimOutsideMonth: true,
+                        keyPrefix: 'calendar-picker',
+                        onTap: () => Navigator.pop(context, day),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Отмена'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CalendarWeekdays extends StatelessWidget {
+  const _CalendarWeekdays({required this.colors});
+
+  final ColorScheme colors;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (var weekday = DateTime.monday; weekday <= DateTime.sunday; weekday++)
+        Expanded(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  CalendarDate.weekdayShort(weekday),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: weekday >= DateTime.saturday
+                        ? colors.tertiary
+                        : colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
 class _CalendarDay extends StatelessWidget {
   const _CalendarDay({
     required this.date,
@@ -2596,7 +2786,9 @@ class _CalendarDay extends StatelessWidget {
     required this.visibleMonth,
     required this.dimOutsideMonth,
     required this.onTap,
+    this.keyPrefix = 'calendar',
   });
+  final String keyPrefix;
   final DateTime date, selectedDate, today, visibleMonth;
   final bool dimOutsideMonth;
   final VoidCallback onTap;
@@ -2610,7 +2802,7 @@ class _CalendarDay extends StatelessWidget {
         date.month == visibleMonth.month && date.year == visibleMonth.year;
     final isWeekend = date.weekday >= DateTime.saturday;
     final dateKey =
-        'calendar-date-${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+        '$keyPrefix-date-${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     return AspectRatio(
       aspectRatio: MediaQuery.sizeOf(context).width < 400 ? 1.12 : 1.6,
       child: Padding(

@@ -637,7 +637,7 @@ class ReferenceDataRepository {
         ..add(warehouseMoyskladId);
     }
     return (await _db).rawQuery(
-      '''SELECT p.*,s.name AS supplier_name,s.phone AS supplier_phone FROM products p LEFT JOIN product_supplier_assignments psa ON psa.product_id=p.id LEFT JOIN suppliers s ON s.id=psa.supplier_id WHERE ${clauses.join(' AND ')} ORDER BY CASE p.relevance_status WHEN 'unassigned' THEN 0 WHEN 'relevant' THEN 1 ELSE 2 END,p.name COLLATE NOCASE''',
+      '''SELECT p.*,s.id AS supplier_id,s.name AS supplier_name,s.phone AS supplier_phone FROM products p LEFT JOIN product_supplier_assignments psa ON psa.product_id=p.id LEFT JOIN suppliers s ON s.id=psa.supplier_id WHERE ${clauses.join(' AND ')} ORDER BY CASE p.relevance_status WHEN 'unassigned' THEN 0 WHEN 'relevant' THEN 1 ELSE 2 END,p.name COLLATE NOCASE''',
       args,
     );
   }
@@ -1667,7 +1667,9 @@ class ReferenceDataRepository {
         final values = <String, Object?>{
           'moysklad_id': moyskladId,
           'name': name,
-          'phone': supplier['phone']?.toString(),
+          'phone': old.isNotEmpty && old.first['phone_is_custom'] == 1
+              ? old.first['phone']
+              : supplier['phone']?.toString(),
           'relevance_status': 'current',
           'payment_method_id': old.isEmpty
               ? null
@@ -1693,6 +1695,14 @@ class ReferenceDataRepository {
             'supplier_id': supplierId,
             'assigned_at': now,
           }, conflictAlgorithm: ConflictAlgorithm.replace);
+          await txn.update(
+            'business_operation_lines',
+            {'supplier_id': supplierId, 'supplier_name_snapshot': name},
+            where: """product_id=? AND operation_id IN (
+              SELECT id FROM business_operations
+              WHERE business_status='draft' AND operation_type IN ('purchase','order'))""",
+            whereArgs: [productId],
+          );
         }
       });
     },
@@ -1947,40 +1957,63 @@ class ReferenceDataRepository {
     if (id == null || name == null) {
       throw const FormatException('Карточка поставщика некорректна');
     }
-    final d = await _db,
-        old = await d.query(
-          'suppliers',
-          where: 'moysklad_id=?',
-          whereArgs: [id],
-          limit: 1,
-        );
-    final values = {
-      'moysklad_id': id,
-      'name': name,
-      'phone': (old.isNotEmpty && old.first['phone_is_custom'] == 1)
-          ? old.first['phone']
-          : r['phone']?.toString(),
-      'relevance_status': old.isEmpty ? 'other' : old.first['relevance_status'],
-      'payment_method_id': old.isEmpty ? null : old.first['payment_method_id'],
-      'include_request_organization': old.isEmpty
-          ? 1
-          : old.first['include_request_organization'] ?? 1,
-      'include_request_warehouse': old.isEmpty
-          ? 1
-          : old.first['include_request_warehouse'] ?? 1,
-      'last_synced_at': DateTime.now().millisecondsSinceEpoch,
-      'raw_sync_json': jsonEncode(r),
-    };
-    if (old.isEmpty) {
-      await d.insert('suppliers', values);
-    } else {
-      await d.update(
-        'suppliers',
-        values,
-        where: 'id = ?',
-        whereArgs: [old.first['id']],
+    final db = await _db;
+    await database.runTransaction(db, (txn) async {
+      final values = {
+        'moysklad_id': id,
+        'name': name,
+        'phone': r['phone']?.toString(),
+        'last_synced_at': DateTime.now().millisecondsSinceEpoch,
+        'raw_sync_json': jsonEncode(r),
+      };
+      final updated = await txn.rawUpdate(
+        'UPDATE suppliers SET name=?, phone=CASE WHEN phone_is_custom=1 '
+        'THEN phone ELSE ? END, last_synced_at=?, raw_sync_json=? WHERE moysklad_id=?',
+        [
+          values['name'],
+          values['phone'],
+          values['last_synced_at'],
+          values['raw_sync_json'],
+          id,
+        ],
       );
-    }
+      if (updated == 0) {
+        await txn.insert('suppliers', {...values, 'relevance_status': 'other'});
+      }
+    });
+  }
+
+  Future<Map<String, Object?>?> supplierByMoyskladId(String id) async {
+    final rows = await (await _db).rawQuery(
+      '''SELECT s.*, o.name AS organization_name
+         FROM suppliers s
+         LEFT JOIN payment_methods p ON p.id=s.payment_method_id
+         LEFT JOIN organizations o ON o.id=p.organization_id
+         WHERE s.moysklad_id=?''',
+      [id],
+    );
+    return rows.firstOrNull;
+  }
+
+  Future<Map<String, Object?>?> productById(int id) async {
+    final rows = await (await _db).query(
+      'products',
+      where: 'id=?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.firstOrNull;
+  }
+
+  Future<int?> localProductId(String moyskladId) async {
+    final rows = await (await _db).query(
+      'products',
+      columns: ['id'],
+      where: 'moysklad_id=?',
+      whereArgs: [moyskladId],
+      limit: 1,
+    );
+    return rows.firstOrNull?['id'] as int?;
   }
 
   Future<List<Map<String, Object?>>> suppliers({

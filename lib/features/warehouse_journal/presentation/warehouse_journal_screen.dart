@@ -1,9 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/warehouse_journal_repository.dart';
+import '../../references/data/reference_data_repository.dart';
+import '../../references/presentation/product_inventory_screens.dart';
+import '../../references/presentation/reference_screens.dart';
 
 class WarehouseJournalScreen extends StatefulWidget {
-  const WarehouseJournalScreen({super.key, required this.repository});
+  const WarehouseJournalScreen({
+    super.key,
+    required this.repository,
+    this.referenceRepository,
+  });
+  final ReferenceDataRepository? referenceRepository;
   final WarehouseJournalRepository repository;
   @override
   State<WarehouseJournalScreen> createState() => _WarehouseJournalScreenState();
@@ -47,6 +55,21 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
 
   Future<void> details(Map<String, Object?> row) async {
     final events = await widget.repository.events(row['id'] as int);
+    final references = widget.referenceRepository;
+    final operationId = row['operation_id'];
+    final items = references != null && operationId is int
+        ? await widget.repository.operationReferences(operationId)
+        : <Map<String, Object?>>[];
+    final suppliers = {
+      for (final item in items)
+        if (item['supplier_id'] is int)
+          item['supplier_id']: item['supplier_name'],
+    };
+    final products = {
+      for (final item in items)
+        if (item['product_id'] is int)
+          item['product_id']: item['product_name_snapshot'],
+    };
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -58,19 +81,33 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
           width: 400,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: events
-                .map(
-                  (e) => Card(
-                    child: ListTile(
-                      title: Text(e['message'] as String, softWrap: true),
-                      subtitle: Text(
-                        '${journalEventLabel(e['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(e['created_at'] as int).toLocal()}',
-                        softWrap: true,
-                      ),
+            children: [
+              if (references != null) ...[
+                for (final supplier in suppliers.entries)
+                  ListTile(
+                    leading: const Icon(Icons.local_shipping_outlined),
+                    title: Text(supplier.value?.toString() ?? 'Поставщик'),
+                    onTap: () =>
+                        openSupplierDetails(c, references, supplier.key),
+                  ),
+                for (final product in products.entries)
+                  ListTile(
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    title: Text(product.value?.toString() ?? 'Товар'),
+                    onTap: () => openProductDetails(c, references, product.key),
+                  ),
+              ],
+              for (final event in events)
+                Card(
+                  child: ListTile(
+                    title: Text(event['message'] as String, softWrap: true),
+                    subtitle: Text(
+                      '${journalEventLabel(event['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(event['created_at'] as int).toLocal()}',
+                      softWrap: true,
                     ),
                   ),
-                )
-                .toList(),
+                ),
+            ],
           ),
         ),
         actions: [

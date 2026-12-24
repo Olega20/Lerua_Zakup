@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/reference_data_repository.dart';
+import 'product_inventory_screens.dart';
+import 'reference_card_link.dart';
 
 class NegativeStockScreen extends StatefulWidget {
   const NegativeStockScreen({super.key, required this.repository});
@@ -193,7 +195,19 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
                   }
                 }),
               ),
-        title: Text(row['name'] as String),
+        title: ReferenceCardLink(
+          row['name'] as String,
+          onTap: posting || row['product_id'] is! int
+              ? null
+              : () async {
+                  await openProductDetails(
+                    context,
+                    widget.repository,
+                    row['product_id'],
+                  );
+                  if (mounted) await load();
+                },
+        ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -255,7 +269,19 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
                     }
                   }),
           ),
-          title: Text(row['name'] as String),
+          title: ReferenceCardLink(
+            row['name'] as String,
+            onTap: posting || row['product_id'] is! int
+                ? null
+                : () async {
+                    await openProductDetails(
+                      context,
+                      widget.repository,
+                      row['product_id'],
+                    );
+                    if (mounted) await load();
+                  },
+          ),
           subtitle: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
