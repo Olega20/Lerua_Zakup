@@ -18,7 +18,8 @@ const _customName = '''
   )
 ''';
 
-const _calendarAmounts = '''
+const _calendarAmounts =
+    '''
   CASE
     WHEN l.custom_unit_id_snapshot IS NOT NULL AND $_customName IS NULL
       THEN l.quantity
