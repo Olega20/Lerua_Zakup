@@ -176,7 +176,7 @@ class PurchaseRepository {
           'custom_unit_id_snapshot': customUnitId,
           'conversion_factor_snapshot': conversionFactor ?? 1,
         };
-        if (customUnitName != null) {
+        if (customUnitName != null || customUnitId == null) {
           values['custom_uom_name_snapshot'] = customUnitName;
         }
         if (useBaseUnit != null) {

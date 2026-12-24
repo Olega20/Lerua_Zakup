@@ -6,6 +6,7 @@ import '../../../core/widgets/quantity_keyboard.dart';
 import '../../../core/widgets/custom_units.dart';
 
 import '../data/purchase_repository.dart';
+import '../../business_operations/domain/operation_unit.dart';
 import '../../business_operations/presentation/operation_scope_picker.dart';
 
 class PurchaseHomeScreen extends StatefulWidget {
@@ -361,28 +362,21 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       for (final row in rows) {
         final line = Map<String, Object?>.from(row);
         final savedUnitId = line['custom_unit_id_snapshot'] as int?;
-        final baseUnit = line['uom_name_snapshot'] as String? ?? 'Не указано';
         Map<String, Object?>? unit;
         if (savedUnitId != null) {
-          var savedName = line['custom_uom_name_snapshot'] as String?;
-          if (savedName == null) {
-            final savedUnit = await unitsRepository.unitById(savedUnitId);
-            savedName = savedUnit?['name'] as String?;
-          }
-          savedName ??= line['display_uom_name_snapshot'] != baseUnit
-              ? line['display_uom_name_snapshot'] as String?
-              : null;
-          savedName ??= 'Ед.';
-          unit = {
-            'id': savedUnitId,
-            'name': savedName,
-            'base_quantity':
-                (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1,
-          };
+          unit = await resolveOperationUnit(
+            line,
+            savedUnitId,
+            unitsRepository.unitById,
+          );
         } else if (line['product_id'] is int) {
           unit = await unitsRepository.favoriteForProduct(
             line['product_id'] as int,
           );
+        }
+        if (savedUnitId != null && unit == null) {
+          line['display_quantity'] = line['quantity'];
+          line['display_uom_name_snapshot'] = line['uom_name_snapshot'];
         }
         line['_resolved_custom_unit'] = unit;
         line['_resolved_factor'] =
@@ -411,26 +405,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
   Future<void> _showCurrentValue() async {
     final line = current;
     if (line == null) return;
-    final productId = line['product_id'] as int?;
-    Map<String, Object?>? unit =
-        line['_resolved_custom_unit'] as Map<String, Object?>?;
-    final savedUnitId = line['custom_unit_id_snapshot'] as int?;
-    if (savedUnitId != null) {
-      final snapshotFactor =
-          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
-      unit = {
-        'id': savedUnitId,
-        'name':
-            line['custom_uom_name_snapshot'] as String? ??
-            unit?['name'] as String? ??
-            'Ед.',
-        'base_quantity': snapshotFactor,
-      };
-    } else if (productId != null && unit == null) {
-      unit = await CustomUnitsRepository(database: widget.repository.database)
-          .favoriteForProduct(productId);
-    }
-    if (!mounted) return;
+    final unit = line['_resolved_custom_unit'] as Map<String, Object?>?;
     final factor = (unit?['base_quantity'] as num?)?.toDouble() ?? 1;
     final baseMode =
         widget.isCompletedRecord && line['use_base_unit_snapshot'] == 1;
@@ -475,6 +450,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     setState(() {
       selectedCustomUnit = unit;
       selectedConversionFactor = nextFactor;
+      line['_resolved_custom_unit'] = unit;
+      line['_resolved_factor'] = nextFactor;
       useBaseUnit = false;
       quantityController.text = displayQuantity == null || displayQuantity <= 0
           ? ''
@@ -586,21 +563,24 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     if (raw.isEmpty || quantity == null || !quantity.isFinite || quantity < 0) {
       return;
     }
+    final inputUnit = selectedCustomUnit;
+    final inputFactor = selectedConversionFactor;
+    final inputBaseMode = useBaseUnit;
     saveQueue = saveQueue
         .then((_) async {
           final lineIndex = lines.indexWhere((line) => line['id'] == lineId);
           if (lineIndex < 0) return;
           final line = lines[lineIndex];
-          final baseMode = widget.isCompletedRecord && useBaseUnit;
-          final factor = baseMode ? 1.0 : selectedConversionFactor;
+          final baseMode = widget.isCompletedRecord && inputBaseMode;
+          final factor = baseMode ? 1.0 : inputFactor;
           final baseQuantity = quantity * factor;
           final displayUnit = baseMode
               ? (line['uom_name_snapshot'] as String? ?? 'Не указано')
-              : selectedCustomUnit?['name'] as String? ??
+              : inputUnit?['name'] as String? ??
                     line['uom_name_snapshot'] as String? ??
                     'Не указано';
-          final savedCustomUnitId = selectedCustomUnit?['id'] as int?;
-          final savedFactor = selectedConversionFactor;
+          final savedCustomUnitId = inputUnit?['id'] as int?;
+          final savedFactor = inputFactor;
           await widget.repository.updateQuantity(
             operationId: widget.operationId,
             lineId: lineId,
@@ -609,8 +589,8 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             displayUomName: displayUnit,
             customUnitId: savedCustomUnitId,
             conversionFactor: savedFactor,
-            customUnitName: selectedCustomUnit?['name'] as String?,
-            useBaseUnit: useBaseUnit,
+            customUnitName: inputUnit?['name'] as String?,
+            useBaseUnit: inputBaseMode,
           );
           if (mounted)
             setState(() {
@@ -621,6 +601,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                 'display_uom_name_snapshot': displayUnit,
                 'custom_unit_id_snapshot': savedCustomUnitId,
                 'conversion_factor_snapshot': savedFactor,
+                'custom_uom_name_snapshot': inputUnit?['name'],
               };
             });
         })
@@ -676,6 +657,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           'display_uom_name_snapshot': displayUnit,
           'custom_unit_id_snapshot': savedCustomUnitId,
           'conversion_factor_snapshot': savedFactor,
+          'custom_uom_name_snapshot': selectedCustomUnit?['name'],
         };
       });
   }

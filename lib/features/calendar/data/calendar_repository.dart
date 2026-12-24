@@ -7,6 +7,33 @@ import '../../../core/storage/app_database.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
 import '../../warehouse_journal/data/business_operation_deletion.dart';
 
+// Keep quantity and unit paired, including drafts saved with a placeholder.
+const _customName = '''
+  COALESCE(
+    NULLIF(NULLIF(NULLIF(TRIM(l.custom_uom_name_snapshot), ''), 'Ед.'), 'Ед'),
+    NULLIF(NULLIF(NULLIF(TRIM(cu.name), ''), 'Ед.'), 'Ед'),
+    CASE WHEN l.display_uom_name_snapshot != l.uom_name_snapshot
+      AND TRIM(l.display_uom_name_snapshot) NOT IN ('', 'Ед.', 'Ед')
+      THEN l.display_uom_name_snapshot END
+  )
+''';
+
+const _calendarAmounts = '''
+  CASE
+    WHEN l.custom_unit_id_snapshot IS NOT NULL AND $_customName IS NULL
+      THEN l.quantity
+    WHEN l.use_base_unit_snapshot=1 OR
+         (l.custom_unit_id_snapshot IS NOT NULL AND
+          l.display_uom_name_snapshot=l.uom_name_snapshot)
+      THEN l.quantity / CASE WHEN l.conversion_factor_snapshot > 0
+        THEN l.conversion_factor_snapshot ELSE 1 END
+    ELSE COALESCE(l.display_quantity,
+      l.quantity / CASE WHEN l.conversion_factor_snapshot > 0
+        THEN l.conversion_factor_snapshot ELSE 1 END)
+  END AS calendar_quantity,
+  COALESCE($_customName, l.uom_name_snapshot) AS calendar_uom_name_snapshot
+''';
+
 bool _isSqliteBusy(Object error) {
   final message = error.toString().toUpperCase();
   return message.contains('SQLITE_BUSY') ||
@@ -122,30 +149,7 @@ class CalendarRepository {
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
-             CASE
-               WHEN l.use_base_unit_snapshot=1 OR
-                    (l.custom_unit_id_snapshot IS NOT NULL AND
-                     l.display_uom_name_snapshot=l.uom_name_snapshot)
-               THEN l.quantity / CASE
-                 WHEN l.conversion_factor_snapshot > 0
-                 THEN l.conversion_factor_snapshot ELSE 1 END
-               ELSE COALESCE(
-                 l.display_quantity,
-                 l.quantity / CASE
-                   WHEN l.conversion_factor_snapshot > 0
-                   THEN l.conversion_factor_snapshot ELSE 1 END
-               )
-             END AS calendar_quantity,
-             COALESCE(
-               l.custom_uom_name_snapshot,
-               cu.name,
-               CASE
-                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
-                      l.display_uom_name_snapshot != l.uom_name_snapshot
-                 THEN l.display_uom_name_snapshot
-                 ELSE l.uom_name_snapshot
-               END
-             ) AS calendar_uom_name_snapshot,
+             $_calendarAmounts,
              l.supplier_id,l.supplier_name_snapshot,
              l.warehouse_id,l.warehouse_name_snapshot,
              s.phone AS supplier_phone,s.preferred_contact_method,
@@ -178,30 +182,7 @@ class CalendarRepository {
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
-             CASE
-               WHEN l.use_base_unit_snapshot=1 OR
-                    (l.custom_unit_id_snapshot IS NOT NULL AND
-                     l.display_uom_name_snapshot=l.uom_name_snapshot)
-               THEN l.quantity / CASE
-                 WHEN l.conversion_factor_snapshot > 0
-                 THEN l.conversion_factor_snapshot ELSE 1 END
-               ELSE COALESCE(
-                 l.display_quantity,
-                 l.quantity / CASE
-                   WHEN l.conversion_factor_snapshot > 0
-                   THEN l.conversion_factor_snapshot ELSE 1 END
-               )
-             END AS calendar_quantity,
-             COALESCE(
-               l.custom_uom_name_snapshot,
-               cu.name,
-               CASE
-                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
-                      l.display_uom_name_snapshot != l.uom_name_snapshot
-                 THEN l.display_uom_name_snapshot
-                 ELSE l.uom_name_snapshot
-               END
-             ) AS calendar_uom_name_snapshot,
+             $_calendarAmounts,
              NULL AS supplier_id,NULL AS supplier_name_snapshot,
              l.warehouse_id,l.warehouse_name_snapshot,
              NULL AS supplier_phone,NULL AS preferred_contact_method,
@@ -231,30 +212,7 @@ class CalendarRepository {
              l.product_name_snapshot,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
              w.moysklad_id AS warehouse_moysklad_id_snapshot,
-             CASE
-               WHEN l.use_base_unit_snapshot=1 OR
-                    (l.custom_unit_id_snapshot IS NOT NULL AND
-                     l.display_uom_name_snapshot=l.uom_name_snapshot)
-               THEN l.quantity / CASE
-                 WHEN l.conversion_factor_snapshot > 0
-                 THEN l.conversion_factor_snapshot ELSE 1 END
-               ELSE COALESCE(
-                 l.display_quantity,
-                 l.quantity / CASE
-                   WHEN l.conversion_factor_snapshot > 0
-                   THEN l.conversion_factor_snapshot ELSE 1 END
-               )
-             END AS calendar_quantity,
-             COALESCE(
-               l.custom_uom_name_snapshot,
-               cu.name,
-               CASE
-                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
-                      l.display_uom_name_snapshot != l.uom_name_snapshot
-                 THEN l.display_uom_name_snapshot
-                 ELSE l.uom_name_snapshot
-               END
-             ) AS calendar_uom_name_snapshot,
+             $_calendarAmounts,
              NULL AS supplier_id,l.supplier_name_snapshot,
              l.warehouse_id,l.warehouse_name_snapshot,
              NULL AS supplier_phone,NULL AS preferred_contact_method,
@@ -290,30 +248,7 @@ class CalendarRepository {
         '''
       SELECT l.*,o.operation_type,selected.calendar_date,selected.request_status,
              p.purchase_price AS purchase_price_snapshot,
-             CASE
-               WHEN l.use_base_unit_snapshot=1 OR
-                    (l.custom_unit_id_snapshot IS NOT NULL AND
-                     l.display_uom_name_snapshot=l.uom_name_snapshot)
-               THEN l.quantity / CASE
-                 WHEN l.conversion_factor_snapshot > 0
-                 THEN l.conversion_factor_snapshot ELSE 1 END
-               ELSE COALESCE(
-                 l.display_quantity,
-                 l.quantity / CASE
-                   WHEN l.conversion_factor_snapshot > 0
-                   THEN l.conversion_factor_snapshot ELSE 1 END
-               )
-             END AS calendar_quantity,
-             COALESCE(
-               l.custom_uom_name_snapshot,
-               cu.name,
-               CASE
-                 WHEN l.display_uom_name_snapshot IS NOT NULL AND
-                      l.display_uom_name_snapshot != l.uom_name_snapshot
-                 THEN l.display_uom_name_snapshot
-                 ELSE l.uom_name_snapshot
-               END
-             ) AS calendar_uom_name_snapshot,
+             $_calendarAmounts,
              s.phone AS supplier_phone,s.preferred_contact_method,
              s.moysklad_id AS supplier_moysklad_id,
              s.include_request_organization,s.include_request_warehouse,
