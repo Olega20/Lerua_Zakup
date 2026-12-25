@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/app/app.dart';
+import 'package:lerua_zakup/app/app_sqlite_activity_bar.dart';
+import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/core/storage/preferences_store.dart';
 import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
@@ -175,5 +177,75 @@ void main() {
       ThemeMode.dark,
     );
     expect(find.text('Закупка'), findsOneWidget);
+  });
+
+  testWidgets('receipt uses the top inset once below the SQLite bar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 48, bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(top: 48, bottom: 24);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    SharedPreferences.setMockInitialValues({
+      'notification_permission_requested': true,
+    });
+    final database = _testAppDatabase();
+    await tester.pumpWidget(
+      LeruaZakupApp(
+        startApiTaskDispatcher: false,
+        appDatabase: database,
+        calendarRepository: _testCalendarRepository(),
+        settingsRepository: SettingsRepository(
+          preferencesStore: _SmokePreferencesStore(),
+          secureTokenStore: _SmokeSecureTokenStore(),
+        ),
+        appVersionOverride: '1.0.0+1',
+      ),
+    );
+    await tester.pumpAndSettle();
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ReceiveGoodsScreen(
+          lines: const [
+            {
+              'id': 1,
+              'supplier_name_snapshot': 'Supplier',
+              'product_name_snapshot': 'Receipt product',
+              'warehouse_name_snapshot': 'Warehouse',
+              'warehouse_moysklad_id_snapshot': 'w',
+              'quantity': 1,
+              'calendar_quantity': 1,
+              'conversion_factor_snapshot': 1,
+              'calendar_uom_name_snapshot': 'kg',
+              'uom_name_snapshot': 'kg',
+              'purchase_price_snapshot': 100.0,
+              'operation_type': 'purchase',
+            },
+          ],
+          onConfirm: ({required items}) async => {'status': 'accepted'},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final bar = tester.getRect(find.byType(AppSqliteActivityBar));
+    final appBar = tester.getRect(find.byType(AppBar));
+    expect(bar.top, 48);
+    expect(appBar.top, bar.bottom);
+    expect(
+      appBar.height,
+      kToolbarHeight,
+      reason: 'The activity bar already consumes the status bar inset.',
+    );
+    expect(
+      tester.getRect(find.text('Receipt product')).bottom,
+      lessThanOrEqualTo(tester.getRect(find.byType(ListView)).bottom),
+    );
+    expect(tester.takeException(), isNull);
   });
 }

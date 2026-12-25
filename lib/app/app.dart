@@ -517,10 +517,16 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
             child: AppSqliteActivityBar(database: _appDatabase),
           ),
           Expanded(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: (_) => _snackbarService.dismiss(),
-              child: child ?? const SizedBox.shrink(),
+            // The global activity bar already accounts for the top system
+            // inset. Routes must not reserve it again in their app bars.
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (_) => _snackbarService.dismiss(),
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
         ],
