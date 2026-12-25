@@ -43,15 +43,31 @@ class _ConnectivityIndicatorState extends State<ConnectivityIndicator> {
   }
 
   @override
-  Widget build(BuildContext context) => Container(
-    key: const ValueKey('connectivity-indicator'),
-    height: 4,
-    width: double.infinity,
-    color: switch (_status) {
-      ApiConnectionState.offline => Colors.red,
-      ApiConnectionState.connected => Colors.green,
-      ApiConnectionState.checking ||
-      ApiConnectionState.unavailable => Colors.amber,
-    },
-  );
+  Widget build(BuildContext context) {
+    final label = switch (_status) {
+      ApiConnectionState.offline => 'МойСклад: нет соединения',
+      ApiConnectionState.checking => 'МойСклад: проверка соединения',
+      ApiConnectionState.connected => 'МойСклад: соединение установлено',
+      ApiConnectionState.unavailable => 'МойСклад: сервис недоступен',
+    };
+    return Semantics(
+      container: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: Container(
+          key: const ValueKey('connectivity-indicator'),
+          height: 4,
+          width: double.infinity,
+          color: switch (_status) {
+            ApiConnectionState.offline => Colors.red,
+            ApiConnectionState.connected => Colors.green,
+            ApiConnectionState.checking ||
+            ApiConnectionState.unavailable => Colors.amber,
+          },
+        ),
+      ),
+    );
+  }
 }

@@ -9,12 +9,18 @@ abstract final class AppTheme {
 
   // Shared layout scale. Use these values for all screens instead of
   // introducing one-off spacing values.
-  static const double pageHorizontalPadding = 16;
-  static const double cardHorizontalPadding = 16;
-  static const double cardVerticalPadding = 12;
-  static const double sectionSpacing = 12;
-  static const double itemSpacing = 8;
+  static const double pageHorizontalPadding = 12;
+  static const double cardHorizontalPadding = 12;
+  static const double cardVerticalPadding = 8;
+  static const double sectionSpacing = 8;
+  static const double itemSpacing = 6;
   static const double compactSpacing = 4;
+  static const double keypadKeyHeight = 48;
+  static const double calculatorKeyHeight = 44;
+  static const double quantityKeypadHeight =
+      4 * keypadKeyHeight + 3 * compactSpacing;
+  static const double calculatorKeypadHeight =
+      5 * calculatorKeyHeight + 4 * compactSpacing;
   static const double mainMenuFontSize = 20;
   static const double secondaryMenuFontSize = 16;
   static const double actionFontSize = 14;
@@ -90,7 +96,10 @@ abstract final class AppTheme {
         color: colors.surfaceContainerLow,
         surfaceTintColor: colors.surface,
         elevation: 0,
-        margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        margin: const EdgeInsets.symmetric(
+          horizontal: compactSpacing,
+          vertical: compactSpacing,
+        ),
         shape: roundedShape,
       ),
       expansionTileTheme: ExpansionTileThemeData(
@@ -137,11 +146,11 @@ abstract final class AppTheme {
         shape: roundedShape,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: cardHorizontalPadding,
-          vertical: itemSpacing,
+          vertical: compactSpacing,
         ),
         minVerticalPadding: cardVerticalPadding,
         dense: false,
-        horizontalTitleGap: 12,
+        horizontalTitleGap: 8,
         minLeadingWidth: 28,
         titleTextStyle: TextStyle(
           color: colors.primary,
@@ -307,10 +316,7 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: colors.surfaceContainerLow,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 10,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         border: OutlineInputBorder(
           borderRadius: radius,
           borderSide: controlBorderSide(colors),

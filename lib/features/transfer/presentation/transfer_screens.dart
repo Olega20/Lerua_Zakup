@@ -340,7 +340,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
             ),
           )
         : ListView(
-            padding: const EdgeInsets.fromLTRB(8, 12, 8, 88),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 72),
             children: [
               if (drafts.isNotEmpty) ...[
                 const Padding(
@@ -1032,6 +1032,11 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       );
     }
     final line = current!;
+    final fieldUnit = line['uom_name_snapshot']?.toString() ?? '';
+    final inlineBaseUnit =
+        line['product_id'] is! int &&
+        fieldUnit.isNotEmpty &&
+        fieldUnit.length <= 6;
     return PopScope(
       canPop: allowPop,
       onPopInvokedWithResult: (didPop, result) {
@@ -1041,18 +1046,34 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
           toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
-              ? 80
+              ? 88
               : 60,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('${index + 1} из ${lines.length}'),
-              Text(
-                '$_organizationName → $_destinationWarehouseName',
-                style: Theme.of(context).textTheme.labelSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Перемещение',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(
+                    '${index + 1} из ${lines.length}',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                ],
+              ),
+              Tooltip(
+                message: '$_organizationName → $_destinationWarehouseName',
+                child: Text(
+                  '$_organizationName → $_destinationWarehouseName',
+                  style: Theme.of(context).textTheme.labelSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
@@ -1138,25 +1159,22 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                       },
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
                       children: [
                         _productLink(
                           line,
                           style: Theme.of(context).textTheme.headlineSmall,
                           textAlign: TextAlign.center,
                         ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '\u0422\u0435\u043a\u0443\u0449\u0435\u0435 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${(line['display_quantity'] ?? line['quantity']) == null || ((line['display_quantity'] ?? line['quantity']) as num) <= 0 ? '\u2014' : _formatQuantity(((line['display_quantity'] ?? line['quantity']) as num).toDouble())} ${line['display_uom_name_snapshot'] ?? line['uom_name_snapshot']}',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 12),
-                        ..._warehouseStockWidgets(
-                          line['product_id'] as int?,
-                          line['uom_name_snapshot'] as String? ?? '',
-                        ),
-                        const SizedBox(height: 16),
+                        if (widget.isCompletedRecord) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            '\u0422\u0435\u043a\u0443\u0449\u0435\u0435 \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${(line['display_quantity'] ?? line['quantity']) == null || ((line['display_quantity'] ?? line['quantity']) as num) <= 0 ? '\u2014' : _formatQuantity(((line['display_quantity'] ?? line['quantity']) as num).toDouble())} ${line['display_uom_name_snapshot'] ?? line['uom_name_snapshot']}',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ],
+                        const SizedBox(height: 6),
                         OutlinedButton.icon(
                           onPressed: saving || leaving
                               ? null
@@ -1168,7 +1186,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                                 : 'Источник: ${line['warehouse_name_snapshot']}',
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 6),
                         TextField(
                           controller: quantityController,
                           focusNode: quantityFocus,
@@ -1179,9 +1197,17 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                           textAlignVertical: TextAlignVertical.center,
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.headlineMedium,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Количество',
-                            border: OutlineInputBorder(),
+                            border: const OutlineInputBorder(),
+                            suffix: inlineBaseUnit
+                                ? Text(
+                                    fieldUnit,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  )
+                                : null,
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -1197,12 +1223,18 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                             selectedUnit: selectedCustomUnit,
                             onChanged: _changeSelectedUnit,
                           )
-                        else
+                        else if (!inlineBaseUnit)
                           Text(
                             line['uom_name_snapshot'] as String? ?? '',
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
+                        const SizedBox(height: 6),
+                        ..._warehouseStockWidgets(
+                          line['product_id'] as int?,
+                          line['uom_name_snapshot'] as String? ?? '',
+                        ),
+                        const SizedBox(height: 6),
                       ],
                     ),
             ),

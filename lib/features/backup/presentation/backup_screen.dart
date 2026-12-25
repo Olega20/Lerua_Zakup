@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/app_theme.dart';
+import '../../../core/formatting/display_format.dart';
+import '../../../core/widgets/screen_notice.dart';
+
 import '../data/backup_service.dart';
 import '../../connectivity/data/api_task_dispatcher.dart';
 import '../../connectivity/domain/api_task.dart';
@@ -19,6 +23,9 @@ class _BackupScreenState extends State<BackupScreen> {
   List<Map<String, dynamic>> backups = [];
   int retentionDays = 30;
   bool busy = false;
+  bool loading = true;
+  bool loaded = false;
+  bool loadFailed = false;
   String table = 'products', format = 'json';
   DateTime? from, to;
 
@@ -47,6 +54,11 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> load() async {
+    if (!mounted) return;
+    setState(() {
+      loading = true;
+      loadFailed = false;
+    });
     try {
       final f = await widget.service.folderUri(),
           l = await widget.service.lastBackupAt(),
@@ -59,14 +71,13 @@ class _BackupScreenState extends State<BackupScreen> {
           count = b.length;
           backups = b;
           retentionDays = retention;
+          loaded = true;
         });
       }
-    } catch (error) {
-      if (mounted) {
-        message(
-          'Не удалось прочитать настройки резервного копирования: $error',
-        );
-      }
+    } catch (_) {
+      if (mounted) setState(() => loadFailed = true);
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
@@ -93,6 +104,8 @@ class _BackupScreenState extends State<BackupScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         title: const Text('Восстановить резервную копию?'),
         content: const Text(
           'Текущая база данных будет заменена выбранной копией. Перед заменой файл проверяется на целостность.',
@@ -103,6 +116,10 @@ class _BackupScreenState extends State<BackupScreen> {
             child: const Text('Отмена'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(c).colorScheme.error,
+              foregroundColor: Theme.of(c).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(c, true),
             child: const Text('Восстановить'),
           ),
@@ -127,210 +144,255 @@ class _BackupScreenState extends State<BackupScreen> {
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(
-      title: const Text('Резервные копии и экспорт'),
+      title: const Text('Копии и экспорт'),
       actions: [
         IconButton(
-          onPressed: busy ? null : load,
+          tooltip: 'Обновить',
+          onPressed: busy || loading ? null : load,
           icon: const Icon(Icons.refresh),
         ),
       ],
     ),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            leading: const Icon(Icons.folder_outlined),
-            title: const Text('Папка резервного копирования'),
-            subtitle: Text(
-              folder == 'app://backups'
-                  ? 'Внутреннее хранилище приложения. Всего: $count'
-                  : 'Выбрана внешняя папка. Всего: $count',
-            ),
-          ),
-        ),
-        OutlinedButton.icon(
-          onPressed: busy
-              ? null
-              : () => run(
-                  widget.service.chooseFolder,
-                  'Папка резервного копирования выбрана',
+    body: !loaded && loading
+        ? const Center(child: CircularProgressIndicator())
+        : !loaded && loadFailed
+        ? ScreenNotice(
+            title: 'Не удалось загрузить резервные копии',
+            description:
+                'Проверьте доступ к локальному хранилищу и повторите попытку.',
+            icon: Icons.error_outline,
+            onRetry: load,
+          )
+        : ListView(
+            padding: const EdgeInsets.all(AppTheme.pageHorizontalPadding),
+            children: [
+              if (busy || loading) const LinearProgressIndicator(),
+              if (loadFailed)
+                ListTile(
+                  title: const Text('Не удалось обновить сведения'),
+                  subtitle: const Text(
+                    'Показаны данные последней успешной загрузки.',
+                  ),
+                  trailing: TextButton(
+                    onPressed: load,
+                    child: const Text('Повторить'),
+                  ),
                 ),
-          icon: const Icon(Icons.folder_open),
-          label: const Text('Выбрать папку'),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            leading: const Icon(Icons.history),
-            title: const Text('Последняя успешная копия'),
-            subtitle: Text(last?.toLocal().toString() ?? 'Ещё не создавалась'),
-          ),
-        ),
-        const SizedBox(height: 8),
-        FilledButton.icon(
-          onPressed: busy || folder == null
-              ? null
-              : () => run(() async {
-                  await widget.service.createBackup();
-                }, 'Резервная копия создана'),
-          icon: const Icon(Icons.backup),
-          label: const Text('Создать резервную копию'),
-        ),
-        OutlinedButton.icon(
-          onPressed: busy ? null : restore,
-          icon: const Icon(Icons.settings_backup_restore),
-          label: const Text('Восстановить из файла'),
-        ),
-        if (backups.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Text('Сохранённые копии', style: Theme.of(c).textTheme.titleLarge),
-          ...backups.map((backup) {
-            final name = backup['name'] as String;
-            final modified = DateTime.fromMillisecondsSinceEpoch(
-              backup['modified'] as int,
-            ).toLocal();
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                leading: const Icon(Icons.insert_drive_file_outlined),
-                title: Text(name, softWrap: true),
-                subtitle: Text(modified.toString()),
-                trailing: IconButton(
-                  tooltip: 'Поделиться',
-                  onPressed: busy
-                      ? null
-                      : () => run(
-                          () => widget.service.shareBackup(
-                            name,
-                            uri: backup['uri'] as String?,
-                          ),
-                          'Открыто меню отправки резервной копии',
-                        ),
-                  icon: const Icon(Icons.share_outlined),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(Icons.folder_outlined),
+                  title: const Text('Папка резервного копирования'),
+                  subtitle: Text(
+                    folder == null
+                        ? 'Папка не выбрана. Всего: $count'
+                        : folder == 'app://backups'
+                        ? 'Внутреннее хранилище приложения. Всего: $count'
+                        : 'Выбрана внешняя папка. Всего: $count',
+                  ),
                 ),
               ),
-            );
-          }),
-        ],
-        const Divider(height: 32),
-        const Divider(height: 32),
-        Text(
-          'Хранение Журнала операций',
-          style: Theme.of(c).textTheme.titleLarge,
-        ),
-        DropdownButtonFormField<int>(
-          itemHeight: null,
-          isExpanded: true,
-          initialValue: retentionDays,
-          decoration: const InputDecoration(labelText: 'Срок хранения'),
-          items: const [
-            DropdownMenuItem(value: 7, child: Text('7 дней')),
-            DropdownMenuItem(value: 30, child: Text('1 месяц')),
-            DropdownMenuItem(value: 60, child: Text('2 месяца')),
-            DropdownMenuItem(value: 90, child: Text('3 месяца')),
-            DropdownMenuItem(value: 180, child: Text('6 месяцев')),
-            DropdownMenuItem(value: 365, child: Text('1 год')),
-          ],
-          onChanged: busy
-              ? null
-              : (value) async {
-                  if (value == null) return;
-                  await widget.service.setJournalRetentionDays(value);
-                  if (mounted) setState(() => retentionDays = value);
-                },
-        ),
-        const Divider(height: 32),
-        Text('Экспорт данных', style: Theme.of(c).textTheme.titleLarge),
-        DropdownButtonFormField<String>(
-          itemHeight: null,
-          isExpanded: true,
-          initialValue: table,
-          decoration: const InputDecoration(labelText: 'Раздел'),
-          items: const [
-            DropdownMenuItem(value: 'products', child: Text('Товары')),
-            DropdownMenuItem(value: 'warehouses', child: Text('Склады')),
-            DropdownMenuItem(
-              value: 'organizations',
-              child: Text('Организации'),
-            ),
-            DropdownMenuItem(value: 'suppliers', child: Text('Поставщики')),
-            DropdownMenuItem(
-              value: 'payment_methods',
-              child: Text('Способы оплаты'),
-            ),
-            DropdownMenuItem(
-              value: 'warehouse_journal_entries',
-              child: Text('Журнал операций'),
-            ),
-            DropdownMenuItem(value: 'api_tasks', child: Text('Задачи API')),
-            DropdownMenuItem(
-              value: 'warehouse_log',
-              child: Text('Диагностический журнал'),
-            ),
-          ],
-          onChanged: (v) => setState(() => table = v ?? 'products'),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            title: const Text('Начало периода'),
-            subtitle: Text(
-              from?.toLocal().toString().split(' ').first ?? 'Без ограничения',
-            ),
-            trailing: IconButton(
-              onPressed: busy ? null : () => pickDate(true),
-              icon: const Icon(Icons.calendar_today),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            title: const Text('Конец периода'),
-            subtitle: Text(
-              to?.toLocal().toString().split(' ').first ?? 'Без ограничения',
-            ),
-            trailing: IconButton(
-              onPressed: busy ? null : () => pickDate(false),
-              icon: const Icon(Icons.calendar_today),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: 'json', label: Text('JSON')),
-            ButtonSegment(value: 'csv', label: Text('CSV')),
-          ],
-          selected: {format},
-          onSelectionChanged: (v) => setState(() => format = v.first),
-        ),
-        FilledButton(
-          onPressed: busy || folder == null
-              ? null
-              : () => run(
-                  () => widget.service.exportData(
-                    table: table,
-                    format: format,
-                    from: from,
-                    to: to,
+              OutlinedButton.icon(
+                onPressed: busy || loading
+                    ? null
+                    : () => run(
+                        widget.service.chooseFolder,
+                        'Папка резервного копирования выбрана',
+                      ),
+                icon: const Icon(Icons.folder_open),
+                label: const Text('Выбрать папку'),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(Icons.history),
+                  title: const Text('Последняя успешная копия'),
+                  subtitle: Text(
+                    last == null
+                        ? 'Ещё не создавалась'
+                        : compactDateTime(last!),
                   ),
-                  'Экспорт сохранён в выбранной папке',
                 ),
-          child: const Text('Экспортировать'),
-        ),
-        if (busy)
-          const Padding(
-            padding: EdgeInsets.only(top: 16),
-            child: LinearProgressIndicator(),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: busy || loading || folder == null
+                    ? null
+                    : () => run(() async {
+                        await widget.service.createBackup();
+                      }, 'Резервная копия создана'),
+                icon: const Icon(Icons.backup),
+                label: const Text('Создать резервную копию'),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy || loading ? null : restore,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Theme.of(c).colorScheme.error,
+                  side: BorderSide(color: Theme.of(c).colorScheme.error),
+                ),
+                icon: const Icon(Icons.settings_backup_restore),
+                label: const Text('Восстановить из файла'),
+              ),
+              if (backups.isNotEmpty) ...[
+                const SizedBox(height: AppTheme.sectionSpacing),
+                Text(
+                  'Сохранённые копии',
+                  style: Theme.of(c).textTheme.titleMedium,
+                ),
+                ...backups.map((backup) {
+                  final name = backup['name'] as String;
+                  final modified = DateTime.fromMillisecondsSinceEpoch(
+                    backup['modified'] as int,
+                  ).toLocal();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      leading: const Icon(Icons.insert_drive_file_outlined),
+                      title: Text(name, softWrap: true),
+                      subtitle: Text(compactDateTime(modified)),
+                      trailing: IconButton(
+                        tooltip: 'Поделиться',
+                        onPressed: busy || loading
+                            ? null
+                            : () => run(
+                                () => widget.service.shareBackup(
+                                  name,
+                                  uri: backup['uri'] as String?,
+                                ),
+                                'Открыто меню отправки резервной копии',
+                              ),
+                        icon: const Icon(Icons.share_outlined),
+                      ),
+                    ),
+                  );
+                }),
+              ],
+              if (backups.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text('Резервных копий пока нет'),
+                ),
+              const Divider(height: 16),
+              Text(
+                'Хранение журнала операций',
+                style: Theme.of(c).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<int>(
+                itemHeight: null,
+                isExpanded: true,
+                initialValue: retentionDays,
+                decoration: const InputDecoration(labelText: 'Срок хранения'),
+                items: const [
+                  DropdownMenuItem(value: 7, child: Text('7 дней')),
+                  DropdownMenuItem(value: 30, child: Text('1 месяц')),
+                  DropdownMenuItem(value: 60, child: Text('2 месяца')),
+                  DropdownMenuItem(value: 90, child: Text('3 месяца')),
+                  DropdownMenuItem(value: 180, child: Text('6 месяцев')),
+                  DropdownMenuItem(value: 365, child: Text('1 год')),
+                ],
+                onChanged: busy || loading
+                    ? null
+                    : (value) async {
+                        if (value == null) return;
+                        await widget.service.setJournalRetentionDays(value);
+                        if (mounted) setState(() => retentionDays = value);
+                      },
+              ),
+              const Divider(height: 16),
+              Text('Экспорт данных', style: Theme.of(c).textTheme.titleMedium),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                itemHeight: null,
+                isExpanded: true,
+                initialValue: table,
+                decoration: const InputDecoration(labelText: 'Раздел'),
+                items: const [
+                  DropdownMenuItem(value: 'products', child: Text('Товары')),
+                  DropdownMenuItem(value: 'warehouses', child: Text('Склады')),
+                  DropdownMenuItem(
+                    value: 'organizations',
+                    child: Text('Организации'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'suppliers',
+                    child: Text('Поставщики'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'payment_methods',
+                    child: Text('Способы оплаты'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'warehouse_journal_entries',
+                    child: Text('Журнал операций'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'api_tasks',
+                    child: Text('Задачи API'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'warehouse_log',
+                    child: Text('Диагностический журнал'),
+                  ),
+                ],
+                onChanged: (v) => setState(() => table = v ?? 'products'),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  title: const Text('Начало периода'),
+                  subtitle: Text(
+                    from?.toLocal().toString().split(' ').first ??
+                        'Без ограничения',
+                  ),
+                  trailing: IconButton(
+                    onPressed: busy || loading ? null : () => pickDate(true),
+                    icon: const Icon(Icons.calendar_today),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  title: const Text('Конец периода'),
+                  subtitle: Text(
+                    to?.toLocal().toString().split(' ').first ??
+                        'Без ограничения',
+                  ),
+                  trailing: IconButton(
+                    onPressed: busy || loading ? null : () => pickDate(false),
+                    icon: const Icon(Icons.calendar_today),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'json', label: Text('JSON')),
+                  ButtonSegment(value: 'csv', label: Text('CSV')),
+                ],
+                selected: {format},
+                onSelectionChanged: (v) => setState(() => format = v.first),
+              ),
+              FilledButton(
+                onPressed: busy || loading || folder == null
+                    ? null
+                    : () => run(
+                        () => widget.service.exportData(
+                          table: table,
+                          format: format,
+                          from: from,
+                          to: to,
+                        ),
+                        'Экспорт сохранён в выбранной папке',
+                      ),
+                child: const Text('Экспортировать'),
+              ),
+            ],
           ),
-      ],
-    ),
   );
 }

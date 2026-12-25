@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/app_theme.dart';
+
 import '../data/reference_data_repository.dart';
 import 'product_inventory_screens.dart';
 import 'reference_card_link.dart';
@@ -383,7 +385,10 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
         if (loading || posting) const LinearProgressIndicator(),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.pageHorizontalPadding,
+              vertical: AppTheme.itemSpacing,
+            ),
             children: [
               ExpansionTile(
                 initiallyExpanded: negative.isNotEmpty,

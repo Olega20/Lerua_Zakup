@@ -112,6 +112,7 @@ void main() {
       await _pumpSeveral(tester);
 
       expect(find.text('1 из 2'), findsOneWidget);
+      expect(find.text('Перемещение'), findsOneWidget);
       expect(find.text('Шуруп UI'), findsOneWidget);
       expect(find.byType(QuantityKeyboard), findsOneWidget);
       expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);

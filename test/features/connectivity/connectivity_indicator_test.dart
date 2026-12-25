@@ -6,6 +6,39 @@ import 'package:lerua_zakup/features/connectivity/domain/api_connection_state.da
 import 'package:lerua_zakup/features/connectivity/presentation/connectivity_indicator.dart';
 
 void main() {
+  testWidgets(
+    'four-state connectivity strip exposes a readable status without extra height',
+    (tester) async {
+      final statuses = StreamController<ApiConnectionState>.broadcast();
+      final handle = tester.ensureSemantics();
+      addTearDown(statuses.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ConnectivityIndicator(statuses: statuses.stream),
+          ),
+        ),
+      );
+      for (final item in [
+        (ApiConnectionState.offline, 'МойСклад: нет соединения'),
+        (ApiConnectionState.checking, 'МойСклад: проверка соединения'),
+        (ApiConnectionState.connected, 'МойСклад: соединение установлено'),
+        (ApiConnectionState.unavailable, 'МойСклад: сервис недоступен'),
+      ]) {
+        statuses.add(item.$1);
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(item.$2), findsOneWidget);
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey('connectivity-indicator')))
+              .height,
+          4,
+        );
+      }
+      handle.dispose();
+    },
+  );
+
   testWidgets('starts red while internet status is not yet confirmed', (
     tester,
   ) async {

@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/app_theme.dart';
+import '../../../core/widgets/screen_notice.dart';
+import '../../../core/formatting/display_format.dart';
+
 import '../data/warehouse_journal_repository.dart';
 import '../../references/data/reference_data_repository.dart';
 import '../../references/presentation/product_inventory_screens.dart';
@@ -76,7 +80,12 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
       builder: (c) => AlertDialog(
         scrollable: true,
         insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-        title: Text(row['summary'] as String, softWrap: true),
+        title: Text(
+          row['summary'] as String,
+          softWrap: true,
+          style: Theme.of(c).textTheme.titleMedium,
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         content: SizedBox(
           width: 400,
           child: Column(
@@ -102,7 +111,7 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
                   child: ListTile(
                     title: Text(event['message'] as String, softWrap: true),
                     subtitle: Text(
-                      '${journalEventLabel(event['event_type'])} • ${DateTime.fromMillisecondsSinceEpoch(event['created_at'] as int).toLocal()}',
+                      '${journalEventLabel(event['event_type'])} • ${compactDateTime(DateTime.fromMillisecondsSinceEpoch(event['created_at'] as int))}',
                       softWrap: true,
                     ),
                   ),
@@ -124,39 +133,31 @@ class _WarehouseJournalScreenState extends State<WarehouseJournalScreen> {
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(
       title: const Text('Журнал операций'),
-      actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))],
+      actions: [
+        IconButton(
+          tooltip: 'Обновить',
+          onPressed: load,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
         : loadError != null
-        ? Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.error_outline, size: 40),
-                  const SizedBox(height: 12),
-                  const Text('Не удалось загрузить журнал операций'),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Не удалось прочитать локальный журнал. Повторите попытку.',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: load,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Повторить'),
-                  ),
-                ],
-              ),
-            ),
+        ? ScreenNotice(
+            title: 'Не удалось загрузить журнал операций',
+            description:
+                'Не удалось прочитать локальный журнал. Повторите попытку.',
+            icon: Icons.error_outline,
+            onRetry: load,
           )
         : rows.isEmpty
         ? const Center(child: Text('Операций пока нет'))
         : ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.pageHorizontalPadding,
+              vertical: AppTheme.itemSpacing,
+            ),
             children: rows
                 .map(
                   (r) => Card(

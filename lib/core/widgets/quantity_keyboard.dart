@@ -11,12 +11,14 @@ class QuantityKeyboard extends StatefulWidget {
     required this.controller,
     required this.onChanged,
     this.enabled = true,
-    this.height = 276,
+    this.onModeChanged,
+    this.height = AppTheme.quantityKeypadHeight,
   });
 
   final TextEditingController controller;
   final VoidCallback onChanged;
   final bool enabled;
+  final ValueChanged<bool>? onModeChanged;
   final double height;
 
   @override
@@ -163,24 +165,34 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
         screen.width < 355 ||
         MediaQuery.textScalerOf(context).scale(14) > 18;
     return SizedBox(
-      height: compact ? widget.height.clamp(0.0, 226.0) : widget.height,
+      height: _calculatorMode ? AppTheme.calculatorKeypadHeight : widget.height,
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 16),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : AppTheme.pageHorizontalPadding,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconButton(
-              tooltip: _calculatorMode
-                  ? 'Обычная клавиатура'
-                  : 'Открыть калькулятор',
-              visualDensity: VisualDensity.compact,
-              onPressed: widget.enabled
-                  ? () => setState(() => _calculatorMode = !_calculatorMode)
-                  : null,
-              icon: Icon(
-                _calculatorMode
-                    ? Icons.keyboard_alt_outlined
-                    : Icons.calculate_outlined,
+            SizedBox(
+              width: 48,
+              height: 48,
+              child: IconButton(
+                tooltip: _calculatorMode
+                    ? 'Обычная клавиатура'
+                    : 'Открыть калькулятор',
+                visualDensity: VisualDensity.standard,
+                style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: widget.enabled
+                    ? () {
+                        setState(() => _calculatorMode = !_calculatorMode);
+                        widget.onModeChanged?.call(_calculatorMode);
+                      }
+                    : null,
+                icon: Icon(
+                  _calculatorMode
+                      ? Icons.keyboard_alt_outlined
+                      : Icons.calculate_outlined,
+                ),
               ),
             ),
             const SizedBox(width: 4),
@@ -189,7 +201,7 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
                 builder: (context, constraints) {
                   final columns = _calculatorMode ? 4 : 3;
                   final rows = (keys.length / columns).ceil();
-                  final spacing = compact ? 4.0 : 6.0;
+                  const spacing = AppTheme.compactSpacing;
                   final cellWidth =
                       (constraints.maxWidth - spacing * (columns - 1)) /
                       columns;
@@ -203,35 +215,7 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
                     childAspectRatio: aspectRatio,
                     mainAxisSpacing: spacing,
                     crossAxisSpacing: spacing,
-                    children: [
-                      for (final key in keys)
-                        FilledButton.tonal(
-                          onPressed: widget.enabled ? () => _press(key) : null,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.controlSurfaceColor(
-                              colors,
-                            ),
-                            foregroundColor: colors.primary,
-                            side: AppTheme.controlBorderSide(colors),
-                            shape: AppTheme.controlShape(colors),
-                            padding: EdgeInsets.zero,
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              key,
-                              style: TextStyle(
-                                fontSize: key.length > 1
-                                    ? AppTheme.keypadOperatorFontSize
-                                    : AppTheme.keypadKeyFontSize,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+                    children: [for (final key in keys) _keyButton(key, colors)],
                   );
                 },
               ),
@@ -240,6 +224,52 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
         ),
       ),
     );
+  }
+
+  Widget _keyButton(String key, ColorScheme colors) {
+    final button = FilledButton.tonal(
+      onPressed: widget.enabled ? () => _press(key) : null,
+      style: FilledButton.styleFrom(
+        backgroundColor: AppTheme.controlSurfaceColor(colors),
+        foregroundColor: colors.primary,
+        side: AppTheme.controlBorderSide(colors),
+        shape: AppTheme.controlShape(colors),
+        padding: EdgeInsets.zero,
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: key == '⌫'
+          ? const Icon(
+              Icons.backspace_outlined,
+              size: 22,
+              semanticLabel: 'Удалить символ',
+            )
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                key,
+                style: TextStyle(
+                  fontSize: key.length > 1
+                      ? AppTheme.keypadOperatorFontSize
+                      : AppTheme.keypadKeyFontSize,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+    );
+    final tooltip = switch (key) {
+      '⌫' => 'Удалить символ',
+      'C' => 'Очистить',
+      '=' => 'Вычислить',
+      _ => null,
+    };
+    return tooltip == null
+        ? button
+        : Tooltip(
+            message: tooltip,
+            excludeFromSemantics: key == '⌫',
+            child: button,
+          );
   }
 }
 

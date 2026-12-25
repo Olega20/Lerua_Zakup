@@ -155,6 +155,11 @@ void main() {
 
       await tester.tap(find.byTooltip('Список товаров'));
       await tester.pump();
+      // A pinned keyboard must reserve space rather than cover the list.
+      expect(
+        tester.getRect(find.byType(ListView)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(TextField)).top),
+      );
       expect(find.text('Гайка UI'), findsOneWidget);
       expect(find.byType(QuantityKeyboard), findsOneWidget);
 

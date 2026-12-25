@@ -81,6 +81,7 @@ void main() {
       expect((decoration.border! as Border).top.width, 1);
     }
     expect(find.byIcon(Icons.expand_more), findsOneWidget);
+    expect(find.text('Календарь'), findsOneWidget);
     final weekTop = tester.getTopLeft(find.byType(WeekStrip)).dy;
     final firstButtonTop = tester.getTopLeft(find.text('Закупка')).dy;
     expect(firstButtonTop, greaterThan(weekTop));

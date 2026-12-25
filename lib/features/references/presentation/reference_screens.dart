@@ -6,6 +6,9 @@ import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/app_theme.dart';
+import '../../../core/widgets/info_tag.dart';
+import '../../../core/widgets/screen_notice.dart';
+import '../../../core/formatting/display_format.dart';
 import '../../../core/widgets/app_menu_item.dart';
 
 import '../../connectivity/data/api_task_dispatcher.dart';
@@ -59,7 +62,10 @@ class OtherActionsScreen extends StatelessWidget {
           baseFontSize: AppTheme.secondaryMenuFontSize,
         );
         return ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTheme.pageHorizontalPadding,
+            vertical: AppTheme.itemSpacing,
+          ),
           children: [
             _entry(
               c,
@@ -210,13 +216,7 @@ String _catalogStatusLabel(String status) => switch (status) {
   _ => 'Нераспределённые',
 };
 
-Widget _catalogStatusChip(String label) => FilterChip(
-  visualDensity: VisualDensity.compact,
-  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  label: Text(label),
-  selected: true,
-  onSelected: null,
-);
+Widget _catalogStatusChip(String label) => InfoTag(label);
 
 class ProductCatalogScreen extends StatefulWidget {
   const ProductCatalogScreen({
@@ -239,6 +239,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   String? filter;
   String? operationFilter;
   bool loading = true;
+  bool loadFailed = false;
   DateTime? last;
   @override
   void initState() {
@@ -247,6 +248,12 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   }
 
   Future<void> load() async {
+    if (mounted) {
+      setState(() {
+        loading = true;
+        loadFailed = false;
+      });
+    }
     try {
       final r = await widget.repository.products(
         search: search,
@@ -294,7 +301,12 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
         }
       }
     } catch (_) {
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() {
+          loading = false;
+          loadFailed = true;
+        });
+      }
     }
   }
 
@@ -346,7 +358,11 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   Widget section(String status) {
     final items = rows.where((r) => r['relevance_status'] == status).toList();
     return ExpansionTile(
-      title: Text(label(status)),
+      title: Text(
+        label(status),
+        softWrap: true,
+        style: Theme.of(context).textTheme.titleSmall,
+      ),
       trailing: Text('${counts[status] ?? 0}'),
       initiallyExpanded: status == 'unassigned',
       children: items.map((r) {
@@ -378,11 +394,6 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                   spacing: 6,
                   runSpacing: 4,
                   children: [
-                    _catalogStatusChip(
-                      _catalogStatusLabel(
-                        r['relevance_status']?.toString() ?? 'unassigned',
-                      ),
-                    ),
                     if (r['is_purchase'] == 1) _catalogStatusChip('Закупка'),
                     if (r['is_order'] == 1) _catalogStatusChip('Заказ'),
                     if (r['is_transfer'] == 1)
@@ -441,7 +452,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(
-      title: Text(widget.archived ? 'Архив товаров' : 'Актуальные товары'),
+      title: Text(widget.archived ? 'Архив' : 'Товары'),
       actions: [
         if (!widget.archived)
           IconButton(
@@ -469,7 +480,10 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
         if (last != null && !widget.archived)
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Text('Последнее обновление: ${last!.toLocal()}'),
+            child: Text(
+              'Обновлено: ${compactDateTime(last!)}',
+              style: Theme.of(c).textTheme.bodySmall,
+            ),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
@@ -478,7 +492,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
               TextField(
                 decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.search),
-                  hintText: 'Поиск по названию',
+                  hintText: 'Название товара',
                 ),
                 onChanged: (v) {
                   search = v;
@@ -486,71 +500,116 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                 },
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String?>(
-                      itemHeight: null,
-                      initialValue: filter,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Статус'),
-                      items: const [
-                        DropdownMenuItem(value: null, child: Text('Все')),
-                        DropdownMenuItem(
-                          value: 'unassigned',
-                          child: Text('Не распределено'),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final vertical =
+                      constraints.maxWidth < 380 &&
+                      MediaQuery.textScalerOf(context).scale(14) > 17;
+                  return Flex(
+                    direction: vertical ? Axis.vertical : Axis.horizontal,
+                    crossAxisAlignment: vertical
+                        ? CrossAxisAlignment.stretch
+                        : CrossAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        flex: vertical ? 0 : 1,
+                        fit: FlexFit.tight,
+                        child: DropdownButtonFormField<String?>(
+                          itemHeight: null,
+                          initialValue: filter,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Статус',
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: null, child: Text('Все')),
+                            DropdownMenuItem(
+                              value: 'unassigned',
+                              child: Text('Не распределено'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'relevant',
+                              child: Text('Актуальные'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'irrelevant',
+                              child: Text('Не актуальные'),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            setState(() => filter = v);
+                            load();
+                          },
                         ),
-                        DropdownMenuItem(
-                          value: 'relevant',
-                          child: Text('Актуальные'),
+                      ),
+                      const SizedBox(width: 8, height: 6),
+                      Flexible(
+                        flex: vertical ? 0 : 1,
+                        fit: FlexFit.tight,
+                        child: DropdownButtonFormField<String?>(
+                          itemHeight: null,
+                          initialValue: operationFilter,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Операция',
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: null, child: Text('Все')),
+                            DropdownMenuItem(
+                              value: 'purchase',
+                              child: Text('Закупка'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'order',
+                              child: Text('Заказ'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'transfer',
+                              child: Text('Перемещение'),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            setState(() => operationFilter = v);
+                            load();
+                          },
                         ),
-                        DropdownMenuItem(
-                          value: 'irrelevant',
-                          child: Text('Не актуальные'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        setState(() => filter = v);
-                        load();
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: DropdownButtonFormField<String?>(
-                      itemHeight: null,
-                      initialValue: operationFilter,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Операция'),
-                      items: const [
-                        DropdownMenuItem(value: null, child: Text('Все')),
-                        DropdownMenuItem(
-                          value: 'purchase',
-                          child: Text('Закупка'),
-                        ),
-                        DropdownMenuItem(value: 'order', child: Text('Заказ')),
-                        DropdownMenuItem(
-                          value: 'transfer',
-                          child: Text('Перемещение'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        setState(() => operationFilter = v);
-                        load();
-                      },
-                    ),
-                  ),
-                ],
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
           ),
         ),
         if (loading) const LinearProgressIndicator(),
+        if (loadFailed && rows.isNotEmpty)
+          ListTile(
+            title: const Text('Не удалось обновить товары'),
+            subtitle: const Text(
+              'Показаны данные последней успешной загрузки.',
+            ),
+            trailing: TextButton(
+              onPressed: load,
+              child: const Text('Повторить'),
+            ),
+          ),
         Expanded(
-          child: rows.isEmpty && !loading
+          child: loadFailed && rows.isEmpty
+              ? ScreenNotice(
+                  title: 'Не удалось загрузить товары',
+                  icon: Icons.error_outline,
+                  onRetry: load,
+                )
+              : rows.isEmpty && !loading
               ? const Center(child: Text('Товаров нет'))
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppTheme.pageHorizontalPadding,
+                    8,
+                    AppTheme.pageHorizontalPadding,
+                    12,
+                  ),
                   children: widget.archived
                       ? rows
                             .map(
@@ -679,10 +738,11 @@ class _ProductReviewScreenState extends State<ProductReviewScreen> {
         children: [
           ReferenceCardLink(
             r['name']?.toString() ?? '\u0422\u043e\u0432\u0430\u0440 \u0431\u0435\u0437 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u044f',
-            style: Theme.of(c).textTheme.headlineSmall,
+            style: Theme.of(c).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.w600),
             onTap: saving ? null : _openCard,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Text('Поставщик: ${r['supplier_name'] ?? 'Не назначен'}'),
           ProductWarehouseOverview(
             rows: widget.warehouseOverview[r['id'] as int] ?? const [],
@@ -954,7 +1014,10 @@ class _StorageLocationsScreenState extends State<StorageLocationsScreen> {
         final r = rows[index];
         return Card(
           key: ValueKey(r['id']),
-          margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          margin: const EdgeInsets.symmetric(
+            horizontal: AppTheme.itemSpacing,
+            vertical: AppTheme.compactSpacing,
+          ),
           child: ListTile(
             leading: const Icon(Icons.drag_handle),
             title: Text(r['name'] as String),
@@ -1178,6 +1241,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
   List<Map<String, Object?>> local = [];
   Map<String, Map<String, Object?>> _localByMoyskladId = {};
   bool current = true, busy = false;
+  bool localLoading = true, localFailed = false, searchFailed = false;
   Timer? _searchTimer;
   int _searchGeneration = 0;
   @override
@@ -1188,16 +1252,32 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
 
   Future<void> load() async {
     final selectedStatus = current;
-    final currentRows = await widget.repository.suppliers(status: 'current');
-    final otherRows = await widget.repository.suppliers(status: 'other');
-    if (!mounted || selectedStatus != current) return;
-    setState(() {
-      local = current ? currentRows : otherRows;
-      _localByMoyskladId = {
-        for (final supplier in [...currentRows, ...otherRows])
-          supplier['moysklad_id'].toString(): supplier,
-      };
-    });
+    if (mounted) {
+      setState(() {
+        localLoading = true;
+        localFailed = false;
+      });
+    }
+    try {
+      final currentRows = await widget.repository.suppliers(status: 'current');
+      final otherRows = await widget.repository.suppliers(status: 'other');
+      if (!mounted || selectedStatus != current) return;
+      setState(() {
+        local = current ? currentRows : otherRows;
+        _localByMoyskladId = {
+          for (final supplier in [...currentRows, ...otherRows])
+            supplier['moysklad_id'].toString(): supplier,
+        };
+        localLoading = false;
+      });
+    } catch (_) {
+      if (mounted && selectedStatus == current) {
+        setState(() {
+          localFailed = true;
+          localLoading = false;
+        });
+      }
+    }
   }
 
   void search(String q) {
@@ -1207,12 +1287,14 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
       setState(() {
         remote = [];
         busy = false;
+        searchFailed = false;
       });
       return;
     }
     setState(() {
       remote = [];
       busy = true;
+      searchFailed = false;
     });
     _searchTimer = Timer(const Duration(milliseconds: 500), () async {
       try {
@@ -1222,13 +1304,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
         }
       } catch (_) {
         if (mounted && generation == _searchGeneration) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                '\u041f\u043e\u0438\u0441\u043a \u043d\u0435 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d',
-              ),
-            ),
-          );
+          setState(() => searchFailed = true);
         }
       } finally {
         if (mounted && generation == _searchGeneration) {
@@ -1322,21 +1398,22 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
 
   Widget _supplierTile(Map<String, Object?> supplier, VoidCallback onTap) {
     final phone = supplier['phone']?.toString();
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      child: Card(
-        child: ListTile(
-          title: Text(supplier['name']?.toString() ?? ''),
-          subtitle: _supplierInfo(supplier),
-          trailing: IconButton(
-            tooltip: 'Позвонить поставщику',
-            onPressed: phone == null || phone.trim().isEmpty
-                ? null
-                : () => _callSupplier(phone),
-            icon: const Icon(Icons.call_outlined),
-          ),
-          onTap: onTap,
+    return Card(
+      margin: const EdgeInsets.symmetric(
+        horizontal: 0,
+        vertical: AppTheme.compactSpacing,
+      ),
+      child: ListTile(
+        title: Text(supplier['name']?.toString() ?? ''),
+        subtitle: _supplierInfo(supplier),
+        trailing: IconButton(
+          tooltip: 'Позвонить поставщику',
+          onPressed: phone == null || phone.trim().isEmpty
+              ? null
+              : () => _callSupplier(phone),
+          icon: const Icon(Icons.call_outlined),
         ),
+        onTap: onTap,
       ),
     );
   }
@@ -1350,9 +1427,16 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
           padding: const EdgeInsets.all(12),
           child: TextField(
             controller: ctl,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Поиск от двух символов',
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: MediaQuery.textScalerOf(c).scale(14) > 17
+                  ? 'Поиск'
+                  : 'Поиск: 2+ символа',
+              helperText:
+                  MediaQuery.textScalerOf(c).scale(14) > 17 &&
+                      ctl.text.trim().length < 2
+                  ? 'От 2 символов'
+                  : null,
             ),
             onChanged: search,
           ),
@@ -1361,6 +1445,14 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
           Expanded(
             child: busy
                 ? const Center(child: CircularProgressIndicator())
+                : searchFailed
+                ? ScreenNotice(
+                    title: 'Не удалось выполнить поиск',
+                    icon: Icons.error_outline,
+                    onRetry: () => search(ctl.text),
+                  )
+                : remote.isEmpty
+                ? const Center(child: Text('Поставщики не найдены'))
                 : ListView(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -1380,25 +1472,57 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
           Padding(
             padding: const EdgeInsets.all(8),
             child: SegmentedButton<bool>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: true, label: Text('Актуальные')),
                 ButtonSegment(value: false, label: Text('Прочие')),
               ],
               selected: {current},
               onSelectionChanged: (v) {
-                setState(() => current = v.first);
+                setState(() {
+                  current = v.first;
+                  local = [];
+                });
                 load();
               },
             ),
           ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              children: [
-                for (final supplier in local)
-                  _supplierTile(supplier, () => openLocal(supplier)),
-              ],
+          if (localLoading && local.isNotEmpty) const LinearProgressIndicator(),
+          if (localFailed && local.isNotEmpty)
+            ListTile(
+              title: const Text('Не удалось обновить поставщиков'),
+              trailing: TextButton(
+                onPressed: load,
+                child: const Text('Повторить'),
+              ),
             ),
+          Expanded(
+            child: localLoading && local.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : localFailed && local.isEmpty
+                ? ScreenNotice(
+                    title: 'Не удалось загрузить поставщиков',
+                    icon: Icons.error_outline,
+                    onRetry: load,
+                  )
+                : local.isEmpty
+                ? Center(
+                    child: Text(
+                      current
+                          ? 'Нет актуальных поставщиков'
+                          : 'Нет прочих поставщиков',
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    children: [
+                      for (final supplier in local)
+                        _supplierTile(supplier, () => openLocal(supplier)),
+                    ],
+                  ),
           ),
         ],
       ],
@@ -1445,6 +1569,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
   int _pendingWrites = 0;
   bool _returning = false;
   bool _allowPop = false;
+  bool loadFailed = false;
 
   Future<void> _save(Future<void> Function() write) {
     if (_pendingWrites++ == 0) setState(() {});
@@ -1493,15 +1618,20 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
   }
 
   Future<void> load() async {
-    final m = await widget.repository.paymentMethods(),
-        d = await widget.repository.supplierPaymentDetails(
-          widget.supplier['id'] as int,
-        );
-    if (mounted) {
-      setState(() {
-        methods = m;
-        details = d;
-      });
+    try {
+      final m = await widget.repository.paymentMethods(),
+          d = await widget.repository.supplierPaymentDetails(
+            widget.supplier['id'] as int,
+          );
+      if (mounted) {
+        setState(() {
+          methods = m;
+          details = d;
+          loadFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => loadFailed = true);
     }
   }
 
@@ -1629,7 +1759,15 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
         if (!didPop) unawaited(_finish());
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Карточка поставщика')),
+        appBar: AppBar(
+          toolbarHeight: MediaQuery.textScalerOf(c).scale(16) > 20 ? 80 : 56,
+          title: Text(
+            'Карточка поставщика',
+            softWrap: true,
+            maxLines: 2,
+            style: Theme.of(c).textTheme.titleMedium,
+          ),
+        ),
         body: IgnorePointer(
           ignoring: _returning,
           child: LayoutBuilder(
@@ -1639,15 +1777,26 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(AppTheme.pageHorizontalPadding),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (loadFailed)
+                        ListTile(
+                          title: const Text(
+                            'Не удалось загрузить данные поставщика',
+                          ),
+                          trailing: TextButton(
+                            onPressed: load,
+                            child: const Text('Повторить'),
+                          ),
+                        ),
                       Text(
                         widget.supplier['name'] as String,
-                        style: Theme.of(c).textTheme.headlineSmall,
+                        style: Theme.of(c).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
                       TextField(
                         controller: phoneController,
                         keyboardType: TextInputType.phone,
@@ -1667,7 +1816,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                         isExpanded: true,
                         initialValue: preferredContactMethod,
                         decoration: const InputDecoration(
-                          labelText: 'Предпочтительный способ связи',
+                          labelText: 'Способ связи',
                         ),
                         items: const [
                           DropdownMenuItem(
@@ -1686,7 +1835,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                           await _saveContact(method: value);
                         },
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: AppTheme.sectionSpacing),
                       Text(
                         'Указывать в заявке',
                         style: Theme.of(c).textTheme.titleMedium,
@@ -1730,7 +1879,7 @@ class _SupplierCardScreenState extends State<SupplierCardScreen> {
                           },
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: AppTheme.sectionSpacing),
                       DropdownButtonFormField<String>(
                         itemHeight: null,
                         isExpanded: true,

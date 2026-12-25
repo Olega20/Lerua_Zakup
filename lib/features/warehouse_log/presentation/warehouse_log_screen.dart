@@ -1,4 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../app/app_theme.dart';
+import '../../../core/widgets/screen_notice.dart';
+import '../../../core/formatting/display_format.dart';
+
 import 'package:flutter/services.dart';
 
 import '../data/warehouse_log_repository.dart';
@@ -49,6 +54,8 @@ class _WarehouseLogScreenState extends State<WarehouseLogScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         title: const Text('Очистить журнал?'),
         content: const Text('Все диагностические записи будут удалены.'),
         actions: [
@@ -78,10 +85,10 @@ class _WarehouseLogScreenState extends State<WarehouseLogScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(warehouseLogEventLabel(entry.type)),
-        content: SingleChildScrollView(
-          child: SelectableText(entry.toSafeText()),
-        ),
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        title: Text(warehouseLogEventLabel(entry.type), softWrap: true),
+        content: SelectableText(entry.toSafeText()),
         actions: [
           TextButton(
             onPressed: () async {
@@ -106,12 +113,6 @@ class _WarehouseLogScreenState extends State<WarehouseLogScreen> {
       ..showSnackBar(SnackBar(content: Text(value)));
   }
 
-  String _formatTime(DateTime value) {
-    final date = value.toLocal();
-    return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}  '
-        '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-  }
-
   Color _levelColor(BuildContext context, WarehouseLogLevel level) {
     final scheme = Theme.of(context).colorScheme;
     return switch (level) {
@@ -133,6 +134,9 @@ class _WarehouseLogScreenState extends State<WarehouseLogScreen> {
         ),
         IconButton(
           tooltip: 'Очистить журнал',
+          style: IconButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+          ),
           onPressed: _entries.isEmpty || _loading ? null : _clear,
           icon: const Icon(Icons.delete_outline),
         ),
@@ -141,22 +145,20 @@ class _WarehouseLogScreenState extends State<WarehouseLogScreen> {
     body: _loading
         ? const Center(child: CircularProgressIndicator())
         : _failed
-        ? Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Не удалось загрузить журнал'),
-                const SizedBox(height: 8),
-                FilledButton(onPressed: _load, child: const Text('Повторить')),
-              ],
-            ),
+        ? ScreenNotice(
+            title: 'Не удалось загрузить журнал',
+            icon: Icons.error_outline,
+            onRetry: _load,
           )
         : _entries.isEmpty
         ? const Center(child: Text('Журнал пока пуст'))
         : RefreshIndicator(
             onRefresh: _load,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.pageHorizontalPadding,
+                vertical: AppTheme.itemSpacing,
+              ),
               physics: const AlwaysScrollableScrollPhysics(),
               itemCount: _entries.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),
@@ -169,12 +171,21 @@ class _WarehouseLogScreenState extends State<WarehouseLogScreen> {
                     WarehouseLogLevel.error => Icons.error_outline,
                   }, color: _levelColor(context, entry.level)),
                   title: Text(warehouseLogEventLabel(entry.type)),
-                  subtitle: Text(
-                    '${_formatTime(entry.timestamp)}\n${entry.description}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        compactDateTime(entry.timestamp),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      Text(
+                        entry.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
+                      ),
+                    ],
                   ),
-                  isThreeLine: true,
                   onTap: () => _showDetails(entry),
                 );
               },

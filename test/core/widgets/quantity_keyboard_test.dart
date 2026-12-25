@@ -4,6 +4,62 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lerua_zakup/core/widgets/quantity_keyboard.dart';
 
 void main() {
+  for (final size in [const Size(320, 568), const Size(412, 800)]) {
+    testWidgets('compact keypad preserves touch targets at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                QuantityKeyboard(controller: controller, onChanged: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      final keypad = find.byType(QuantityKeyboard);
+      expect(tester.getSize(keypad).height, lessThanOrEqualTo(208));
+      for (final digit in ['7', '0', ',']) {
+        final rect = tester.getRect(find.widgetWithText(FilledButton, digit));
+        expect(rect.height, greaterThanOrEqualTo(48));
+        expect(rect.width, greaterThanOrEqualTo(48));
+      }
+      final mode = find.byTooltip('Открыть калькулятор');
+      expect(tester.getSize(mode).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(mode).height, greaterThanOrEqualTo(48));
+      await tester.tap(find.widgetWithText(FilledButton, '7'));
+      expect(controller.text, '7');
+      final deletion = find.byIcon(Icons.backspace_outlined);
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.ancestor(of: deletion, matching: find.byType(Tooltip)),
+            )
+            .message,
+        'Удалить символ',
+      );
+      expect(tester.widget<Icon>(deletion).semanticLabel, 'Удалить символ');
+      await tester.tap(deletion);
+      expect(controller.text, isEmpty);
+      await tester.tap(find.byIcon(Icons.calculate_outlined));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(keypad).height, lessThanOrEqualTo(240));
+      for (final key in ['7', '0', '=']) {
+        final rect = tester.getRect(find.widgetWithText(FilledButton, key));
+        expect(rect.height, greaterThanOrEqualTo(44));
+        expect(rect.width, greaterThanOrEqualTo(44));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('inserts decimal separator at the cursor in a later operand', (
     tester,
   ) async {

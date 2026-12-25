@@ -2,18 +2,15 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/app_theme.dart';
+import '../../../core/widgets/info_tag.dart';
+
 import '../data/reference_data_repository.dart';
 import 'reference_card_link.dart';
 import 'reference_screens.dart' show openSupplierDetails;
 import '../../../core/widgets/custom_units.dart';
 
-FilterChip _productMarkerChip(String label) => FilterChip(
-  visualDensity: VisualDensity.compact,
-  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  label: Text(label),
-  selected: true,
-  onSelected: null,
-);
+Widget _productMarkerChip(String label) => InfoTag(label);
 
 /// Compact warehouse breakdown shared by product lists and review screens.
 /// The stock value belongs to the warehouse, not to the local storage location.
@@ -30,11 +27,12 @@ class ProductWarehouseOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (rows.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(top: 4),
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
         child: Text(
           'Остатки по складам не загружены',
-          style: TextStyle(fontSize: 12, color: Colors.grey),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       );
     }
@@ -559,6 +557,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   List<Map<String, Object?>> warehouseOverview = [];
   Map<String, Object?>? supplier;
   bool loading = true;
+  bool loadFailed = false;
   late String currentStatus;
   late bool purchaseMarked;
   late bool orderMarked;
@@ -576,22 +575,32 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
 
   Future<void> load() async {
-    final rows = await widget.repository.productStorageAssignments(
-      widget.product['id'] as int,
-    );
-    final selectedSupplier = await widget.repository.productSupplier(
-      widget.product['id'] as int,
-    );
-    final stockOverview = await widget.repository.productWarehouseOverview([
-      widget.product['id'] as int,
-    ]);
-    if (mounted) {
-      setState(() {
-        assignments = rows;
-        warehouseOverview = stockOverview;
-        supplier = selectedSupplier;
-        loading = false;
-      });
+    try {
+      final rows = await widget.repository.productStorageAssignments(
+        widget.product['id'] as int,
+      );
+      final selectedSupplier = await widget.repository.productSupplier(
+        widget.product['id'] as int,
+      );
+      final stockOverview = await widget.repository.productWarehouseOverview([
+        widget.product['id'] as int,
+      ]);
+      if (mounted) {
+        setState(() {
+          assignments = rows;
+          warehouseOverview = stockOverview;
+          supplier = selectedSupplier;
+          loading = false;
+          loadFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          loading = false;
+          loadFailed = true;
+        });
+      }
     }
   }
 
@@ -699,16 +708,38 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Widget build(BuildContext context) {
     final p = widget.product;
     return Scaffold(
-      appBar: AppBar(title: const Text('Карточка товара')),
+      appBar: AppBar(
+        toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
+            ? 80
+            : 56,
+        title: Text(
+          'Карточка товара',
+          softWrap: true,
+          maxLines: 2,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppTheme.pageHorizontalPadding),
         children: [
           Text(
             p['name'] as String,
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: 8),
-          Text('Общий остаток: ${p['stock']} ${p['uom_name']}'),
+          Text(
+            p['stock'] == null
+                ? 'Общий остаток не загружен'
+                : 'Общий остаток: ${p['stock']} ${p['uom_name'] ?? ''}',
+          ),
+          if (loadFailed)
+            ListTile(
+              title: const Text('Не удалось загрузить данные товара'),
+              trailing: TextButton(
+                onPressed: load,
+                child: const Text('Повторить'),
+              ),
+            ),
           ProductWarehouseOverview(
             rows: warehouseOverview,
             unit: p['uom_name']?.toString() ?? '',
@@ -721,13 +752,15 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             productId: p['id'] as int,
             baseUnit: p['uom_name']?.toString() ?? '\u0448\u0442',
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppTheme.sectionSpacing),
           const Text(
             'Поставщик',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.pageHorizontalPadding,
+            ),
             title: ReferenceCardLink(
               supplier?['name'] as String? ?? 'Не назначен',
               style: !loading && supplier == null

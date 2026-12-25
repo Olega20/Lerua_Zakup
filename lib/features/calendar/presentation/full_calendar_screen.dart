@@ -14,6 +14,9 @@ import '../../references/presentation/product_inventory_screens.dart';
 import '../../references/presentation/reference_screens.dart';
 import '../../references/presentation/reference_card_link.dart';
 import '../../../core/widgets/quantity_keyboard.dart';
+import '../../../app/app_theme.dart';
+import '../../../core/formatting/display_format.dart';
+import '../../../core/widgets/screen_notice.dart';
 
 import '../domain/calendar_date.dart';
 import '../domain/supplier_request_lines.dart';
@@ -122,9 +125,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
 
   Future<void> _reloadOperations() async {
     if (!mounted) return;
-    setState(
-      () => _operations = widget.repository.operationsForDate(_selectedDate),
-    );
+    setState(() {
+      _operations = widget.repository.operationsForDate(_selectedDate);
+    });
   }
 
   Future<void> _addQuickRequest() async {
@@ -832,10 +835,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.hasError) {
-                    return Center(
-                      child: Text(
-                        'Не удалось загрузить календарь: ${snapshot.error}',
-                      ),
+                    return ScreenNotice(
+                      title: 'Не удалось загрузить календарь',
+                      description: 'Записи не изменены. Повторите загрузку.',
+                      icon: Icons.error_outline,
+                      onRetry: _reloadOperations,
                     );
                   }
                   final allLines =
@@ -873,66 +877,62 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                         padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
                         child: LayoutBuilder(
                           builder: (context, constraints) {
-                            final compact =
-                                constraints.maxWidth < 480 ||
+                            final enlarged =
                                 MediaQuery.textScalerOf(context).scale(14) > 17;
+                            final fullDate = _dateLabel(_selectedDate);
+                            final heading = Tooltip(
+                              message: 'План на $fullDate',
+                              child: Text(
+                                !enlarged && constraints.maxWidth < 380
+                                    ? 'План на ${fullDate.substring(0, 5)}'
+                                    : 'План на $fullDate',
+                                softWrap: true,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            );
+                            final export = SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: IconButton(
+                                key: const ValueKey('calendar-export-excel'),
+                                tooltip: 'Выгрузить выбранную дату в Excel',
+                                onPressed: _exportSelectedDateToExcel,
+                                icon: const Icon(Icons.file_download_outlined),
+                              ),
+                            );
+                            final add = FilledButton.icon(
+                              key: const ValueKey('calendar-add-request'),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                              ),
+                              onPressed: widget.referenceRepository == null
+                                  ? null
+                                  : _addQuickRequest,
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('Добавить заявку'),
+                            );
+                            if (enlarged) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  heading,
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      export,
+                                      const SizedBox(width: 6),
+                                      Expanded(child: add),
+                                    ],
+                                  ),
+                                ],
+                              );
+                            }
                             return Row(
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    'План на ' + _dateLabel(_selectedDate),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium,
-                                  ),
-                                ),
-                                if (compact)
-                                  IconButton(
-                                    key: const ValueKey(
-                                      'calendar-export-excel',
-                                    ),
-                                    tooltip: 'Выгрузить выбранную дату в Excel',
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: _exportSelectedDateToExcel,
-                                    icon: const Icon(
-                                      Icons.file_download_outlined,
-                                    ),
-                                  )
-                                else
-                                  TextButton.icon(
-                                    key: const ValueKey(
-                                      'calendar-export-excel',
-                                    ),
-                                    onPressed: _exportSelectedDateToExcel,
-                                    icon: const Icon(
-                                      Icons.file_download_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text('Excel'),
-                                  ),
-                                if (compact)
-                                  IconButton(
-                                    key: const ValueKey('calendar-add-request'),
-                                    tooltip: 'Добавить заявку',
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed:
-                                        widget.referenceRepository == null
-                                        ? null
-                                        : _addQuickRequest,
-                                    icon: const Icon(Icons.add_circle_outline),
-                                  )
-                                else
-                                  TextButton.icon(
-                                    key: const ValueKey('calendar-add-request'),
-                                    onPressed:
-                                        widget.referenceRepository == null
-                                        ? null
-                                        : _addQuickRequest,
-                                    icon: const Icon(Icons.add, size: 18),
-                                    label: const Text('Добавить заявку'),
-                                  ),
+                                Expanded(child: heading),
+                                export,
+                                const SizedBox(width: 4),
+                                Expanded(flex: 2, child: add),
                               ],
                             );
                           },
@@ -1028,7 +1028,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 leading: const Icon(Icons.swap_horiz),
                                 title: Text('Перемещение → $destination'),
                                 subtitle: Text(
-                                  '${transferLines.length} позиций • ${_dateLabel(DateTime.tryParse(first['calendar_date'] as String? ?? '') ?? _selectedDate)}'
+                                  '${transferLines.length} ${_positionWord(transferLines.length)} • ${_dateLabel(DateTime.tryParse(first['calendar_date'] as String? ?? '') ?? _selectedDate)}'
                                   '${organization.isEmpty ? '' : ' • $organization'}',
                                 ),
                                 children: [
@@ -1043,7 +1043,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             'Склад-источник не указан',
                                       ),
                                       subtitle: Text(
-                                        '${source.value.length} позиций',
+                                        '${source.value.length} ${_positionWord(source.value.length)}',
                                       ),
                                       children: [
                                         for (final line in source.value)
@@ -1129,6 +1129,73 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   .putIfAbsent(warehouseKey, () => [])
                                   .add(line);
                             }
+                            final statusLabel =
+                                switch (card['request_status']) {
+                                  'confirmed' => 'Подтверждена',
+                                  'not_confirmed' => 'Не подтверждена',
+                                  _ => 'Не отправлена',
+                                };
+                            final statusColor =
+                                switch (card['request_status']) {
+                                  'confirmed' => Colors.green,
+                                  'not_confirmed' => Colors.amber,
+                                  _ => Colors.red,
+                                };
+                            final statusControl = hasSupplierCard
+                                ? PopupMenuButton<String>(
+                                    tooltip: 'Изменить статус заявки',
+                                    onSelected: (value) =>
+                                        _changeSupplierCardStatus(
+                                          card['supplier_card_id'] as int,
+                                          value,
+                                        ),
+                                    itemBuilder: (context) => const [
+                                      PopupMenuItem(
+                                        value: 'not_sent',
+                                        child: Text('Не отправлена'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'not_confirmed',
+                                        child: Text('Не подтверждена'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'confirmed',
+                                        child: Text('Подтверждена'),
+                                      ),
+                                    ],
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minHeight: 44,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 5,
+                                            backgroundColor: statusColor,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Flexible(
+                                            child: Text(
+                                              statusLabel,
+                                              softWrap: true,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.arrow_drop_down,
+                                            size: 18,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : null;
                             return Card(
                               clipBehavior: Clip.antiAlias,
                               child: ExpansionTile(
@@ -1154,6 +1221,13 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             _callSupplier(phone);
                                           if (action == 'supplier')
                                             _openCalendarSupplier(card);
+                                          if (action == 'split') {
+                                            _splitSupplierCard({
+                                              ...card,
+                                              'warehouse_count':
+                                                  warehouses.length,
+                                            });
+                                          }
                                           if (action == 'delete')
                                             _deleteSupplierCard(
                                               card['supplier_card_id'] as int,
@@ -1189,6 +1263,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               'Выбрать для объединения',
                                             ),
                                           ),
+                                          if (canReceive &&
+                                              warehouses.length > 1)
+                                            const PopupMenuItem(
+                                              value: 'split',
+                                              child: Text(
+                                                'Разбить заявку по складам',
+                                              ),
+                                            ),
                                           const PopupMenuItem(
                                             value: 'delete',
                                             child: Text(
@@ -1200,49 +1282,6 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     const Icon(Icons.expand_more),
                                   ],
                                 ),
-                                leading: hasSupplierCard
-                                    ? PopupMenuButton<String>(
-                                        tooltip: 'Изменить статус заявки',
-                                        onSelected: (value) =>
-                                            _changeSupplierCardStatus(
-                                              card['supplier_card_id'] as int,
-                                              value,
-                                            ),
-                                        itemBuilder: (context) => const [
-                                          PopupMenuItem(
-                                            value: 'not_sent',
-                                            child: Text('Не отправлена'),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'not_confirmed',
-                                            child: Text('Не подтверждена'),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'confirmed',
-                                            child: Text('Подтверждена'),
-                                          ),
-                                        ],
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(8),
-                                          child: CircleAvatar(
-                                            radius: 7,
-                                            backgroundColor:
-                                                switch (card['request_status']) {
-                                                  'confirmed' => Colors.green,
-                                                  'not_confirmed' =>
-                                                    Colors.amber,
-                                                  _ => Colors.red,
-                                                },
-                                          ),
-                                        ),
-                                      )
-                                    : const Padding(
-                                        padding: EdgeInsets.all(8),
-                                        child: CircleAvatar(
-                                          radius: 7,
-                                          backgroundColor: Colors.grey,
-                                        ),
-                                      ),
                                 title: GestureDetector(
                                   onLongPress: hasSupplierCard
                                       ? () => _toggleSupplierCardSelection(
@@ -1283,21 +1322,27 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                     ],
                                   ),
                                 ),
-                                subtitle: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 2,
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      '$productsCount ${_positionWord(productsCount)}',
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 2,
+                                      children: [
+                                        Text(
+                                          '$productsCount ${_positionWord(productsCount)}',
+                                        ),
+                                        Text(
+                                          '${warehouses.length} ${_warehouseWord(warehouses.length)}',
+                                        ),
+                                        Text(
+                                          estimatedCost == null
+                                              ? 'нет оценки'
+                                              : '~${moneyDisplay(_formatMoney(estimatedCost))} ₽',
+                                        ),
+                                      ],
                                     ),
-                                    Text(
-                                      '${warehouses.length} ${_warehouseWord(warehouses.length)}',
-                                    ),
-                                    Text(
-                                      estimatedCost == null
-                                          ? 'нет оценки'
-                                          : '~${_formatMoney(estimatedCost)} ₽',
-                                    ),
+                                    if (statusControl != null) statusControl,
                                   ],
                                 ),
                                 children: [
@@ -1359,22 +1404,6 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               ),
                                             ),
                                           ),
-                                          const SizedBox(width: 8),
-                                          IconButton.filledTonal(
-                                            key: ValueKey(
-                                              'split-request-${card['supplier_card_id']}',
-                                            ),
-                                            tooltip:
-                                                'Разбить заявку по складам',
-                                            onPressed: warehouses.length < 2
-                                                ? null
-                                                : () => _splitSupplierCard({
-                                                    ...card,
-                                                    'warehouse_count':
-                                                        warehouses.length,
-                                                  }),
-                                            icon: const Icon(Icons.call_split),
-                                          ),
                                         ],
                                       ],
                                     ),
@@ -1397,7 +1426,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             'Без склада',
                                       ),
                                       subtitle: Text(
-                                        '${warehouse.value.length} позиций',
+                                        '${warehouse.value.length} ${_positionWord(warehouse.value.length)}',
                                       ),
                                       children: [
                                         const SizedBox(height: 6),
@@ -2140,6 +2169,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   late final List<bool> amountManuallyEdited;
   late final List<bool> useBaseUnitModes;
   late final List<GlobalKey> fieldKeys;
+  late final List<GlobalKey> cardKeys;
+  final ScrollController receiptScrollController = ScrollController();
   int activeIndex = 0;
   bool amountActive = false;
   bool saving = false;
@@ -2195,27 +2226,65 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     amountManuallyEdited = widget.lines
         .map((line) => line['receipt_amount'] != null)
         .toList();
+    cardKeys = List<GlobalKey>.generate(
+      widget.lines.length,
+      (_) => GlobalKey(),
+    );
     fieldKeys = List<GlobalKey>.generate(
       widget.lines.length * 2,
       (_) => GlobalKey(),
     );
+    if (widget.lines.isNotEmpty) {
+      _scheduleFieldReveal(0, false, towardsStart: false, initial: true);
+    }
   }
 
   void _selectField(int index, bool selectAmount) {
+    final previous = activeIndex * 2 + (amountActive ? 1 : 0);
     setState(() {
       activeIndex = index;
       amountActive = selectAmount;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final target =
+    _scheduleFieldReveal(
+      index,
+      selectAmount,
+      towardsStart: index * 2 + (selectAmount ? 1 : 0) < previous,
+    );
+  }
+
+  void _scheduleFieldReveal(
+    int index,
+    bool selectAmount, {
+    required bool towardsStart,
+    bool initial = false,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || activeIndex != index || amountActive != selectAmount) {
+        return;
+      }
+      final field =
           fieldKeys[index * 2 + (selectAmount ? 1 : 0)].currentContext;
-      if (target != null)
-        Scrollable.ensureVisible(
+      final card = cardKeys[index].currentContext;
+      final cardBox = card?.findRenderObject();
+      final wholeCardFits =
+          receiptScrollController.hasClients &&
+          cardBox is RenderBox &&
+          cardBox.hasSize &&
+          cardBox.size.height <=
+              receiptScrollController.position.viewportDimension;
+      final target = wholeCardFits || initial ? card : field;
+      if (target != null) {
+        await Scrollable.ensureVisible(
           target,
           duration: const Duration(milliseconds: 180),
-          alignment: 0.35,
+          alignment: initial ? 0 : 0.35,
+          alignmentPolicy: !wholeCardFits
+              ? ScrollPositionAlignmentPolicy.explicit
+              : towardsStart
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+              : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
         );
+      }
     });
   }
 
@@ -2356,6 +2425,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     for (final controller in amountControllers) {
       controller.dispose();
     }
+    receiptScrollController.dispose();
     super.dispose();
   }
 
@@ -2382,25 +2452,28 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 constraints.maxHeight < 600 ||
                 MediaQuery.textScalerOf(context).scale(14) > 18;
             final verticalFields =
-                constraints.maxWidth < 360 ||
+                constraints.maxWidth < 320 ||
                 MediaQuery.textScalerOf(context).scale(14) > 17;
             return Column(
               children: [
                 Expanded(
                   child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    controller: receiptScrollController,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
                     itemCount: widget.lines.length + 1,
                     itemBuilder: (context, itemIndex) {
                       if (itemIndex == 0)
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               ReferenceCardLink(
                                 first['supplier_name_snapshot']?.toString() ??
                                     'Поставщик',
-                                style: Theme.of(context).textTheme.titleMedium,
-                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.titleSmall,
+                                textAlign: TextAlign.start,
                                 onTap:
                                     saving || widget.referenceRepository == null
                                     ? null
@@ -2411,7 +2484,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                       ),
                               ),
                               Text(
-                                '${widget.lines.length} позиций • $warehouseCount ${_warehouseWord(warehouseCount)}',
+                                '${widget.lines.length} ${_positionWord(widget.lines.length)} • $warehouseCount ${_warehouseWord(warehouseCount)}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],
@@ -2429,11 +2502,58 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                         '')
                               .toString();
                       final active = activeIndex == index;
+                      final metadata = Text(
+                        '${line['warehouse_name_snapshot'] ?? 'Без склада'} • ${_operationLabel(line['operation_type'])}',
+                        softWrap: true,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      );
+                      final toggle = Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: saving
+                                  ? null
+                                  : () => _toggleUnitMode(
+                                      index,
+                                      !useBaseUnitModes[index],
+                                    ),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 48,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    'Основные единицы',
+                                    softWrap: true,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Checkbox(
+                            key: ValueKey('receiving-base-unit-$index'),
+                            value: useBaseUnitModes[index],
+                            onChanged: saving
+                                ? null
+                                : (value) =>
+                                      _toggleUnitMode(index, value ?? false),
+                          ),
+                        ],
+                      );
+
                       return Card(
+                        key: cardKeys[index],
                         clipBehavior: Clip.antiAlias,
-                        margin: const EdgeInsets.symmetric(vertical: 5),
+                        margin: const EdgeInsets.symmetric(vertical: 2),
                         child: Padding(
-                          padding: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -2449,33 +2569,15 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                       ),
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
-                              Row(
-                                children: [
-                                  const Expanded(
-                                    child: Text(
-                                      'Основные единицы',
-                                      softWrap: true,
-                                    ),
-                                  ),
-                                  Checkbox(
-                                    key: ValueKey('receiving-base-unit-$index'),
-                                    value: useBaseUnitModes[index],
-                                    onChanged: saving
-                                        ? null
-                                        : (value) => _toggleUnitMode(
-                                            index,
-                                            value ?? false,
-                                          ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${line['warehouse_name_snapshot'] ?? 'Без склада'} • ${_operationLabel(line['operation_type'])}',
-                                softWrap: true,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              const SizedBox(height: 8),
+                              if (!verticalFields)
+                                Row(
+                                  children: [
+                                    Expanded(child: metadata),
+                                    const SizedBox(width: 4),
+                                    Expanded(child: toggle),
+                                  ],
+                                ),
+                              const SizedBox(height: 4),
                               Flex(
                                 crossAxisAlignment: verticalFields
                                     ? CrossAxisAlignment.stretch
@@ -2497,7 +2599,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                       onTap: () => _selectField(index, false),
                                     ),
                                   ),
-                                  const SizedBox(width: 8, height: 8),
+                                  const SizedBox(width: 6, height: 4),
                                   Flexible(
                                     flex: verticalFields ? 0 : 1,
                                     fit: FlexFit.tight,
@@ -2512,6 +2614,11 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                                   ),
                                 ],
                               ),
+                              if (verticalFields) ...[
+                                const SizedBox(height: 4),
+                                metadata,
+                                toggle,
+                              ],
                             ],
                           ),
                         ),
@@ -2522,59 +2629,90 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 QuantityKeyboard(
                   controller: activeController,
                   enabled: !saving,
-                  height: compactLayout ? 212 : 276,
                   onChanged: _onKeyboardChanged,
+                  onModeChanged: (_) => _scheduleFieldReveal(
+                    activeIndex,
+                    amountActive,
+                    towardsStart: false,
+                  ),
                 ),
                 SafeArea(
                   top: false,
                   child: Padding(
                     padding: compactLayout
                         ? const EdgeInsets.fromLTRB(8, 0, 8, 4)
-                        : const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: TextButton.icon(
-                                onPressed:
-                                    saving ||
-                                        (activeIndex == 0 && !amountActive)
-                                    ? null
-                                    : () => _moveField(-1),
+                        : const EdgeInsets.fromLTRB(8, 4, 8, 6),
+                    child: LayoutBuilder(
+                      builder: (context, actionConstraints) {
+                        final inline =
+                            !saving &&
+                            actionConstraints.maxWidth >= 304 &&
+                            MediaQuery.textScalerOf(context).scale(14) <= 15.4;
+                        final backAction =
+                            saving || (activeIndex == 0 && !amountActive)
+                            ? null
+                            : () => _moveField(-1);
+                        final nextAction =
+                            saving ||
+                                (activeIndex == widget.lines.length - 1 &&
+                                    amountActive)
+                            ? null
+                            : () => _moveField(1);
+                        final back = inline
+                            ? TextButton(
+                                onPressed: backAction,
+                                child: const Text('Назад'),
+                              )
+                            : TextButton.icon(
+                                onPressed: backAction,
                                 icon: const Icon(Icons.chevron_left, size: 18),
                                 label: const Text('Назад'),
-                              ),
-                            ),
-                            SizedBox(width: compactLayout ? 8 : 20),
-                            Expanded(
-                              child: TextButton.icon(
-                                onPressed:
-                                    saving ||
-                                        (activeIndex ==
-                                                widget.lines.length - 1 &&
-                                            amountActive)
-                                    ? null
-                                    : () => _moveField(1),
+                              );
+                        final next = inline
+                            ? TextButton(
+                                onPressed: nextAction,
+                                child: const Text('Далее'),
+                              )
+                            : TextButton.icon(
+                                onPressed: nextAction,
                                 icon: const Icon(Icons.chevron_right, size: 18),
                                 label: const Text('Далее'),
                                 iconAlignment: IconAlignment.end,
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed: saving ? null : _confirm,
-                            child: Text(
-                              saving ? 'Отправка и проверка…' : 'Принять',
-                            ),
+                              );
+                        final confirm = FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
                           ),
-                        ),
-                      ],
+                          onPressed: saving ? null : _confirm,
+                          child: Text(
+                            saving ? 'Отправка и проверка…' : 'Принять запись',
+                          ),
+                        );
+                        if (inline) {
+                          return Row(
+                            children: [
+                              Expanded(child: back),
+                              const SizedBox(width: AppTheme.compactSpacing),
+                              Expanded(child: next),
+                              const SizedBox(width: AppTheme.compactSpacing),
+                              Expanded(flex: 2, child: confirm),
+                            ],
+                          );
+                        }
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: back),
+                                const SizedBox(width: AppTheme.itemSpacing),
+                                Expanded(child: next),
+                              ],
+                            ),
+                            SizedBox(width: double.infinity, child: confirm),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -2606,11 +2744,12 @@ class _ReceivingInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final displayValue = suffix == '₽' ? moneyDisplay(value) : value;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
@@ -2625,7 +2764,11 @@ class _ReceivingInput extends StatelessWidget {
             Text(label, style: Theme.of(context).textTheme.labelSmall),
             const SizedBox(height: 3),
             Text(
-              '$value $suffix',
+              suffix.isEmpty
+                  ? displayValue
+                  : suffix.length > 3
+                  ? '$displayValue · $suffix'
+                  : '$displayValue $suffix',
               softWrap: true,
               style: Theme.of(context).textTheme.titleMedium,
             ),
@@ -2902,10 +3045,10 @@ class _CalendarTotals extends StatelessWidget {
   ) {
     final estimate = _estimateCost(lines);
     final amount = estimate.missingPrices == 0
-        ? _formatMoney(estimate.amount) + ' ₽'
+        ? moneyDisplay(_formatMoney(estimate.amount)) + ' ₽'
         : estimate.amount == 0
         ? 'нет цены по ' + estimate.missingPrices.toString() + ' поз.'
-        : _formatMoney(estimate.amount) +
+        : moneyDisplay(_formatMoney(estimate.amount)) +
               ' ₽ + ' +
               estimate.missingPrices.toString() +
               ' поз. без цены';

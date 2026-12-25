@@ -38,19 +38,19 @@ void main() {
     expect(theme.chipTheme.side, isNotNull);
     expect(theme.segmentedButtonTheme.style?.side, isNotNull);
     expect(AppTheme.borderWidth, 1);
-    expect(AppTheme.pageHorizontalPadding, 16);
-    expect(AppTheme.cardHorizontalPadding, 16);
-    expect(AppTheme.cardVerticalPadding, 12);
-    expect(AppTheme.sectionSpacing, 12);
-    expect(AppTheme.itemSpacing, 8);
+    expect(AppTheme.pageHorizontalPadding, 12);
+    expect(AppTheme.cardHorizontalPadding, 12);
+    expect(AppTheme.cardVerticalPadding, 8);
+    expect(AppTheme.sectionSpacing, 8);
+    expect(AppTheme.itemSpacing, 6);
     expect(AppTheme.compactSpacing, 4);
     expect(
       theme.cardTheme.margin,
-      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
     );
     expect(
       theme.inputDecorationTheme.contentPadding,
-      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     );
     expect(AppTheme.controlRadius, greaterThan(0));
   });

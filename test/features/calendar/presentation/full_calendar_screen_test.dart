@@ -290,7 +290,7 @@ void main() {
         isFalse,
       );
       expect(find.text('40,00 ₽'), findsOneWidget);
-      expect(find.text('Принять'), findsOneWidget);
+      expect(find.text('Принять запись'), findsOneWidget);
       expect(find.text('Назад'), findsOneWidget);
       expect(find.text('Далее'), findsOneWidget);
 
@@ -315,7 +315,7 @@ void main() {
       await tester.pump();
       expect(find.text('123,45 ₽'), findsOneWidget);
 
-      await tester.tap(find.text('Принять'));
+      await tester.tap(find.text('Принять запись'));
       await tester.pumpAndSettle();
 
       expect(submitted, hasLength(2));
@@ -592,7 +592,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(QuantityKeyboard), findsOneWidget);
-      expect(find.text('Принять'), findsOneWidget);
+      expect(find.text('Принять запись'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -723,7 +723,25 @@ void main() {
       await tester.tap(find.text('Основной склад'));
       await tester.pumpAndSettle();
 
-      expect(find.text('2 позиции'), findsOneWidget);
+      // Both the supplier total and its single warehouse have two positions.
+      // Assert each counter in its own context, rather than expecting the
+      // warehouse's previously malformed plural to differ from the total.
+      final supplierCounters = find
+          .ancestor(of: find.text('1 склад'), matching: find.byType(Wrap))
+          .first;
+      expect(
+        find.descendant(of: supplierCounters, matching: find.text('2 позиции')),
+        findsOneWidget,
+      );
+      final warehouseTile = tester.widget<ExpansionTile>(
+        find
+            .ancestor(
+              of: find.text('Основной склад'),
+              matching: find.byType(ExpansionTile),
+            )
+            .first,
+      );
+      expect((warehouseTile.subtitle as Text).data, '2 позиции');
       expect(find.text('3 мешка'), findsOneWidget);
       expect(find.text('Количество: 3 мешка'), findsNothing);
       final productTitle = find.text('Мука');

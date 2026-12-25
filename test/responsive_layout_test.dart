@@ -7,6 +7,81 @@ import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.
 import 'package:lerua_zakup/core/widgets/quantity_keyboard.dart';
 
 void main() {
+  for (final size in [const Size(320, 568), const Size(360, 640)]) {
+    testWidgets('standard receipt shows fields and navigation at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.resetPadding);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      // Ahem is monospace; the Roboto fixture separately validates the full long name at 320dp.
+      final product = size.width == 320
+          ? 'Молоко для капучино'
+          : 'Молоко ультрапастеризованное для приготовления капучино';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: ReceiveGoodsScreen(
+            lines: [
+              {
+                'id': 1,
+                'supplier_name_snapshot': 'Поставщик продуктов для кофейни',
+                'product_name_snapshot': product,
+                'warehouse_name_snapshot': 'Линейная 2К2',
+                'warehouse_moysklad_id_snapshot': 'w',
+                'quantity': 120,
+                'calendar_quantity': 120,
+                'conversion_factor_snapshot': 1,
+                'calendar_uom_name_snapshot': 'упаковка',
+                'uom_name_snapshot': 'шт',
+                'purchase_price_snapshot': size.width == 320
+                    ? 12.34
+                    : 123456.78,
+                'operation_type': 'purchase',
+              },
+            ],
+            onConfirm: ({required items}) async => {'status': 'accepted'},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final keyboard = tester.getRect(find.byType(QuantityKeyboard));
+      for (final label in [
+        product,
+        'Количество',
+        '120 · упаковка',
+        'Общая сумма',
+        size.width == 320 ? '1\u00a0480,80 ₽' : '14\u00a0814\u00a0813,60 ₽',
+      ]) {
+        final rect = tester.getRect(find.text(label));
+        expect(
+          rect.top,
+          greaterThanOrEqualTo(tester.getRect(find.byType(ListView)).top),
+        );
+        expect(rect.bottom, lessThanOrEqualTo(keyboard.top));
+      }
+      final back = tester.getRect(find.text('Назад'));
+      final next = tester.getRect(find.text('Далее'));
+      final confirm = tester.getRect(
+        find.widgetWithText(FilledButton, 'Принять запись'),
+      );
+      expect(confirm.height, greaterThanOrEqualTo(48));
+      expect(back.center.dy, closeTo(next.center.dy, 1));
+      expect(back.center.dy, closeTo(confirm.center.dy, 4));
+      expect(confirm.top, greaterThanOrEqualTo(keyboard.bottom));
+      await tester.scrollUntilVisible(
+        find.text('1 позиция • 1 склад'),
+        -64,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 позиция • 1 склад'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final size in [
     const Size(280, 520),
     const Size(320, 568),
@@ -114,7 +189,7 @@ void main() {
           greaterThanOrEqualTo(tester.getRect(find.byType(ListView)).top),
         );
       }
-      final confirm = tester.getRect(find.text('Принять'));
+      final confirm = tester.getRect(find.text('Принять запись'));
       expect(confirm.top, greaterThanOrEqualTo(keyboard.bottom));
       expect(confirm.bottom, lessThanOrEqualTo(size.height));
       await tester.tap(find.byTooltip('Открыть калькулятор'));

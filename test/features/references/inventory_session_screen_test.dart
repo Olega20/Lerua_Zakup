@@ -99,6 +99,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Товар UI'), findsOneWidget);
+      expect(find.text('Инвентаризация'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(FilledButton, '1').first);
       await tester.pump();

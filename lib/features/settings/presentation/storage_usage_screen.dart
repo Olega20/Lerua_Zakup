@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../app/app_theme.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../connectivity/data/api_task_dispatcher.dart';
@@ -228,11 +231,13 @@ class _StorageUsageScreenState extends State<StorageUsageScreen> {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppTheme.pageHorizontalPadding),
               children: [
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(
+                      AppTheme.cardHorizontalPadding,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

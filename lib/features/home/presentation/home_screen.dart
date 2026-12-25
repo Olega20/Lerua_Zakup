@@ -118,23 +118,33 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
           ),
           const SizedBox(height: 8),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.pageHorizontalPadding,
+            ),
             child: WeekStrip(
               now: widget.now,
               selectedDate: _selectedDate,
               onDateSelected: _selectDate,
             ),
           ),
-          IconButton(
-            key: const ValueKey('expand-calendar'),
-            tooltip: 'Открыть календарь',
-            visualDensity: VisualDensity.compact,
-            onPressed: _openCalendar,
-            icon: const Icon(Icons.expand_more),
+          Tooltip(
+            message: 'Открыть календарь',
+            child: TextButton.icon(
+              key: const ValueKey('expand-calendar'),
+              onPressed: _openCalendar,
+              icon: const Icon(Icons.expand_more),
+              iconAlignment: IconAlignment.end,
+              label: const Text('Календарь'),
+            ),
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+              padding: const EdgeInsets.fromLTRB(
+                AppTheme.pageHorizontalPadding,
+                2,
+                AppTheme.pageHorizontalPadding,
+                8,
+              ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final menuFontSize = AppMenuItem.fitFontSize(

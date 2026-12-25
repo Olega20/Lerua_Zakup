@@ -189,6 +189,8 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
     final result = await showDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         title: const Text(
           '\u041a\u043e\u044d\u0444\u0444\u0438\u0446\u0438\u0435\u043d\u0442 \u043f\u0435\u0440\u0435\u0441\u0447\u0451\u0442\u0430',
         ),
@@ -239,6 +241,8 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
     final data = await showDialog<Map<String, Object?>>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         title: const Text(
           '\u041d\u043e\u0432\u0430\u044f \u0435\u0434\u0438\u043d\u0438\u0446\u0430 \u0438\u0437\u043c\u0435\u0440\u0435\u043d\u0438\u044f',
         ),
@@ -468,6 +472,8 @@ class _ProductCustomUnitsEditorState extends State<ProductCustomUnitsEditor> {
     final data = await showDialog<Map<String, Object?>>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         title: const Text(
           '\u041d\u043e\u0432\u0430\u044f \u0435\u0434\u0438\u043d\u0438\u0446\u0430 \u0438\u0437\u043c\u0435\u0440\u0435\u043d\u0438\u044f',
         ),
@@ -532,6 +538,8 @@ class _ProductCustomUnitsEditorState extends State<ProductCustomUnitsEditor> {
     final v = await showDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         title: Text(
           '\u0415\u0434\u0438\u043d\u0438\u0446\u0430 \u00ab${u['name']}\u00bb',
         ),

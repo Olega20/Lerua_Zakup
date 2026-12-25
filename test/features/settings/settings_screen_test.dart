@@ -197,6 +197,17 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  testWidgets('selected theme uses readable onPrimary foreground', (
+    tester,
+  ) async {
+    preferences.theme = ThemeMode.light;
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final theme = Theme.of(tester.element(find.text('Светлая')));
+    final selected = tester.widget<Text>(find.text('Светлая'));
+    expect(selected.style?.color, theme.colorScheme.onPrimary);
+  });
+
   testWidgets('shows three separate theme buttons and applies selection', (
     tester,
   ) async {
@@ -243,7 +254,8 @@ void main() {
     final tile = tester.widget<ListTile>(
       find.byKey(const ValueKey('primary-color-setting')),
     );
-    expect(tile.contentPadding, const EdgeInsets.symmetric(horizontal: 16));
+    // Compact global page spacing is 12dp; the framed row still has inner padding.
+    expect(tile.contentPadding, const EdgeInsets.symmetric(horizontal: 12));
   });
 
   testWidgets('shows the saved default SMS SIM in settings', (tester) async {
@@ -317,7 +329,7 @@ void main() {
       find.byKey(const ValueKey('api-token-field')),
       'secret token',
     );
-    await tester.tap(find.text('Сохранить'));
+    await tester.tap(find.text('Сохранить токен'));
     await tester.pumpAndSettle();
 
     expect(secure.token, 'secrettoken');
@@ -335,7 +347,7 @@ void main() {
   testWidgets('empty token is not saved', (tester) async {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Сохранить'));
+    await tester.tap(find.text('Сохранить токен'));
     await tester.pumpAndSettle();
     expect(secure.token, isNull);
     expect(
@@ -472,7 +484,7 @@ void main() {
         find.byKey(const ValueKey('api-token-field')),
         'private',
       );
-      await tester.tap(find.text('Сохранить'));
+      await tester.tap(find.text('Сохранить токен'));
       await tester.pumpAndSettle();
       final field = tester.widget<TextField>(
         find.byKey(const ValueKey('api-token-field')),

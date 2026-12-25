@@ -99,7 +99,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       label,
       softWrap: true,
       textAlign: TextAlign.center,
-      style: textStyle,
+      style: textStyle.copyWith(
+        color: selected
+            ? Theme.of(context).colorScheme.onPrimary
+            : Theme.of(context).colorScheme.primary,
+      ),
     );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -474,7 +478,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                padding: const EdgeInsets.fromLTRB(
+                  AppTheme.pageHorizontalPadding,
+                  8,
+                  AppTheme.pageHorizontalPadding,
+                  16,
+                ),
                 children: [
                   Text(
                     'Тема оформления',
@@ -528,10 +537,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       );
                     },
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppTheme.sectionSpacing),
                   ListTile(
                     key: const ValueKey('primary-color-setting'),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.pageHorizontalPadding,
+                    ),
                     title: const Text('Цвет рамок и элементов'),
                     subtitle: Text(
                       'Контуры, подложки и акценты · '
@@ -563,7 +574,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         setState(() => _employeeNumberDirty = true),
                     decoration: InputDecoration(
                       border: const OutlineInputBorder(),
-                      hintText: 'Введите номер работника',
+                      hintText: 'Введите номер',
                       suffixIcon: IconButton(
                         key: const ValueKey('pick-employee-number-contact'),
                         tooltip: 'Выбрать из телефонной книги',
@@ -586,7 +597,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppTheme.sectionSpacing),
                   Text(
                     'API-токен',
                     style: Theme.of(context).textTheme.titleMedium,
@@ -627,12 +638,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (_hasToken)
                     OutlinedButton(
                       onPressed: _deleteToken,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error,
+                        side: BorderSide(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
                       child: const Text('Удалить токен'),
                     )
                   else
                     FilledButton(
                       onPressed: _saving ? null : _saveToken,
-                      child: Text(_saving ? 'Сохранение…' : 'Сохранить'),
+                      child: Text(_saving ? 'Сохранение…' : 'Сохранить токен'),
                     ),
                   const SizedBox(height: 28),
                   const SizedBox(height: 8),
@@ -649,7 +666,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _loadingSmsSubscriptions ? null : _pickDefaultSmsSim,
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppTheme.sectionSpacing),
                   const SizedBox(height: 12),
                   ListTile(
                     key: const ValueKey('storage-usage-setting'),
@@ -669,6 +686,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 12),
                   OutlinedButton(
                     onPressed: _resetSettings,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                      side: BorderSide(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                     child: const Text('Сбросить настройки'),
                   ),
                   const SizedBox(height: 18),

@@ -254,7 +254,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
             ),
           )
         : ListView(
-            padding: const EdgeInsets.fromLTRB(8, 12, 8, 88),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 72),
             children: [
               if (drafts.isNotEmpty) ...[
                 const Padding(
@@ -874,6 +874,11 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       );
     }
     final line = current!;
+    final fieldUnit = line['uom_name_snapshot']?.toString() ?? '';
+    final inlineBaseUnit =
+        line['product_id'] is! int &&
+        fieldUnit.isNotEmpty &&
+        fieldUnit.length <= 6;
     final currentBaseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
     final currentSavedDisplayQuantity = (line['display_quantity'] as num?)
         ?.toDouble();
@@ -906,12 +911,15 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('${index + 1} из ${lines.length}'),
               Text(
                 widget.isCompletedRecord ? 'Редактирование заказа' : 'Заказ',
-                style: Theme.of(context).textTheme.labelSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+                maxLines: 2,
+                softWrap: true,
+              ),
+              Text(
+                '${index + 1} из ${lines.length}',
+                style: Theme.of(context).textTheme.labelMedium,
               ),
             ],
           ),
@@ -978,7 +986,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity <= 0 ? '\u2014' : _formatQuantity(quantity)} $displayUnit',
+                                '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity <= 0 ? 'не заполнено' : '${_formatQuantity(quantity)} $displayUnit'}',
                               ),
                               _supplierLink(item),
                             ],
@@ -1008,7 +1016,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                       },
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
                       children: [
                         _productLink(
                           line,
@@ -1016,12 +1024,14 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                           textAlign: TextAlign.center,
                         ),
                         _supplierLink(line, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Текущее количество: ${currentDisplayQuantity <= 0 ? '—' : _formatQuantity(currentDisplayQuantity)} $currentDisplayUnit',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
+                        if (widget.isCompletedRecord) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Текущее количество: ${currentDisplayQuantity <= 0 ? '—' : _formatQuantity(currentDisplayQuantity)} $currentDisplayUnit',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ],
                         if (widget.isCompletedRecord &&
                             selectedCustomUnit != null)
                           CheckboxListTile(
@@ -1036,7 +1046,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                                 ? null
                                 : (value) => _toggleBaseUnit(value ?? false),
                           ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
                         TextField(
                           controller: quantityController,
                           focusNode: quantityFocus,
@@ -1047,9 +1057,17 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                           textAlignVertical: TextAlignVertical.center,
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.headlineMedium,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Количество',
-                            border: OutlineInputBorder(),
+                            border: const OutlineInputBorder(),
+                            suffix: inlineBaseUnit
+                                ? Text(
+                                    fieldUnit,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  )
+                                : null,
                           ),
                         ),
                         if (!widget.isCompletedRecord) ...[
@@ -1068,7 +1086,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
                               selectedUnit: selectedCustomUnit,
                               onChanged: _changeSelectedUnit,
                             )
-                          else
+                          else if (!inlineBaseUnit)
                             Text(
                               line['uom_name_snapshot'] as String? ?? '',
                               textAlign: TextAlign.center,

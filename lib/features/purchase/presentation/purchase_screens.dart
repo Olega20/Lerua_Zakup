@@ -254,7 +254,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
             ),
           )
         : ListView(
-            padding: const EdgeInsets.fromLTRB(8, 12, 8, 88),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 72),
             children: [
               if (drafts.isNotEmpty) ...[
                 const Padding(
@@ -876,6 +876,11 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       );
     }
     final line = current!;
+    final fieldUnit = line['uom_name_snapshot']?.toString() ?? '';
+    final inlineBaseUnit =
+        line['product_id'] is! int &&
+        fieldUnit.isNotEmpty &&
+        fieldUnit.length <= 6;
     final currentBaseQuantity = (line['quantity'] as num?)?.toDouble() ?? 0;
     final currentSavedDisplayQuantity = (line['display_quantity'] as num?)
         ?.toDouble();
@@ -908,12 +913,15 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('${index + 1} из ${lines.length}'),
               Text(
                 widget.isCompletedRecord ? 'Редактирование закупки' : 'Закупка',
-                style: Theme.of(context).textTheme.labelSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+                maxLines: 2,
+                softWrap: true,
+              ),
+              Text(
+                '${index + 1} из ${lines.length}',
+                style: Theme.of(context).textTheme.labelMedium,
               ),
             ],
           ),
@@ -936,133 +944,132 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
           children: [
             Expanded(
               child: listMode
-                  ? Stack(
+                  ? Column(
                       children: [
-                        ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(8, 8, 8, 350),
-                          itemCount: lines.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, itemIndex) {
-                            final item = lines[itemIndex];
-                            final baseQuantity =
-                                (item['quantity'] as num?)?.toDouble() ?? 0;
-                            final customUnit =
-                                item['_resolved_custom_unit']
-                                    as Map<String, Object?>?;
-                            final factor =
-                                (item['_resolved_factor'] as num?)
-                                    ?.toDouble() ??
-                                1;
-                            final baseMode =
-                                widget.isCompletedRecord &&
-                                item['_use_base_unit'] == true;
-                            final savedDisplayQuantity =
-                                (item['display_quantity'] as num?)?.toDouble();
-                            final displayMatchesCustom =
-                                item['display_uom_name_snapshot'] ==
-                                customUnit?['name'];
-                            final quantity = baseMode
-                                ? baseQuantity
-                                : customUnit != null
-                                ? displayMatchesCustom &&
-                                          savedDisplayQuantity != null
-                                      ? savedDisplayQuantity
-                                      : baseQuantity / factor
-                                : savedDisplayQuantity ?? baseQuantity;
-                            final displayUnit = baseMode
-                                ? item['uom_name_snapshot']
-                                : customUnit?['name'] ??
-                                      item['display_uom_name_snapshot'] ??
-                                      item['uom_name_snapshot'];
-                            return ListTile(
-                              selected: itemIndex == index,
-                              leading: CircleAvatar(
-                                child: Text('${itemIndex + 1}'),
-                              ),
-                              title: _productLink(item),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity <= 0 ? '\u2014' : _formatQuantity(quantity)} $displayUnit',
-                                  ),
-                                  _supplierLink(item),
-                                ],
-                              ),
-                              trailing:
+                        Expanded(
+                          child: ListView.separated(
+                            padding: const EdgeInsets.all(8),
+                            itemCount: lines.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (context, itemIndex) {
+                              final item = lines[itemIndex];
+                              final baseQuantity =
+                                  (item['quantity'] as num?)?.toDouble() ?? 0;
+                              final customUnit =
+                                  item['_resolved_custom_unit']
+                                      as Map<String, Object?>?;
+                              final factor =
+                                  (item['_resolved_factor'] as num?)
+                                      ?.toDouble() ??
+                                  1;
+                              final baseMode =
                                   widget.isCompletedRecord &&
-                                      item['_resolved_custom_unit'] != null
-                                  ? Checkbox(
-                                      value: item['_use_base_unit'] == true,
-                                      onChanged: saving || leaving
-                                          ? null
-                                          : (value) => _toggleLineBaseUnit(
-                                              itemIndex,
-                                              value ?? false,
-                                            ),
-                                    )
-                                  : itemIndex == index
-                                  ? const Icon(Icons.edit)
-                                  : quantity <= 0
-                                  ? const Icon(Icons.radio_button_unchecked)
-                                  : const Icon(
-                                      Icons.check_circle_outline,
-                                      color: Colors.green,
+                                  item['_use_base_unit'] == true;
+                              final savedDisplayQuantity =
+                                  (item['display_quantity'] as num?)
+                                      ?.toDouble();
+                              final displayMatchesCustom =
+                                  item['display_uom_name_snapshot'] ==
+                                  customUnit?['name'];
+                              final quantity = baseMode
+                                  ? baseQuantity
+                                  : customUnit != null
+                                  ? displayMatchesCustom &&
+                                            savedDisplayQuantity != null
+                                        ? savedDisplayQuantity
+                                        : baseQuantity / factor
+                                  : savedDisplayQuantity ?? baseQuantity;
+                              final displayUnit = baseMode
+                                  ? item['uom_name_snapshot']
+                                  : customUnit?['name'] ??
+                                        item['display_uom_name_snapshot'] ??
+                                        item['uom_name_snapshot'];
+                              return ListTile(
+                                selected: itemIndex == index,
+                                leading: CircleAvatar(
+                                  child: Text('${itemIndex + 1}'),
+                                ),
+                                title: _productLink(item),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e: ${quantity <= 0 ? 'не заполнено' : '${_formatQuantity(quantity)} $displayUnit'}',
                                     ),
-                              onTap: () => _selectListItem(itemIndex),
-                            );
-                          },
+                                    _supplierLink(item),
+                                  ],
+                                ),
+                                trailing:
+                                    widget.isCompletedRecord &&
+                                        item['_resolved_custom_unit'] != null
+                                    ? Checkbox(
+                                        value: item['_use_base_unit'] == true,
+                                        onChanged: saving || leaving
+                                            ? null
+                                            : (value) => _toggleLineBaseUnit(
+                                                itemIndex,
+                                                value ?? false,
+                                              ),
+                                      )
+                                    : itemIndex == index
+                                    ? const Icon(Icons.edit)
+                                    : quantity <= 0
+                                    ? const Icon(Icons.radio_button_unchecked)
+                                    : const Icon(
+                                        Icons.check_circle_outline,
+                                        color: Colors.green,
+                                      ),
+                                onTap: () => _selectListItem(itemIndex),
+                              );
+                            },
+                          ),
                         ),
                         if (!widget.isCompletedRecord)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: Material(
-                              color: Theme.of(context).scaffoldBackgroundColor,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      12,
-                                      6,
-                                      12,
-                                      2,
-                                    ),
-                                    child: TextField(
-                                      controller: quantityController,
-                                      focusNode: quantityFocus,
-                                      readOnly: true,
-                                      showCursor: true,
-                                      maxLines: 1,
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleLarge,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Количество',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                      ),
-                                    ),
+                          Material(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    6,
+                                    12,
+                                    2,
                                   ),
-                                  QuantityKeyboard(
+                                  child: TextField(
                                     controller: quantityController,
-                                    enabled: !saving && !leaving,
-                                    onChanged: () => quantityChanged(
-                                      current!['id'] as int,
-                                      quantityController.text,
+                                    focusNode: quantityFocus,
+                                    readOnly: true,
+                                    showCursor: true,
+                                    maxLines: 1,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Количество',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                                QuantityKeyboard(
+                                  controller: quantityController,
+                                  enabled: !saving && !leaving,
+                                  onChanged: () => quantityChanged(
+                                    current!['id'] as int,
+                                    quantityController.text,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                       ],
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
                       children: [
                         _productLink(
                           line,
@@ -1070,12 +1077,14 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           textAlign: TextAlign.center,
                         ),
                         _supplierLink(line, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Текущее количество: ${currentDisplayQuantity <= 0 ? '—' : _formatQuantity(currentDisplayQuantity)} $currentDisplayUnit',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
+                        if (widget.isCompletedRecord) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Текущее количество: ${currentDisplayQuantity <= 0 ? '—' : _formatQuantity(currentDisplayQuantity)} $currentDisplayUnit',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ],
                         if (widget.isCompletedRecord &&
                             selectedCustomUnit != null)
                           CheckboxListTile(
@@ -1090,7 +1099,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                                 ? null
                                 : (value) => _toggleBaseUnit(value ?? false),
                           ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
                         TextField(
                           controller: quantityController,
                           focusNode: quantityFocus,
@@ -1101,9 +1110,17 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                           textAlignVertical: TextAlignVertical.center,
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.headlineMedium,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Количество',
-                            border: OutlineInputBorder(),
+                            border: const OutlineInputBorder(),
+                            suffix: inlineBaseUnit
+                                ? Text(
+                                    fieldUnit,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  )
+                                : null,
                           ),
                         ),
                         if (!widget.isCompletedRecord) ...[
@@ -1122,7 +1139,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                               selectedUnit: selectedCustomUnit,
                               onChanged: _changeSelectedUnit,
                             )
-                          else
+                          else if (!inlineBaseUnit)
                             Text(
                               line['uom_name_snapshot'] as String? ?? '',
                               textAlign: TextAlign.center,

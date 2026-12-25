@@ -294,7 +294,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
             ),
           )
         : ListView(
-            padding: const EdgeInsets.fromLTRB(8, 12, 8, 88),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 72),
             children: [
               if (remoteLoadError != null)
                 Card(
@@ -941,23 +941,42 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     }
     final completed = session!['status'] == 'completed';
     final line = current!;
+    final fieldUnit = line['uom_name_snapshot']?.toString() ?? '';
+    final inlineBaseUnit = fieldUnit.isNotEmpty && fieldUnit.length <= 6;
     final expected = line['expected_stock'];
     return Scaffold(
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
         toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
-            ? 80
+            ? 88
             : 60,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text('${index + 1} из ${lines.length}'),
-            Text(
-              '${session?['warehouse_name_snapshot']} • ${session?['organization_name_snapshot']}',
-              style: Theme.of(context).textTheme.labelSmall,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Инвентаризация',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                Text(
+                  '${index + 1} из ${lines.length}',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ],
+            ),
+            Tooltip(
+              message:
+                  '${session?['warehouse_name_snapshot']} • ${session?['organization_name_snapshot']}',
+              child: Text(
+                '${session?['warehouse_name_snapshot']} • ${session?['organization_name_snapshot']}',
+                style: Theme.of(context).textTheme.labelSmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -1003,7 +1022,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                     },
                   )
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
                     children: [
                       _productLink(
                         line,
@@ -1016,7 +1035,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 8),
                       TextField(
                         controller: quantityController,
                         focusNode: quantityFocus,
@@ -1027,17 +1046,25 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                         textAlignVertical: TextAlignVertical.center,
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.headlineMedium,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Фактическое количество',
-                          border: OutlineInputBorder(),
+                          border: const OutlineInputBorder(),
+                          suffix: inlineBaseUnit
+                              ? Text(
+                                  fieldUnit,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                )
+                              : null,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        line['uom_name_snapshot'] as String,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
+                      if (!inlineBaseUnit) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          fieldUnit,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
                       if (completed)
                         const Padding(
                           padding: EdgeInsets.only(top: 20),
@@ -1184,6 +1211,9 @@ class _MoySkladInventoryScreenState extends State<MoySkladInventoryScreen> {
     final quantity = await showDialog<double>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
         title: Text(productName),
         content: SizedBox(
           width: 360,
@@ -1200,11 +1230,7 @@ class _MoySkladInventoryScreenState extends State<MoySkladInventoryScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              QuantityKeyboard(
-                controller: controller,
-                onChanged: () {},
-                height: 250,
-              ),
+              QuantityKeyboard(controller: controller, onChanged: () {}),
             ],
           ),
         ),
