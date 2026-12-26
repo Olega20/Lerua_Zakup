@@ -21,6 +21,8 @@ void main() {
   Completer<void>? pickerWait;
   Future<void> Function(String)? mutateRead;
   bool writeFailure = false;
+  bool freshModifiedUnknown = false;
+  String? freshUri;
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('lerua-backup-audit-');
@@ -34,6 +36,8 @@ void main() {
     pickerWait = null;
     mutateRead = null;
     writeFailure = false;
+    freshModifiedUnknown = false;
+    freshUri = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           final args = call.arguments as Map?;
@@ -47,6 +51,7 @@ void main() {
               final uri = 'app-backup:///' + (args!['fileName'] as String);
               copies[uri] = await File(args['sourcePath'] as String)
                   .readAsBytes();
+              freshUri = uri;
               return uri;
             case 'verifyBackupFile':
               return copies[args!['uri']]?.length;
@@ -66,7 +71,9 @@ void main() {
                     (uri) => {
                       'name': Uri.parse(uri).pathSegments.last,
                       'uri': uri,
-                      'modified': 123,
+                      'modified': freshModifiedUnknown && uri == freshUri
+                          ? 0
+                          : 123,
                     },
                   )
                   .toList();
@@ -469,8 +476,10 @@ void main() {
         stops++;
       },
     );
-    final dynamic typedService = service;
-    expect(await typedService.restoreSelectedBackup(), isFalse);
+    expect(
+      await service.restoreSelectedBackup(),
+      BackupRestoreResult.cancelled,
+    );
     expect(starts, 0);
     expect(stops, 0);
     expect(identical(await database.database, db), isTrue);
@@ -562,6 +571,47 @@ void main() {
     await expectLater(service.createBackup(), throwsA(anything));
     expect(copies.keys.toSet(), before);
     expect(copies[goodUri], orderedEquals(goodBytes));
+  });
+
+  test(
+    'retention cannot delete freshly verified copy with unknown timestamp',
+    () async {
+      await seed(await database.database);
+      for (var index = 0; index < 30; index++) {
+        copies['app-backup:///lerua_zakup_old_$index.db'] = Uint8List.fromList([
+          index,
+        ]);
+      }
+      freshModifiedUnknown = true;
+      final name = await service.createBackup();
+      final uri = 'app-backup:///$name';
+      expect(copies.length, 30);
+      expect(
+        copies.containsKey(uri),
+        isTrue,
+        reason: 'SAF may report the newest verified file as modified=0',
+      );
+      expect(await service.lastBackupAt(), isNotNull);
+    },
+  );
+
+  test('restore commit remains visible when service restart fails', () async {
+    final original = await database.database;
+    await seed(original);
+    final name = await service.createBackup();
+    selectedUri = 'app-backup:///$name';
+    await original.update('products', {'name': 'Changed after backup'});
+    service = BackupService(
+      database: database,
+      beforeRestore: () async {},
+      afterRestore: () async => throw StateError('restart failed'),
+    );
+    final result = await service.restoreSelectedBackup();
+    expect(
+      (await (await database.database).query('products')).single['name'],
+      'Product',
+    );
+    expect(result, BackupRestoreResult.restoredWithWarnings);
   });
 
   test('manual backup cannot start while restore picker is open', () async {

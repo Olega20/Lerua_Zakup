@@ -111,7 +111,10 @@ class _BackupScreenState extends State<BackupScreen> {
         content: Text(
           [
             if (name != null) 'Копия: $name',
-            if (modified != null) 'Дата: ${compactDateTime(modified)}',
+            if (name != null)
+              modified == null
+                  ? 'Дата неизвестна'
+                  : 'Дата: ${compactDateTime(modified)}',
             'Текущая локальная база будет заменена данными копии. '
                 'Изменения после даты копии будут потеряны. '
                 'Перед повторной отправкой документов проверьте их в МойСклад.',
@@ -136,8 +139,20 @@ class _BackupScreenState extends State<BackupScreen> {
     );
     if (yes != true || !mounted) return;
     await run(() async {
-      final restored = await widget.service.restoreSelectedBackup(uri: uri);
-      if (restored) message('База восстановлена. Перезапустите приложение.');
+      final result = await widget.service.restoreSelectedBackup(uri: uri);
+      switch (result) {
+        case BackupRestoreResult.cancelled:
+          break;
+        case BackupRestoreResult.restored:
+          message('База восстановлена. Перезапустите приложение.');
+          break;
+        case BackupRestoreResult.restoredWithWarnings:
+          message(
+            'База восстановлена, но не удалось завершить обслуживание. '
+            'Перезапустите приложение.',
+          );
+          break;
+      }
     }, null);
   }
 
@@ -249,9 +264,11 @@ class _BackupScreenState extends State<BackupScreen> {
                   ),
                   ...backups.map((backup) {
                     final name = backup['name'] as String;
-                    final modified = DateTime.fromMillisecondsSinceEpoch(
-                      backup['modified'] as int,
-                    ).toLocal();
+                    final timestamp = backup['modified'] as int? ?? 0;
+                    final modified = timestamp > 0
+                        ? DateTime.fromMillisecondsSinceEpoch(timestamp)
+                              .toLocal()
+                        : null;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
@@ -261,7 +278,11 @@ class _BackupScreenState extends State<BackupScreen> {
                         ),
                         leading: const Icon(Icons.insert_drive_file_outlined),
                         title: Text(name, softWrap: true),
-                        subtitle: Text(compactDateTime(modified)),
+                        subtitle: Text(
+                          modified == null
+                              ? 'Дата неизвестна'
+                              : compactDateTime(modified),
+                        ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

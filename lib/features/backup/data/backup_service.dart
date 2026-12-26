@@ -11,6 +11,10 @@ import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../../warehouse_log/data/warehouse_log_repository.dart';
 import '../../warehouse_log/domain/warehouse_log_entry.dart';
 
+/// The database replacement is the commit point. Maintenance or cleanup
+/// failures after that point are warnings, not a failed restore.
+enum BackupRestoreResult { cancelled, restored, restoredWithWarnings }
+
 class BackupService {
   BackupService({
     required this.database,
@@ -284,7 +288,7 @@ class BackupService {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     });
     try {
-      await _rotate(folder);
+      await _rotate(folder, verifiedUri: uri, verifiedName: name);
       await _pruneAfterBackup(now);
     } catch (error) {
       await EmergencyDiagnosticSink.record('Backup.retentionCleanup', error);
@@ -441,7 +445,10 @@ class BackupService {
               (e['name'] as String).endsWith('.db'),
         )
         .toList()
-      ..sort((a, b) => (b['modified'] as int).compareTo(a['modified'] as int));
+      ..sort(
+        (a, b) =>
+            (b['modified'] as int? ?? 0).compareTo(a['modified'] as int? ?? 0),
+      );
   }
 
   // SAF providers and internal storage can report the same ENOSPC condition.
@@ -473,9 +480,21 @@ class BackupService {
     }
   }
 
-  Future<void> _rotate(String folder) async {
+  Future<void> _rotate(
+    String folder, {
+    required String verifiedUri,
+    required String verifiedName,
+  }) async {
     final list = await _backupsForFolder(folder);
-    for (final item in list.skip(30)) {
+    // SAF timestamps can be unknown (0), inaccurate, or delayed. Always
+    // reserve a slot for the newly read-back/verified file by its identity.
+    // If the provider has not listed it yet, defer retention entirely.
+    bool isVerified(Map<String, dynamic> item) =>
+        item['uri'] == verifiedUri || item['name'] == verifiedName;
+    final protectedCount = list.where(isVerified).length;
+    if (protectedCount == 0) return;
+    final oldLimit = protectedCount < 30 ? 30 - protectedCount : 0;
+    for (final item in list.where((item) => !isVerified(item)).skip(oldLimit)) {
       await _channel.invokeMethod<bool>('deleteBackupFile', {
         'uri': item['uri'],
       });
@@ -893,7 +912,7 @@ class BackupService {
     }
   }
 
-  Future<bool> restoreSelectedBackup({String? uri}) async {
+  Future<BackupRestoreResult> restoreSelectedBackup({String? uri}) async {
     if (_restoring) throw StateError('Восстановление уже выполняется');
     _restoring = true;
     try {
@@ -908,14 +927,17 @@ class BackupService {
     }
   }
 
-  Future<bool> _restoreSelectedBackupInternal(String? selectedUri) async {
+  Future<BackupRestoreResult> _restoreSelectedBackupInternal(
+    String? selectedUri,
+  ) async {
     final uri =
         selectedUri ?? await _channel.invokeMethod<String>('chooseBackupFile');
-    if (uri == null) return false;
+    if (uri == null) return BackupRestoreResult.cancelled;
     final temp = File(
       '${Directory.systemTemp.path}${Platform.pathSeparator}lerua_restore_${DateTime.now().microsecondsSinceEpoch}.db',
     );
     String? stagingPath;
+    var maintenanceWarning = false;
     try {
       final copiedBytes = await _channel.invokeMethod<int>(
         'readBackupFileToPath',
@@ -949,13 +971,35 @@ class BackupService {
         await _preserveLocalBackupSettings(stagingPath);
         await database.replaceWithSnapshot(stagingPath);
       } finally {
-        if (maintenanceStarted) await afterRestore?.call();
+        if (maintenanceStarted) {
+          try {
+            await afterRestore?.call();
+          } catch (error) {
+            // If replacement committed, the database is already restored;
+            // otherwise the original exception must remain the primary error.
+            maintenanceWarning = true;
+            await EmergencyDiagnosticSink.record('Restore.resume', error);
+          }
+        }
       }
-      return true;
     } finally {
-      if (stagingPath != null) await _deleteSnapshotFiles(stagingPath);
-      await _deleteSnapshotFiles(temp.path);
+      // Cleanup must never mask a pre-commit error or turn a committed
+      // replacement into a failure. Try each temporary path independently.
+      for (final path in [?stagingPath, temp.path]) {
+        try {
+          await _deleteSnapshotFiles(path);
+        } catch (error) {
+          maintenanceWarning = true;
+          await EmergencyDiagnosticSink.record(
+            'Restore.temporaryCleanup',
+            error,
+          );
+        }
+      }
     }
+    return maintenanceWarning
+        ? BackupRestoreResult.restoredWithWarnings
+        : BackupRestoreResult.restored;
   }
 
   Future<void> _preserveLocalBackupSettings(String stagingPath) async {

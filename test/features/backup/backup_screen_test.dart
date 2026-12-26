@@ -11,7 +11,7 @@ class _BackupFake extends Fake implements BackupService {
   String? folder;
   bool fail = false;
   String? restoredUri;
-  bool restoreSucceeded = false;
+  BackupRestoreResult restoreResult = BackupRestoreResult.cancelled;
   Completer<void>? wait;
   List<Map<String, dynamic>> copies = [];
   @override
@@ -29,9 +29,9 @@ class _BackupFake extends Fake implements BackupService {
   @override
   Future<int> journalRetentionDays() async => 30;
   @override
-  Future<bool> restoreSelectedBackup({String? uri}) async {
+  Future<BackupRestoreResult> restoreSelectedBackup({String? uri}) async {
     restoredUri = uri;
-    return restoreSucceeded;
+    return restoreResult;
   }
 }
 
@@ -114,7 +114,7 @@ void main() {
     (tester) async {
       final fake = _BackupFake()
         ..folder = 'app://backups'
-        ..restoreSucceeded = true
+        ..restoreResult = BackupRestoreResult.restored
         ..copies = [
           {
             'name': 'lerua_zakup_test.db',
@@ -137,6 +137,57 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Восстановить'));
       await tester.pumpAndSettle();
       expect(fake.restoredUri, 'app-backup:///lerua_zakup_test.db');
+    },
+  );
+  testWidgets(
+    'restore warning distinguishes committed database from service failure',
+    (tester) async {
+      final fake = _BackupFake()
+        ..folder = 'app://backups'
+        ..restoreResult = BackupRestoreResult.restoredWithWarnings;
+      await show(tester, fake);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Восстановить из файла'));
+      await tester.tap(find.text('Восстановить из файла'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Восстановить'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'База восстановлена, но не удалось завершить обслуживание',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Перезапустите приложение'), findsOneWidget);
+      expect(find.textContaining('Операция не выполнена'), findsNothing);
+    },
+  );
+  testWidgets(
+    'missing provider timestamp is shown as unknown in list and confirmation',
+    (tester) async {
+      final fake = _BackupFake()
+        ..folder = 'app://backups'
+        ..copies = [
+          {
+            'name': 'lerua_zakup_unknown.db',
+            'modified': 0,
+            'uri': 'app-backup:///lerua_zakup_unknown.db',
+          },
+        ];
+      await show(tester, fake);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Восстановить эту копию'));
+      expect(find.text('Дата неизвестна'), findsOneWidget);
+      await tester.tap(find.byTooltip('Восстановить эту копию'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('Дата неизвестна'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('1970'), findsNothing);
     },
   );
   testWidgets('cancelling native picker never claims successful restoration', (
