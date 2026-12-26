@@ -1015,13 +1015,27 @@ void main() {
   });
 
   testWidgets('supplier search waits for typing to pause', (tester) async {
+    // SQLite FFI completes on real async work, while the debounce uses the
+    // widget test's fake clock. Wait for the observable UI result without
+    // advancing fake time or settling an indefinitely animated spinner.
+    Future<void> waitForText(Finder finder) async {
+      for (
+        var attempt = 0;
+        attempt < 120 && finder.evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
+      expect(finder, findsOneWidget);
+    }
+
     await tester.pumpWidget(
       MaterialApp(home: SuppliersScreen(repository: repository)),
     );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pumpAndSettle();
+    await waitForText(find.text('Нет актуальных поставщиков'));
 
     await tester.enterText(
       find.byType(TextField),
@@ -1031,17 +1045,12 @@ void main() {
     expect(api.supplierSearchRequests, 0);
 
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    final result = find.text(
+      '\u041f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a \u0442\u0435\u0441\u0442\u043e\u0432\u044b\u0439',
     );
-    await tester.pumpAndSettle();
+    await waitForText(result);
     expect(api.supplierSearchRequests, 1);
-    expect(
-      find.text(
-        '\u041f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a \u0442\u0435\u0441\u0442\u043e\u0432\u044b\u0439',
-      ),
-      findsOneWidget,
-    );
+    expect(result, findsOneWidget);
   });
 
   test('storage locations are local and unique case-insensitively within a warehouse', () async {
