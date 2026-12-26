@@ -116,6 +116,31 @@ class _AmbiguousWriteTransport extends _WriteSuccessTransport {
   }
 }
 
+class _RateLimitOnceTransport extends _SuccessTransport {
+  @override
+  Future<MoySkladHttpResponse> get(
+    Uri uri, {
+    required Map<String, String> headers,
+    required Duration connectionTimeout,
+    required Duration responseTimeout,
+  }) async {
+    if (requests == 0) {
+      requests++;
+      return const MoySkladHttpResponse(
+        statusCode: 429,
+        body: '{}',
+        headers: {'retry-after': '1'},
+      );
+    }
+    return super.get(
+      uri,
+      headers: headers,
+      connectionTimeout: connectionTimeout,
+      responseTimeout: responseTimeout,
+    );
+  }
+}
+
 class _DelayedWriteTransport extends _WriteSuccessTransport {
   final entered = Completer<void>();
   final release = Completer<void>();
@@ -231,10 +256,15 @@ void main() {
           dispatcher.suspendForDatabaseMaintenance(),
           throwsA(isA<StateError>()),
         );
-        await dispatcher.resumeAfterDatabaseMaintenance();
         expect(
           (await repository.getTaskByUid('live-write'))!.status,
           ApiTaskStatus.running,
+        );
+        await dispatcher.enqueueGet(
+          uid: 'new-get-after-abort',
+          type: 'products',
+          logicalQueue: 'catalog',
+          path: '/entity/product',
         );
         transport.release.complete();
         await _waitForTask(repository, 'live-write', ApiTaskStatus.succeeded);
@@ -301,6 +331,109 @@ void main() {
       },
     );
   }
+
+  test('aborted maintenance preserves a rate-limit retry deadline', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    final internet = StreamController<bool>.broadcast();
+    final repository = _DelayedBackgroundRepository(
+      database: database,
+      watchdog: true,
+    );
+    final transport = _RateLimitOnceTransport();
+    final dispatcher = ApiTaskDispatcher(
+      repository: repository,
+      apiClient: MoySkladApiClient(transport: transport),
+      tokenStore: _TokenStore(),
+      internet: internet.stream,
+      connectivitySnapshot: () => true,
+      maintenanceTimeout: const Duration(milliseconds: 50),
+      watchdogInterval: const Duration(milliseconds: 200),
+    );
+    try {
+      await dispatcher.start();
+      await dispatcher.enqueueGet(
+        uid: 'rate-limited',
+        type: 'products',
+        logicalQueue: 'catalog',
+        path: '/entity/product',
+      );
+      await _waitForTask(repository, 'rate-limited', ApiTaskStatus.retryWait);
+      await repository.entered.future.timeout(const Duration(seconds: 2));
+      await expectLater(
+        dispatcher.suspendForDatabaseMaintenance(),
+        throwsA(isA<StateError>()),
+      );
+      repository.release.complete();
+      await _waitForTask(repository, 'rate-limited', ApiTaskStatus.succeeded);
+      expect(transport.requests, 2);
+    } finally {
+      if (!repository.release.isCompleted) repository.release.complete();
+      await dispatcher.dispose();
+      await internet.close();
+      await database.close();
+    }
+  });
+
+  test(
+    'two callers cannot release each other\'s maintenance ownership',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      final internet = StreamController<bool>.broadcast();
+      final repository = ApiTaskRepository(database: database);
+      final dispatcher = ApiTaskDispatcher(
+        repository: repository,
+        apiClient: MoySkladApiClient(transport: _WriteSuccessTransport()),
+        tokenStore: _TokenStore(),
+        internet: internet.stream,
+        connectivitySnapshot: () => true,
+      );
+      try {
+        await dispatcher.start();
+        await dispatcher.suspendForDatabaseMaintenance();
+        await expectLater(
+          dispatcher.suspendForDatabaseMaintenance(),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          dispatcher.enqueuePost(
+            uid: 'second-caller-must-not-send',
+            type: 'inventory_create',
+            logicalQueue: 'inventory',
+            path: '/entity/inventory',
+            body: {'positions': []},
+          ),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          await repository.getTaskByUid('second-caller-must-not-send'),
+          isNull,
+        );
+        await dispatcher.resumeAfterDatabaseMaintenance();
+        await dispatcher.enqueueGet(
+          uid: 'first-caller-finished',
+          type: 'products',
+          logicalQueue: 'catalog',
+          path: '/entity/product',
+        );
+        await _waitForTask(
+          repository,
+          'first-caller-finished',
+          ApiTaskStatus.succeeded,
+        );
+      } finally {
+        await dispatcher.resumeAfterDatabaseMaintenance();
+        await dispatcher.dispose();
+        await internet.close();
+        await database.close();
+      }
+    },
+  );
 
   test('suspended dispatcher rejects new queued writes', () async {
     final database = AppDatabase(

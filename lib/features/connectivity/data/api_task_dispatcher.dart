@@ -34,6 +34,8 @@ class ApiTaskDispatcher {
   Timer? _pumpTimer;
   Timer? _watchdogTimer;
   Timer? _rateLimitTimer;
+  String? _rateLimitReason;
+  DateTime? _rateLimitDeadline;
   Future<void>? _startFuture;
   bool _online = false;
   bool _hasConnectivityState = false;
@@ -145,13 +147,14 @@ class ApiTaskDispatcher {
               clock: _clock,
             );
           } else {
-            _rateLimitTimer?.cancel();
             await repository.resumeGlobalIfReason(
               'Нет интернет-соединения',
               clock: _clock,
             );
-            if (_online && !_disposed && _ready && !_maintenanceRequested)
+            if (_online && !_disposed && _ready && !_maintenanceRequested) {
+              _armRateLimitTimer();
               await pump();
+            }
           }
         })
         .catchError((Object error) async {
@@ -160,6 +163,51 @@ class ApiTaskDispatcher {
             error,
           );
         });
+  }
+
+  // The timer is not durable, but a bounded maintenance abort must not
+  // discard the original retry deadline and leave the old queue paused.
+  void _rememberRateLimit(String reason, Duration delay) {
+    _rateLimitReason = reason;
+    _rateLimitDeadline = _clock().add(delay);
+    _armRateLimitTimer();
+  }
+
+  void _armRateLimitTimer() {
+    final reason = _rateLimitReason;
+    final deadline = _rateLimitDeadline;
+    if (reason == null ||
+        deadline == null ||
+        !_ready ||
+        _maintenanceRequested ||
+        _disposed ||
+        !_online)
+      return;
+    _rateLimitTimer?.cancel();
+    final delay = deadline.difference(_clock());
+    _rateLimitTimer = Timer(delay.isNegative ? Duration.zero : delay, () {
+      if (!_ready || _maintenanceRequested || _disposed || !_online) return;
+      _connectivityUpdate = _connectivityUpdate
+          .then((_) async {
+            if (!_ready ||
+                _maintenanceRequested ||
+                _disposed ||
+                !_online ||
+                _rateLimitDeadline != deadline ||
+                _rateLimitReason != reason)
+              return;
+            await repository.resumeGlobalIfReason(reason, clock: _clock);
+            _rateLimitDeadline = null;
+            _rateLimitReason = null;
+            await pump();
+          })
+          .catchError((Object error) async {
+            await EmergencyDiagnosticSink.record(
+              'ApiTaskDispatcher.rateLimit',
+              error,
+            );
+          });
+    });
   }
 
   Future<T> _queueWrite<T>(Future<T> Function() action) async {
@@ -392,27 +440,7 @@ class ApiTaskDispatcher {
               reason: pauseReason,
               clock: _clock,
             );
-            _rateLimitTimer?.cancel();
-            if (_ready && !_maintenanceRequested) {
-              _rateLimitTimer = Timer(delay, () {
-                if (!_ready || _maintenanceRequested || _disposed) return;
-                _connectivityUpdate = _connectivityUpdate
-                    .then((_) async {
-                      if (!_ready || _maintenanceRequested || _disposed) return;
-                      await repository.resumeGlobalIfReason(
-                        pauseReason,
-                        clock: _clock,
-                      );
-                      await pump();
-                    })
-                    .catchError((Object error) async {
-                      await EmergencyDiagnosticSink.record(
-                        'ApiTaskDispatcher.rateLimit',
-                        error,
-                      );
-                    });
-              });
-            }
+            _rememberRateLimit(pauseReason, delay);
             break;
           }
         } else {
@@ -799,49 +827,54 @@ class ApiTaskDispatcher {
     // Close the admission gate before waiting. Keep the stream subscription
     // alive so we remember connectivity changes without performing DB writes.
     _maintenanceRequested = true;
-    _maintenanceDrained = false;
-    _ready = false;
-    _pumpTimer?.cancel();
-    _watchdogTimer?.cancel();
-    _rateLimitTimer?.cancel();
+    try {
+      _maintenanceDrained = false;
+      _ready = false;
+      _pumpTimer?.cancel();
+      _watchdogTimer?.cancel();
+      _rateLimitTimer?.cancel();
 
-    var connectivityIdle = false;
-    unawaited(
-      _connectivityUpdate.then<void>(
-        (_) {
-          connectivityIdle = true;
-        },
-        onError: (Object _, StackTrace __) {
-          connectivityIdle = true;
-        },
-      ),
-    );
-    final wait = Stopwatch()..start();
-    bool drained() =>
-        connectivityIdle &&
-        !_pumping &&
-        !_watchdogRunning &&
-        !_starting &&
-        _externalWrites == 0;
-    while (!drained() && wait.elapsed < maintenanceTimeout) {
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    if (!drained()) {
-      // The caller MUST NOT replace the file. The still-running HTTP request
-      // or background transaction remains attached to the original database.
-      throw StateError(
-        'Не удалось дождаться завершения текущего запроса или записи в базу',
+      var connectivityIdle = false;
+      unawaited(
+        _connectivityUpdate.then<void>(
+          (_) {
+            connectivityIdle = true;
+          },
+          onError: (Object _, StackTrace __) {
+            connectivityIdle = true;
+          },
+        ),
       );
+      final wait = Stopwatch()..start();
+      bool drained() =>
+          connectivityIdle &&
+          !_pumping &&
+          !_watchdogRunning &&
+          !_starting &&
+          _externalWrites == 0;
+      while (!drained() && wait.elapsed < maintenanceTimeout) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      if (!drained()) {
+        // The caller MUST NOT replace the file. The still-running HTTP request
+        // or background transaction remains attached to the original database.
+        throw StateError(
+          'Не удалось дождаться завершения текущего запроса или записи в базу',
+        );
+      }
+      await repository.pauseAll(
+        paused: true,
+        reason: 'Обслуживание базы данных',
+        clock: _clock,
+      );
+      _maintenanceDrained = true;
+    } catch (_) {
+      await _abortDatabaseMaintenance();
+      rethrow;
     }
-    await repository.pauseAll(
-      paused: true,
-      reason: 'Обслуживание базы данных',
-      clock: _clock,
-    );
-    _maintenanceDrained = true;
   }
 
-  Future<void> abortDatabaseMaintenance() async {
+  Future<void> _abortDatabaseMaintenance() async {
     _maintenanceDrained = false;
     await resumeAfterDatabaseMaintenance();
   }
@@ -863,6 +896,9 @@ class ApiTaskDispatcher {
       // the queue of the possibly replaced database. On timeout, the existing
       // HTTP request is still in flight; never label it a process restart.
       if (recoveredFromSwap) {
+        // The new backup deliberately excludes the old executable queue.
+        _rateLimitReason = null;
+        _rateLimitDeadline = null;
         await repository.recoverAfterProcessRestart(clock: _clock);
       }
       if (recoveredFromSwap && _online) {

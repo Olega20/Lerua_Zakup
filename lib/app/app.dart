@@ -219,13 +219,11 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       try {
         await _apiTaskDispatcher.suspendForDatabaseMaintenance();
       } catch (_) {
-        try {
-          await _apiTaskDispatcher.abortDatabaseMaintenance();
-        } finally {
-          _apiManager.setForeground(
-            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-          );
-        }
+        // The dispatcher releases only an ownership it acquired itself.
+        // A duplicate caller must not resume someone else's maintenance.
+        _apiManager.setForeground(
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+        );
         rethrow;
       }
     } catch (_) {
