@@ -35,18 +35,29 @@ class OperationScopePicker {
     }
     if (!context.mounted) return null;
 
+    final expandedWarehouses = <int>{};
     return showDialog<Map<int, Set<int>>>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Выбор складов и мест хранения'),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 16,
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          titleTextStyle: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w700),
+          contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          actionsPadding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          actionsOverflowButtonSpacing: 4,
+          title: const Text('Склады и места хранения'),
           content: SizedBox(
             width: 520,
             height: 480,
             child: ListView(
               children: [
                 const Text(
-                  'По умолчанию выбраны все места хранения. Снимите отметки, чтобы ограничить список товаров.',
+                  'Все места хранения выбраны по умолчанию. Раскройте склад стрелкой, чтобы изменить выбор.',
                 ),
                 const SizedBox(height: 8),
                 for (final warehouse in warehouses)
@@ -55,6 +66,9 @@ class OperationScopePicker {
                       final warehouseId = warehouse['id'] as int;
                       final locations = locationsByWarehouse[warehouseId]!;
                       final chosen = selected[warehouseId] ?? <int>{};
+                      final isExpanded = expandedWarehouses.contains(
+                        warehouseId,
+                      );
                       final allSelected =
                           locations.isNotEmpty &&
                           chosen.length == locations.length;
@@ -62,31 +76,72 @@ class OperationScopePicker {
                         margin: const EdgeInsets.symmetric(vertical: 4),
                         child: Column(
                           children: [
-                            CheckboxListTile(
-                              value: chosen.isNotEmpty,
-                              title: Text(warehouse['name'] as String),
-                              subtitle: Text(
-                                chosen.isEmpty
-                                    ? 'Склад не выбран'
-                                    : allSelected
-                                    ? 'Все места хранения'
-                                    : '${chosen.length} из ${locations.length} мест хранения',
-                              ),
-                              onChanged: (value) {
-                                setDialogState(() {
-                                  if (value == true) {
-                                    selected[warehouseId] = locations
-                                        .map((row) => row['id'] as int)
-                                        .toSet();
-                                  } else {
-                                    selected.remove(warehouseId);
-                                  }
-                                });
-                              },
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: CheckboxListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    value: chosen.isNotEmpty,
+                                    title: Text(warehouse['name'] as String),
+                                    subtitle: Text(
+                                      locations.isEmpty
+                                          ? 'Нет мест хранения'
+                                          : chosen.isEmpty
+                                          ? 'Склад не выбран'
+                                          : allSelected
+                                          ? 'Все места хранения'
+                                          : '${chosen.length} из ${locations.length} мест хранения',
+                                    ),
+                                    onChanged: locations.isEmpty
+                                        ? null
+                                        : (value) {
+                                            setDialogState(() {
+                                              if (value == true) {
+                                                selected[warehouseId] =
+                                                    locations
+                                                        .map(
+                                                          (row) =>
+                                                              row['id'] as int,
+                                                        )
+                                                        .toSet();
+                                              } else {
+                                                selected.remove(warehouseId);
+                                              }
+                                            });
+                                          },
+                                  ),
+                                ),
+                                if (locations.isNotEmpty)
+                                  IconButton(
+                                    tooltip: isExpanded
+                                        ? 'Свернуть места хранения: ${warehouse['name']}'
+                                        : 'Развернуть места хранения: ${warehouse['name']}',
+                                    icon: Icon(
+                                      isExpanded
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                    ),
+                                    onPressed: () {
+                                      setDialogState(() {
+                                        if (isExpanded) {
+                                          expandedWarehouses.remove(
+                                            warehouseId,
+                                          );
+                                        } else {
+                                          expandedWarehouses.add(warehouseId);
+                                        }
+                                      });
+                                    },
+                                  ),
+                              ],
                             ),
-                            if (chosen.isNotEmpty && locations.length > 1)
-                              const Divider(height: 1),
-                            if (chosen.isNotEmpty)
+                            if (isExpanded) const Divider(height: 1),
+                            if (isExpanded)
                               for (final location in locations)
                                 Padding(
                                   padding: const EdgeInsets.only(left: 20),
