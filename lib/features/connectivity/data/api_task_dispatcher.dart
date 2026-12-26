@@ -16,6 +16,8 @@ class ApiTaskDispatcher {
     required this.tokenStore,
     required this.internet,
     this.connectivitySnapshot,
+    this.maintenanceTimeout = const Duration(seconds: 30),
+    this.watchdogInterval = const Duration(seconds: 30),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -25,6 +27,8 @@ class ApiTaskDispatcher {
   final Stream<bool> internet;
   final DateTime Function() _clock;
   final bool Function()? connectivitySnapshot;
+  final Duration maintenanceTimeout;
+  final Duration watchdogInterval;
 
   StreamSubscription<bool>? _subscription;
   Timer? _pumpTimer;
@@ -38,6 +42,10 @@ class ApiTaskDispatcher {
   bool _watchdogRunning = false;
   bool _pumpRequested = false;
   bool _disposed = false;
+  bool _starting = false;
+  bool _maintenanceRequested = false;
+  bool _maintenanceDrained = false;
+  int _externalWrites = 0;
   Future<void> _connectivityUpdate = Future<void>.value();
   int _tokenGeneration = 0;
   ApiTaskClaim? _activeClaim;
@@ -51,14 +59,15 @@ class ApiTaskDispatcher {
   }
 
   Future<void> start() {
-    if (_disposed) return Future<void>.value();
+    if (_disposed || _maintenanceRequested) return Future<void>.value();
     return _startFuture ??= _start();
   }
 
   Future<void> _start() async {
+    _starting = true;
     // Subscribe before the asynchronous database recovery. The connectivity
     // stream is broadcast and does not replay its last value to late listeners.
-    _subscription = internet.distinct().listen(_onInternet);
+    _subscription ??= internet.distinct().listen(_onInternet);
     // The API manager may already have received the broadcast event before
     // this dispatcher was started. Read its current snapshot after subscribing.
     final snapshot = connectivitySnapshot?.call();
@@ -70,7 +79,7 @@ class ApiTaskDispatcher {
       await repository.recoverAfterProcessRestart(clock: _clock);
       // Queue pauses are session-scoped: every logical queue resumes on app start.
       await repository.resumeAllQueuesAfterProcessRestart(clock: _clock);
-      if (_disposed) return;
+      if (_disposed || _maintenanceRequested) return;
       _ready = true;
       if (_hasConnectivityState) _applyConnectivityState(_online);
       _startTimers();
@@ -79,6 +88,8 @@ class ApiTaskDispatcher {
       _subscription = null;
       _startFuture = null;
       rethrow;
+    } finally {
+      _starting = false;
     }
   }
 
@@ -89,10 +100,11 @@ class ApiTaskDispatcher {
       const Duration(seconds: 3),
       (_) => unawaited(pump()),
     );
-    _watchdogTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
+    _watchdogTimer = Timer.periodic(watchdogInterval, (_) async {
       // Timer.periodic does not await its async callback. Without this guard,
       // a slow watchdog transaction could overlap the next timer tick.
-      if (_watchdogRunning || _disposed) return;
+      if (_watchdogRunning || _disposed || !_ready || _maintenanceRequested)
+        return;
       _watchdogRunning = true;
       try {
         await repository.markStaleRunningUncertain(clock: _clock);
@@ -112,7 +124,8 @@ class ApiTaskDispatcher {
     _hasConnectivityState = true;
     // During recovery only retain the newest state. Applying pause/resume
     // concurrently with recovery could overwrite the recovered queue state.
-    if (_ready && !_disposed) _applyConnectivityState(online);
+    if (_ready && !_disposed && !_maintenanceRequested)
+      _applyConnectivityState(online);
   }
 
   void _applyConnectivityState(bool online) {
@@ -120,7 +133,11 @@ class ApiTaskDispatcher {
     _connectivityUpdate = _connectivityUpdate
         .then((_) async {
           // Coalesce rapid changes and apply only the latest known state, in order.
-          if (_disposed || online != _online) return;
+          if (_disposed ||
+              !_ready ||
+              _maintenanceRequested ||
+              online != _online)
+            return;
           if (!online) {
             await repository.pauseAll(
               paused: true,
@@ -133,7 +150,8 @@ class ApiTaskDispatcher {
               'Нет интернет-соединения',
               clock: _clock,
             );
-            if (_online && !_disposed) await pump();
+            if (_online && !_disposed && _ready && !_maintenanceRequested)
+              await pump();
           }
         })
         .catchError((Object error) async {
@@ -144,6 +162,18 @@ class ApiTaskDispatcher {
         });
   }
 
+  Future<T> _queueWrite<T>(Future<T> Function() action) async {
+    if (_maintenanceRequested) {
+      throw StateError('Обслуживание базы данных: дождитесь завершения');
+    }
+    _externalWrites++;
+    try {
+      return await action();
+    } finally {
+      _externalWrites--;
+    }
+  }
+
   Future<void> enqueueGet({
     required String uid,
     required String type,
@@ -152,13 +182,15 @@ class ApiTaskDispatcher {
     Map<String, String> query = const {},
     Iterable<int> journalEntryIds = const [],
   }) async {
-    await repository.enqueue(
-      uid: uid,
-      type: type,
-      logicalQueue: logicalQueue,
-      request: {'method': 'GET', 'path': path, 'query': query},
-      journalEntryIds: journalEntryIds,
-      clock: _clock,
+    await _queueWrite(
+      () => repository.enqueue(
+        uid: uid,
+        type: type,
+        logicalQueue: logicalQueue,
+        request: {'method': 'GET', 'path': path, 'query': query},
+        journalEntryIds: journalEntryIds,
+        clock: _clock,
+      ),
     );
     if (_ready && _online) unawaited(pump());
   }
@@ -170,12 +202,14 @@ class ApiTaskDispatcher {
     required String path,
     required Map<String, Object?> body,
   }) async {
-    await repository.enqueue(
-      uid: uid,
-      type: type,
-      logicalQueue: logicalQueue,
-      request: {'method': 'POST', 'path': path, 'body': body},
-      clock: _clock,
+    await _queueWrite(
+      () => repository.enqueue(
+        uid: uid,
+        type: type,
+        logicalQueue: logicalQueue,
+        request: {'method': 'POST', 'path': path, 'body': body},
+        clock: _clock,
+      ),
     );
     if (_ready && _online) unawaited(pump());
   }
@@ -187,18 +221,20 @@ class ApiTaskDispatcher {
     required String path,
     required Map<String, Object?> body,
   }) async {
-    await repository.enqueue(
-      uid: uid,
-      type: type,
-      logicalQueue: logicalQueue,
-      request: {'method': 'PUT', 'path': path, 'body': body},
-      clock: _clock,
+    await _queueWrite(
+      () => repository.enqueue(
+        uid: uid,
+        type: type,
+        logicalQueue: logicalQueue,
+        request: {'method': 'PUT', 'path': path, 'body': body},
+        clock: _clock,
+      ),
     );
     if (_ready && _online) unawaited(pump());
   }
 
   Future<void> pump() async {
-    if (_disposed || !_ready || !_online) return;
+    if (_disposed || !_ready || !_online || _maintenanceRequested) return;
     if (_pumping) {
       _pumpRequested = true;
       return;
@@ -217,7 +253,7 @@ class ApiTaskDispatcher {
         await repository.cancelPending(clock: _clock);
         return;
       }
-      while (!_disposed && _online) {
+      while (!_disposed && _online && _ready && !_maintenanceRequested) {
         final claim = await repository.claimNext(clock: _clock);
         if (claim == null) break;
         _activeClaim = claim;
@@ -357,13 +393,26 @@ class ApiTaskDispatcher {
               clock: _clock,
             );
             _rateLimitTimer?.cancel();
-            _rateLimitTimer = Timer(delay, () {
-              unawaited(
-                repository
-                    .resumeGlobalIfReason(pauseReason, clock: _clock)
-                    .then((_) => pump()),
-              );
-            });
+            if (_ready && !_maintenanceRequested) {
+              _rateLimitTimer = Timer(delay, () {
+                if (!_ready || _maintenanceRequested || _disposed) return;
+                _connectivityUpdate = _connectivityUpdate
+                    .then((_) async {
+                      if (!_ready || _maintenanceRequested || _disposed) return;
+                      await repository.resumeGlobalIfReason(
+                        pauseReason,
+                        clock: _clock,
+                      );
+                      await pump();
+                    })
+                    .catchError((Object error) async {
+                      await EmergencyDiagnosticSink.record(
+                        'ApiTaskDispatcher.rateLimit',
+                        error,
+                      );
+                    });
+              });
+            }
             break;
           }
         } else {
@@ -423,13 +472,18 @@ class ApiTaskDispatcher {
       uid,
       Completer<Map<String, Object?>>.new,
     );
-    await enqueueGet(
-      uid: uid,
-      type: type,
-      logicalQueue: logicalQueue,
-      path: path,
-      query: query,
-    );
+    try {
+      await enqueueGet(
+        uid: uid,
+        type: type,
+        logicalQueue: logicalQueue,
+        path: path,
+        query: query,
+      );
+    } catch (_) {
+      _requestResults.remove(uid);
+      rethrow;
+    }
     final deadline = _clock().add(timeout);
     while (_clock().isBefore(deadline) && !_disposed) {
       final task = await repository.getTaskByUid(uid);
@@ -488,13 +542,18 @@ class ApiTaskDispatcher {
       uid,
       Completer<Map<String, Object?>>.new,
     );
-    await enqueuePost(
-      uid: uid,
-      type: type,
-      logicalQueue: logicalQueue,
-      path: path,
-      body: body,
-    );
+    try {
+      await enqueuePost(
+        uid: uid,
+        type: type,
+        logicalQueue: logicalQueue,
+        path: path,
+        body: body,
+      );
+    } catch (_) {
+      _requestResults.remove(uid);
+      rethrow;
+    }
     final deadline = _clock().add(timeout);
     while (_clock().isBefore(deadline) && !_disposed) {
       final task = await repository.getTaskByUid(uid);
@@ -553,13 +612,18 @@ class ApiTaskDispatcher {
       uid,
       Completer<Map<String, Object?>>.new,
     );
-    await enqueuePut(
-      uid: uid,
-      type: type,
-      logicalQueue: logicalQueue,
-      path: path,
-      body: body,
-    );
+    try {
+      await enqueuePut(
+        uid: uid,
+        type: type,
+        logicalQueue: logicalQueue,
+        path: path,
+        body: body,
+      );
+    } catch (_) {
+      _requestResults.remove(uid);
+      rethrow;
+    }
     final deadline = _clock().add(timeout);
     while (_clock().isBefore(deadline)) {
       final task = await repository.getTaskByUid(uid);
@@ -603,35 +667,40 @@ class ApiTaskDispatcher {
 
   Future<ApiTask?> taskByUid(String uid) => repository.getTaskByUid(uid);
 
-  Future<void> retryFailed(int taskId) async {
+  Future<void> retryFailed(int taskId) => _queueWrite(() async {
     await repository.retryFailed(taskId, clock: _clock);
     await pump();
-  }
+  });
 
   Future<void> resolveUncertain(
     int taskId, {
     required bool confirmedSucceeded,
-  }) => repository.resolveUncertain(
-    taskId,
-    confirmedSucceeded: confirmedSucceeded,
-    clock: _clock,
+  }) => _queueWrite(
+    () => repository.resolveUncertain(
+      taskId,
+      confirmedSucceeded: confirmedSucceeded,
+      clock: _clock,
+    ),
   );
 
-  Future<void> setGlobalPaused(bool paused) => repository.pauseAll(
-    paused: paused,
-    reason: paused ? 'Пауза пользователя' : null,
-    clock: _clock,
+  Future<void> setGlobalPaused(bool paused) => _queueWrite(
+    () => repository.pauseAll(
+      paused: paused,
+      reason: paused ? 'Пауза пользователя' : null,
+      clock: _clock,
+    ),
   );
 
-  Future<void> confirmResumeAfterRestart() async {
+  Future<void> confirmResumeAfterRestart() => _queueWrite(() async {
     await repository.confirmResumeAfterRestart(clock: _clock);
     await pump();
-  }
+  });
 
-  Future<int> cancelPending({String? logicalQueue}) =>
-      repository.cancelPending(logicalQueue: logicalQueue, clock: _clock);
+  Future<int> cancelPending({String? logicalQueue}) => _queueWrite(
+    () => repository.cancelPending(logicalQueue: logicalQueue, clock: _clock),
+  );
 
-  Future<int> deleteAllTasks() async {
+  Future<int> deleteAllTasks() => _queueWrite(() async {
     final wasPaused = await repository.isQueuePaused();
     await repository.pauseAll(
       paused: true,
@@ -649,9 +718,9 @@ class ApiTaskDispatcher {
         if (_online) unawaited(pump());
       }
     }
-  }
+  });
 
-  Future<void> onTokenSaved() async {
+  Future<void> onTokenSaved() => _queueWrite(() async {
     if (_online) {
       await repository.resumeGlobalIfReason(
         'Не сохранён Access Token',
@@ -667,9 +736,9 @@ class ApiTaskDispatcher {
       );
       await pump();
     }
-  }
+  });
 
-  Future<void> onTokenDeleted() async {
+  Future<void> onTokenDeleted() => _queueWrite(() async {
     _tokenGeneration++;
     final active = _activeClaim;
     if (active != null) {
@@ -690,7 +759,7 @@ class ApiTaskDispatcher {
       clock: _clock,
     );
     await repository.cancelPending(clock: _clock);
-  }
+  });
 
   Future<List<ApiTask>> listTasks({
     String? logicalQueue,
@@ -709,13 +778,14 @@ class ApiTaskDispatcher {
 
   Future<bool> isQueuePaused(String queue) => repository.isQueuePaused(queue);
 
-  Future<void> setQueuePaused(String queue, bool paused) =>
-      repository.pauseQueue(
-        queue,
-        paused: paused,
-        reason: paused ? 'Пауза пользователя' : null,
-        clock: _clock,
-      );
+  Future<void> setQueuePaused(String queue, bool paused) => _queueWrite(
+    () => repository.pauseQueue(
+      queue,
+      paused: paused,
+      reason: paused ? 'Пауза пользователя' : null,
+      clock: _clock,
+    ),
+  );
 
   Future<Map<String, List<Map<String, Object?>>>> taskHistory(int taskId) =>
       repository.taskHistory(taskId);
@@ -723,49 +793,90 @@ class ApiTaskDispatcher {
   Future<ApiTask?> taskById(int taskId) => repository.getTaskById(taskId);
 
   Future<void> suspendForDatabaseMaintenance() async {
+    if (_maintenanceRequested) {
+      throw StateError('Обслуживание базы данных уже выполняется');
+    }
+    // Close the admission gate before waiting. Keep the stream subscription
+    // alive so we remember connectivity changes without performing DB writes.
+    _maintenanceRequested = true;
+    _maintenanceDrained = false;
+    _ready = false;
+    _pumpTimer?.cancel();
+    _watchdogTimer?.cancel();
+    _rateLimitTimer?.cancel();
+
+    var connectivityIdle = false;
+    unawaited(
+      _connectivityUpdate.then<void>(
+        (_) {
+          connectivityIdle = true;
+        },
+        onError: (Object _, StackTrace __) {
+          connectivityIdle = true;
+        },
+      ),
+    );
+    final wait = Stopwatch()..start();
+    bool drained() =>
+        connectivityIdle &&
+        !_pumping &&
+        !_watchdogRunning &&
+        !_starting &&
+        _externalWrites == 0;
+    while (!drained() && wait.elapsed < maintenanceTimeout) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (!drained()) {
+      // The caller MUST NOT replace the file. The still-running HTTP request
+      // or background transaction remains attached to the original database.
+      throw StateError(
+        'Не удалось дождаться завершения текущего запроса или записи в базу',
+      );
+    }
     await repository.pauseAll(
       paused: true,
       reason: 'Обслуживание базы данных',
       clock: _clock,
     );
-    _ready = false;
-    _pumpTimer?.cancel();
-    _watchdogTimer?.cancel();
-    _rateLimitTimer?.cancel();
-    await _subscription?.cancel();
-    _subscription = null;
-    _online = false;
-    _hasConnectivityState = false;
-    // Do not let native SQLite maintenance race an in-flight API request.
-    final wait = Stopwatch()..start();
-    while (_pumping && wait.elapsed < const Duration(seconds: 30)) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-    if (_pumping) {
-      throw StateError(
-        'Не удалось дождаться завершения текущего запроса к МойСклад',
-      );
-    }
+    _maintenanceDrained = true;
+  }
+
+  Future<void> abortDatabaseMaintenance() async {
+    _maintenanceDrained = false;
+    await resumeAfterDatabaseMaintenance();
   }
 
   Future<void> resumeAfterDatabaseMaintenance() async {
-    if (_disposed) return;
+    if (_disposed || !_maintenanceRequested) return;
+    final recoveredFromSwap = _maintenanceDrained;
     _ready = false;
-    _subscription = internet.distinct().listen(_onInternet);
-    final snapshot = connectivitySnapshot?.call();
-    if (snapshot != null) {
-      _online = snapshot;
-      _hasConnectivityState = true;
+    try {
+      if (_subscription == null) {
+        _subscription = internet.distinct().listen(_onInternet);
+        final snapshot = connectivitySnapshot?.call();
+        if (snapshot != null) {
+          _online = snapshot;
+          _hasConnectivityState = true;
+        }
+      }
+      // Only a completely drained maintenance operation can safely recover
+      // the queue of the possibly replaced database. On timeout, the existing
+      // HTTP request is still in flight; never label it a process restart.
+      if (recoveredFromSwap) {
+        await repository.recoverAfterProcessRestart(clock: _clock);
+      }
+      if (recoveredFromSwap && _online) {
+        await repository.resumeGlobalIfReason(
+          'Обслуживание базы данных',
+          clock: _clock,
+        );
+      }
+    } finally {
+      _maintenanceRequested = false;
+      _maintenanceDrained = false;
     }
-    await repository.recoverAfterProcessRestart(clock: _clock);
     if (_disposed) return;
     _ready = true;
-    if (_online) {
-      await repository.resumeGlobalIfReason(
-        'Обслуживание базы данных',
-        clock: _clock,
-      );
-    }
     if (_hasConnectivityState) _applyConnectivityState(_online);
     _startTimers();
   }

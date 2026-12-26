@@ -10,6 +10,8 @@ import 'package:lerua_zakup/features/connectivity/data/api_task_dispatcher.dart'
 class _BackupFake extends Fake implements BackupService {
   String? folder;
   bool fail = false;
+  String? restoredUri;
+  bool restoreSucceeded = false;
   Completer<void>? wait;
   List<Map<String, dynamic>> copies = [];
   @override
@@ -26,6 +28,11 @@ class _BackupFake extends Fake implements BackupService {
   Future<List<Map<String, dynamic>>> backups() async => copies;
   @override
   Future<int> journalRetentionDays() async => 30;
+  @override
+  Future<bool> restoreSelectedBackup({String? uri}) async {
+    restoredUri = uri;
+    return restoreSucceeded;
+  }
 }
 
 class _ApiFake extends Fake implements ApiTaskDispatcher {}
@@ -102,4 +109,48 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     },
   );
+  testWidgets(
+    'restore from saved file names it in confirmation and uses its URI',
+    (tester) async {
+      final fake = _BackupFake()
+        ..folder = 'app://backups'
+        ..restoreSucceeded = true
+        ..copies = [
+          {
+            'name': 'lerua_zakup_test.db',
+            'modified': 123,
+            'uri': 'app-backup:///lerua_zakup_test.db',
+          },
+        ];
+      await show(tester, fake);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Восстановить эту копию'));
+      await tester.tap(find.byTooltip('Восстановить эту копию'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('lerua_zakup_test.db'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Восстановить'));
+      await tester.pumpAndSettle();
+      expect(fake.restoredUri, 'app-backup:///lerua_zakup_test.db');
+    },
+  );
+  testWidgets('cancelling native picker never claims successful restoration', (
+    tester,
+  ) async {
+    final fake = _BackupFake()..folder = 'app://backups';
+    await show(tester, fake);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Восстановить из файла'));
+    await tester.tap(find.text('Восстановить из файла'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Восстановить'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('База восстановлена'), findsNothing);
+    expect(find.textContaining('Операция не выполнена'), findsNothing);
+  });
 }

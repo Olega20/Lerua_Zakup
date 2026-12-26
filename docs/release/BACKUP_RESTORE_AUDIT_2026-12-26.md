@@ -1,0 +1,15 @@
+# Backup / restore audit (2026-12-26)
+
+## Format and recovery contract
+
+- Backups are standalone SQLite `.db` snapshots of the committed local database (WAL-safe attached read snapshot). Current schema is v18. v17 has identical business columns and lacks four v18 indexes; restore rebuilds a fresh current schema and copies each compatible table by column name. It never trusts incoming SQL objects or replays their migrations. The current schema validates constraints and foreign keys, including on legacy backups. Unsupported versions, missing tables/columns, invalid data and broken links are rejected before replacing the live file.
+- Business data and stable keys are copied: catalog, supplier/payment/warehouse/location mappings, stock, organizations, inventory sessions/lines, operations/lines/supplier cards, custom units/ratios/favorites, journal, DB settings and SQLite high-water IDs. Transport-only queue/tasks/attempts/events/links are not restored. The normal restart recovery reconstructs unresolved receipt task UIDs as non-runnable `uncertain` records; accepted document IDs and recorded receipt amounts are retained. Historical backups cannot know about documents posted later: always reconcile in MoySklad before repeating an older operation. No automatic replay is intended.
+- The written copy is reopened through the destination provider and compared byte-for-byte against the verified SQLite snapshot. A copy with altered bytes, wrong length, malformed input or broken relationships must not be used. Local restore stages beside the live DB; the original is kept until the new DB opens. The replaced file is recoverable after interrupted rename using the marker.
+- The selected backup folder and last successful copy timestamp are device-local. A restored file must not overwrite this device's SAF grants or backup location. Android app-private backups are deleted on uninstall: save to an external folder or share one separately before reinstalling. The restore action is available from the saved-file list as well as Android's file picker.
+- The SQLite backup does not include SharedPreferences (theme/seed color, employee contact number for reports, default SMS subscription/slot/label, notification and storage-warning preferences) or the credential in secure storage. On the same installation these settings remain unchanged; on another installation reconfigure the employee number, SIM, token and backup destination. Credential values are not copied or exposed by backup.
+
+## Safety tests
+
+Synthetic isolated FFI databases and fake Android channel only; no real supplier records, credentials, backups or remote documents touched. Physical Android document-provider grants / actual external storage and device sleep/kill scenarios require device QA in addition to the automated tests.
+
+- In low-space conditions, do not delete any old copy to make the new attempt fit. On failure advise the user to free space or select a different folder; usual retention rotation (30) runs only after successful full verification. The newly failed provider output is the only file eligible for failure cleanup.

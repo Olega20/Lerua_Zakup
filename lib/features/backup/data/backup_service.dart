@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -22,6 +23,7 @@ class BackupService {
   final Future<void> Function()? beforeRestore;
   final Future<void> Function()? afterRestore;
   Future<String>? _backupFuture;
+  bool _restoring = false;
   static const _channel = MethodChannel('lerua_zakup/platform');
 
   Future<void> _recordError(String component, Object error) async {
@@ -88,19 +90,30 @@ class BackupService {
     final uri = await _channel.invokeMethod<String>('chooseBackupFolder');
     if (uri == null) return;
     final db = await _db;
-    final previous = await folderUri();
-    if (previous != uri) {
-      await db.delete(
+    await db.transaction((txn) async {
+      final rows = await txn.query(
         'app_settings',
-        where: 'key = ?',
-        whereArgs: ['backup_last_success_at'],
+        columns: ['value'],
+        where: 'key=?',
+        whereArgs: ['backup_folder_uri'],
       );
-    }
-    await db.insert('app_settings', {
-      'key': 'backup_folder_uri',
-      'value': uri,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+      final value = rows.isEmpty ? null : rows.single['value'] as String?;
+      final previous = value == null || value.trim().isEmpty
+          ? _appBackupFolder
+          : value;
+      if (previous != uri) {
+        await txn.delete(
+          'app_settings',
+          where: 'key=?',
+          whereArgs: ['backup_last_success_at'],
+        );
+      }
+      await txn.insert('app_settings', {
+        'key': 'backup_folder_uri',
+        'value': uri,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
   }
 
   Future<DateTime?> lastBackupAt() async {
@@ -139,6 +152,7 @@ class BackupService {
   }
 
   Future<void> ensureDailyBackup() async {
+    if (_restoring) return;
     final folder = await folderUri();
     if (folder == null) return;
     final last = await lastBackupAt();
@@ -146,10 +160,13 @@ class BackupService {
         DateTime.now().difference(last) < const Duration(hours: 24)) {
       return;
     }
-    await createBackup();
+    if (!_restoring) await createBackup();
   }
 
   Future<String> createBackup() {
+    if (_restoring) {
+      return Future.error(StateError('Дождитесь завершения восстановления'));
+    }
     final active = _backupFuture;
     if (active != null) return active;
     final future = _createBackupGuarded();
@@ -189,21 +206,23 @@ class BackupService {
       final snapshot = File(snapshotPath);
       final snapshotBytes = await snapshot.length();
       await _ensureAvailableBackupSpace(folder, snapshotBytes);
-      while (uri == null) {
-        try {
-          final writtenUri = await _channel.invokeMethod<String>(
-            'writeBackupFileFromPath',
-            {'folderUri': folder, 'fileName': name, 'sourcePath': snapshotPath},
-          );
-          if (writtenUri == null) {
-            throw StateError('Не удалось сохранить резервную копию');
-          }
-          uri = writtenUri;
-        } catch (error) {
-          if (!_isNoSpaceError(error) || !await _deleteOldestBackup()) {
-            rethrow;
-          }
+      try {
+        uri = await _channel.invokeMethod<String>('writeBackupFileFromPath', {
+          'folderUri': folder,
+          'fileName': name,
+          'sourcePath': snapshotPath,
+        });
+        if (uri == null) {
+          throw StateError('Не удалось сохранить резервную копию');
         }
+      } catch (error) {
+        if (_isNoSpaceError(error)) {
+          throw const FileSystemException(
+            'Недостаточно места для новой резервной копии. '
+            'Освободите место или выберите другую папку. Старые копии сохранены.',
+          );
+        }
+        rethrow;
       }
       try {
         final verifiedBytes = await _channel.invokeMethod<int>(
@@ -232,11 +251,7 @@ class BackupService {
               'Сохранённая копия не прошла проверку полного чтения',
             );
           }
-          await _validateSnapshotAgainstSource(
-            roundTripPath,
-            snapshotPath,
-            includeQueueData: false,
-          );
+          await _verifyIdenticalFiles(roundTripPath, snapshotPath);
         } finally {
           await _deleteDatabaseSidecars(roundTripPath);
           final roundTripFile = File(roundTripPath);
@@ -250,28 +265,48 @@ class BackupService {
       await _deleteSnapshotFiles(snapshotPath);
     }
     final db = await _db;
-    await db.insert('app_settings', {
-      'key': 'backup_last_success_at',
-      'value': '${now.millisecondsSinceEpoch}',
-      'updated_at': now.millisecondsSinceEpoch,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
-    await _rotate(folder);
-    await _pruneAfterBackup(now);
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'app_settings',
+        columns: ['value'],
+        where: 'key=?',
+        whereArgs: ['backup_folder_uri'],
+      );
+      final value = rows.isEmpty ? null : rows.single['value'] as String?;
+      final currentFolder = value == null || value.trim().isEmpty
+          ? _appBackupFolder
+          : value;
+      if (currentFolder != folder) return;
+      await txn.insert('app_settings', {
+        'key': 'backup_last_success_at',
+        'value': '${now.millisecondsSinceEpoch}',
+        'updated_at': now.millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    try {
+      await _rotate(folder);
+      await _pruneAfterBackup(now);
+    } catch (error) {
+      await EmergencyDiagnosticSink.record('Backup.retentionCleanup', error);
+    }
     return name;
   }
 
   /// Builds a small, consistent SQLite snapshot instead of copying the live
   /// database (which can contain gigabytes of disposable API queue payloads).
   Future<String> _createFilteredBackupSnapshot({
-    bool includeQueueData = false,
+    String? inputPath,
+    String? outputPath,
+    bool migrateV17 = false,
   }) async {
     // ATTACH reads the live database through SQLite's WAL snapshot semantics.
     // A forced FULL checkpoint here would contend with active writers.
-    final sourcePath = await database.databaseFilePath;
+    final sourcePath = inputPath ?? await database.databaseFilePath;
     if (!await File(sourcePath).exists()) {
       throw StateError('Файл базы данных не найден');
     }
     final snapshotPath =
+        outputPath ??
         '$sourcePath.backup_snapshot_${DateTime.now().microsecondsSinceEpoch}.db';
     final snapshotDatabase = database.atPath(snapshotPath);
     try {
@@ -286,42 +321,26 @@ class BackupService {
         final tables = await txn.rawQuery(
           "SELECT name FROM source.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
         );
-        const excluded = {
-          'api_tasks',
-          'api_task_attempts',
-          'api_task_events',
-          'api_queue_state',
-          'journal_api_task_links',
-        };
-        for (final row in tables) {
-          final table = row['name'] as String;
-          if (excluded.contains(table)) continue;
+        final sourceNames = tables.map((row) => row['name'] as String).toSet();
+        final targetNames = (await txn.rawQuery(
+          "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+        )).map((row) => row['name'] as String).toSet();
+        if (!setEquals(sourceNames, targetNames)) {
+          throw const FormatException(
+            'Набор таблиц резервной копии не совпадает с текущей схемой',
+          );
+        }
+        for (final table in sourceNames) {
+          await _matchingColumns(txn, table);
+          if (_filteredQueueTables.contains(table)) continue;
           await copyTableWithCompatibleColumns(
             txn,
             table,
             replaceConflicts: table == 'schema_migrations',
           );
         }
-        if (includeQueueData) {
-          const retainedStatuses =
-              "'pending','running','retry_wait','uncertain','failed'";
-          await txn.execute(
-            "INSERT INTO main.api_tasks SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,CASE WHEN length(response_json)>2000 THEN substr(response_json,1,2000) ELSE response_json END,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM source.api_tasks WHERE status IN ($retainedStatuses)",
-          );
-          await txn.execute(
-            "INSERT INTO main.api_task_attempts SELECT a.id,a.task_id,a.attempt_number,a.started_at,a.finished_at,a.http_status_code,a.outcome,a.safe_error_code,a.safe_error_message,CASE WHEN length(a.response_excerpt)>2000 THEN substr(a.response_excerpt,1,2000) ELSE a.response_excerpt END FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retainedStatuses) AND a.outcome <> 'succeeded'",
-          );
-          await txn.execute(
-            "INSERT INTO main.api_task_events SELECT e.* FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retainedStatuses)",
-          );
-          await txn.execute(
-            'INSERT INTO main.api_queue_state SELECT * FROM source.api_queue_state',
-          );
-          await txn.execute(
-            "INSERT INTO main.journal_api_task_links SELECT l.* FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retainedStatuses)",
-          );
-        }
-        await _compareAttached(txn, includeQueueData);
+        await _preserveSequences(txn, sourceNames);
+        await _compareAttached(txn, migrateV17: migrateV17);
         await txn.execute('RELEASE copy_snapshot');
       } catch (_) {
         await txn.execute('ROLLBACK TO copy_snapshot');
@@ -332,10 +351,7 @@ class BackupService {
       await targetDb.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
       await targetDb.rawQuery('PRAGMA journal_mode=DELETE');
       await snapshotDatabase.close();
-      await _validateBackupDatabaseFile(
-        snapshotPath,
-        expectedSchemaPath: sourcePath,
-      );
+      await _validateBackupDatabaseFile(snapshotPath);
       return snapshotPath;
     } catch (_) {
       await snapshotDatabase.close();
@@ -409,6 +425,10 @@ class BackupService {
   Future<List<Map<String, dynamic>>> backups() async {
     final folder = await folderUri();
     if (folder == null) return [];
+    return _backupsForFolder(folder);
+  }
+
+  Future<List<Map<String, dynamic>>> _backupsForFolder(String folder) async {
     final result = await _channel.invokeListMethod<dynamic>('listBackupFiles', {
       'folderUri': folder,
     });
@@ -436,34 +456,25 @@ class BackupService {
     String folder,
     int requiredBytes,
   ) async {
-    if (folder != _appBackupFolder) return;
     const safetyMargin = 1024 * 1024;
-    var available = await _channel.invokeMethod<int>(
+    final available = await _channel.invokeMethod<int>(
       'getAvailableStorageBytes',
     );
-    while (available != null && available < requiredBytes + safetyMargin) {
-      if (!await _deleteOldestBackup()) {
-        throw FileSystemException(
-          'Недостаточно места для резервной копии. '
-          'Сохранены две последние успешные копии.',
-        );
-      }
-      available = await _channel.invokeMethod<int>('getAvailableStorageBytes');
+    // The verified snapshot already exists. Reserve space for its round-trip
+    // read, plus the saved copy if it will reside on this filesystem.
+    final required =
+        requiredBytes * (folder == _appBackupFolder ? 2 : 1) + safetyMargin;
+    if (available != null && available < required) {
+      // Never delete a previous verified copy before the new copy is verified.
+      throw const FileSystemException(
+        'Недостаточно места для новой резервной копии. '
+        'Освободите место или выберите другую папку. Старые копии сохранены.',
+      );
     }
   }
 
-  Future<bool> _deleteOldestBackup() async {
-    final list = await backups();
-    if (list.length <= 2) return false;
-    final oldest = list.last;
-    final deleted = await _channel.invokeMethod<bool>('deleteBackupFile', {
-      'uri': oldest['uri'],
-    });
-    return deleted == true;
-  }
-
   Future<void> _rotate(String folder) async {
-    final list = await backups();
+    final list = await _backupsForFolder(folder);
     for (final item in list.skip(30)) {
       await _channel.invokeMethod<bool>('deleteBackupFile', {
         'uri': item['uri'],
@@ -665,10 +676,7 @@ class BackupService {
     );
   }
 
-  Future<void> _validateBackupDatabaseFile(
-    String path, {
-    String? expectedSchemaPath,
-  }) async {
+  Future<int> _validateBackupDatabaseFile(String path) async {
     final file = File(path);
     if (!await file.exists() || await file.length() == 0) {
       throw const FormatException('Файл резервной копии отсутствует или пуст');
@@ -695,42 +703,26 @@ class BackupService {
       );
       final schemaVersion = (migrations.single['version'] as num?)?.toInt();
       final migrationCount = (migrations.single['count'] as num?)?.toInt() ?? 0;
-      if ((schemaVersion != 17 && schemaVersion != 18) || migrationCount == 0) {
+      final userVersion = (await check.rawQuery('PRAGMA user_version'))
+          .single
+          .values
+          .single;
+      if ((schemaVersion != 17 && schemaVersion != 18) ||
+          migrationCount == 0 ||
+          schemaVersion != userVersion) {
         throw FormatException(
           'Неподдерживаемая версия структуры базы данных: ${schemaVersion ?? 'не определена'}',
         );
       }
 
-      if (expectedSchemaPath != null && expectedSchemaPath != path) {
-        await check.execute('ATTACH DATABASE ? AS expected_schema', [
-          expectedSchemaPath,
-        ]);
-        try {
-          final expectedObjects = await check.rawQuery(
-            "SELECT type,name,sql FROM expected_schema.sqlite_master "
-            "WHERE type IN ('table','index','view','trigger') "
-            "AND name NOT LIKE 'sqlite_%' ORDER BY type,name",
-          );
-          final actualObjects = await check.rawQuery(
-            "SELECT type,name,sql FROM main.sqlite_master "
-            "WHERE type IN ('table','index','view','trigger') "
-            "AND name NOT LIKE 'sqlite_%' ORDER BY type,name",
-          );
-          if (expectedObjects.length != actualObjects.length ||
-              expectedObjects.asMap().entries.any((entry) {
-                final actual = actualObjects[entry.key];
-                final expected = entry.value;
-                return actual['type'] != expected['type'] ||
-                    actual['name'] != expected['name'] ||
-                    actual['sql'] != expected['sql'];
-              })) {
-            throw const FormatException(
-              'Структура таблиц, индексов или ограничений резервной копии не совпадает с текущей базой',
-            );
-          }
-        } finally {
-          await check.execute('DETACH DATABASE expected_schema');
-        }
+      final unsupported = await check.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type IN ('view','trigger') "
+        "OR (type='table' AND upper(sql) LIKE 'CREATE VIRTUAL TABLE%')",
+      );
+      if (unsupported.isNotEmpty) {
+        throw const FormatException(
+          'Резервная копия содержит неподдерживаемые объекты SQLite',
+        );
       }
       final foreignKeyErrors = await check.rawQuery('PRAGMA foreign_key_check');
       if (foreignKeyErrors.isNotEmpty) {
@@ -740,152 +732,157 @@ class BackupService {
           'родитель ${first['parent']}, строка ${first['rowid']}',
         );
       }
+      return schemaVersion!;
     } finally {
       await check.close();
     }
   }
 
-  Future<void> _validateSnapshotAgainstSource(
-    String snapshotPath,
-    String sourcePath, {
-    required bool includeQueueData,
-  }) async {
-    await _validateBackupDatabaseFile(
-      snapshotPath,
-      expectedSchemaPath: sourcePath,
-    );
-    final check = await _openValidationDatabase(snapshotPath);
+  Future<void> _verifyIdenticalFiles(String first, String second) async {
+    final a = await File(first).open();
     try {
-      await check.execute('ATTACH DATABASE ? AS source', [sourcePath]);
-      await _compareAttached(check, includeQueueData);
-    } finally {
+      final b = await File(second).open();
       try {
-        await check.execute('DETACH DATABASE source');
-      } catch (_) {}
-      await check.close();
+        while (true) {
+          final left = await a.read(64 * 1024);
+          final right = await b.read(64 * 1024);
+          if (!listEquals(left, right)) {
+            throw const FormatException(
+              'Данные резервной копии изменились при сохранении',
+            );
+          }
+          if (left.isEmpty) return;
+        }
+      } finally {
+        await b.close();
+      }
+    } finally {
+      await a.close();
     }
   }
 
-  Future<void> _compareAttached(Database check, bool includeQueueData) async {
-    final sourceTables = await check.rawQuery(
-      "SELECT name FROM source.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-    );
-    final targetTables = await check.rawQuery(
-      "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-    );
-    final sourceNames = sourceTables.map((r) => r['name'] as String).toSet();
-    final targetNames = targetTables.map((r) => r['name'] as String).toSet();
-    if (sourceNames.difference(targetNames).isNotEmpty ||
-        targetNames.difference(sourceNames).isNotEmpty) {
-      throw const FormatException(
-        'Состав таблиц резервной копии не совпадает с исходной базой',
+  String _quote(String identifier) => '"${identifier.replaceAll('"', '""')}"';
+
+  // ALTER TABLE migrations append columns in a different order than a
+  // fresh installation. The canonical target enforces its own constraints.
+  Future<List<String>> _matchingColumns(Database check, String table) async {
+    final quoted = _quote(table);
+    final source = await check.rawQuery('PRAGMA source.table_info($quoted)');
+    final target = await check.rawQuery('PRAGMA main.table_info($quoted)');
+    final sourceByName = {for (final row in source) row['name']: row};
+    if (source.isEmpty ||
+        source.length != target.length ||
+        target.any((row) {
+          final before = sourceByName[row['name']];
+          return before == null ||
+              (before['type'] as String).toUpperCase() !=
+                  (row['type'] as String).toUpperCase() ||
+              before['pk'] != row['pk'];
+        })) {
+      throw FormatException(
+        'Структура таблицы $table не совпадает с текущей схемой',
       );
     }
-    for (final table in sourceNames) {
-      if (_filteredQueueTables.contains(table)) continue;
-      final quoted = '"${table.replaceAll('"', '""')}"';
-      final sourceColumns = await check.rawQuery(
-        'PRAGMA source.table_info($quoted)',
+    return target.map((row) => row['name'] as String).toList();
+  }
+
+  // Explicit row inserts preserve IDs but the high-water mark is otherwise
+  // lost when the highest ID had previously been deleted.
+  Future<void> _preserveSequences(Database check, Set<String> tables) async {
+    final sequences = await check.rawQuery(
+      'SELECT name,seq FROM source.sqlite_sequence',
+    );
+    for (final row in sequences) {
+      final name = row['name'];
+      final seq = row['seq'];
+      if (name is! String ||
+          !tables.contains(name) ||
+          _filteredQueueTables.contains(name))
+        continue;
+      if (seq is! int || seq < 0)
+        throw const FormatException('Некорректный счётчик SQLite');
+      final current = await check.rawQuery(
+        'SELECT seq FROM main.sqlite_sequence WHERE name=?',
+        [name],
       );
-      final targetColumns = await check.rawQuery(
-        'PRAGMA main.table_info($quoted)',
-      );
-      final sourceColumnNames = sourceColumns
-          .map((r) => r['name'] as String)
-          .toList();
-      final targetColumnNames = targetColumns
-          .map((r) => r['name'] as String)
-          .toList();
-      if (sourceColumnNames.isEmpty ||
-          sourceColumnNames.length != targetColumnNames.length ||
-          sourceColumnNames.asMap().entries.any(
-            (e) => targetColumnNames[e.key] != e.value,
-          )) {
-        throw FormatException(
-          'Структура таблицы $table не совпадает с исходной базой',
+      if (current.isEmpty) {
+        await check.rawInsert(
+          'INSERT INTO main.sqlite_sequence(name,seq) VALUES (?,?)',
+          [name, seq],
+        );
+      } else {
+        await check.rawUpdate(
+          'UPDATE main.sqlite_sequence SET seq=MAX(seq,?) WHERE name=?',
+          [seq, name],
         );
       }
-      final columns = sourceColumnNames
-          .map((n) => '"${n.replaceAll('"', '""')}"')
+    }
+  }
+
+  Future<void> _compareAttached(
+    Database check, {
+    required bool migrateV17,
+  }) async {
+    final names = (await check.rawQuery(
+      "SELECT name FROM source.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )).map((row) => row['name'] as String);
+    for (final table in names) {
+      final quoted = _quote(table);
+      final columns = await _matchingColumns(check, table);
+      if (_filteredQueueTables.contains(table)) {
+        final rows = await check.rawQuery(
+          'SELECT COUNT(*) AS count FROM main.$quoted',
+        );
+        if (rows.single['count'] != 0) {
+          throw FormatException(
+            'В резервной копии обнаружена исполняемая очередь API: $table',
+          );
+        }
+        continue;
+      }
+      // Binary collation + storage type prevent case-insensitive equality
+      // concealing changed values.
+      final select = columns
+          .map((name) {
+            final col = _quote(name);
+            return 'typeof($col), $col COLLATE BINARY';
+          })
           .join(',');
+      final targetFilter = migrateV17 && table == 'schema_migrations'
+          ? ' WHERE version <= 17'
+          : '';
+      final sourceRows = 'SELECT $select FROM source.$quoted';
+      final targetRows = 'SELECT $select FROM main.$quoted$targetFilter';
       final sourceCount = await check.rawQuery(
         'SELECT COUNT(*) AS count FROM source.$quoted',
       );
       final targetCount = await check.rawQuery(
-        'SELECT COUNT(*) AS count FROM main.$quoted',
+        'SELECT COUNT(*) AS count FROM main.$quoted$targetFilter',
       );
       if (sourceCount.single['count'] != targetCount.single['count']) {
         throw FormatException(
-          'Потеряны записи таблицы $table: исходно ${sourceCount.single['count']}, '
-          'в копии ${targetCount.single['count']}',
+          'Количество строк таблицы $table не совпадает с исходной базой',
         );
       }
-      final missingRows = await check.rawQuery(
-        'SELECT COUNT(*) AS count FROM (SELECT $columns FROM source.$quoted EXCEPT SELECT $columns FROM main.$quoted)',
+      final missing = await check.rawQuery(
+        'SELECT COUNT(*) AS count FROM ($sourceRows EXCEPT $targetRows)',
       );
-      final extraRows = await check.rawQuery(
-        'SELECT COUNT(*) AS count FROM (SELECT $columns FROM main.$quoted EXCEPT SELECT $columns FROM source.$quoted)',
+      final extra = await check.rawQuery(
+        'SELECT COUNT(*) AS count FROM ($targetRows EXCEPT $sourceRows)',
       );
-      if ((missingRows.single['count'] as num).toInt() != 0 ||
-          (extraRows.single['count'] as num).toInt() != 0) {
+      if (missing.single['count'] != 0 || extra.single['count'] != 0) {
         throw FormatException(
           'Содержимое таблицы $table не совпадает с исходной базой',
         );
       }
     }
-
-    if (includeQueueData) {
-      const retained = "'pending','running','retry_wait','uncertain','failed'";
-      final sourceQueries = <String, String>{
-        'api_tasks':
-            "SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,CASE WHEN length(response_json)>2000 THEN substr(response_json,1,2000) ELSE response_json END,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM source.api_tasks WHERE status IN ($retained)",
-        'api_task_attempts':
-            "SELECT a.id,a.task_id,a.attempt_number,a.started_at,a.finished_at,a.http_status_code,a.outcome,a.safe_error_code,a.safe_error_message,CASE WHEN length(a.response_excerpt)>2000 THEN substr(a.response_excerpt,1,2000) ELSE a.response_excerpt END FROM source.api_task_attempts a INNER JOIN source.api_tasks t ON t.id=a.task_id WHERE t.status IN ($retained) AND a.outcome <> 'succeeded'",
-        'api_task_events':
-            "SELECT e.* FROM source.api_task_events e INNER JOIN source.api_tasks t ON t.id=e.task_id WHERE t.status IN ($retained)",
-        'api_queue_state': 'SELECT * FROM source.api_queue_state',
-        'journal_api_task_links':
-            "SELECT l.* FROM source.journal_api_task_links l INNER JOIN source.api_tasks t ON t.id=l.task_id WHERE t.status IN ($retained)",
-      };
-      final targetQueries = <String, String>{
-        'api_tasks': 'SELECT id,task_uid,task_type,logical_queue,status,fifo_sequence,request_json,response_json,attempts_count,next_attempt_at,started_at,finished_at,created_at,updated_at FROM main.api_tasks',
-        'api_task_attempts': 'SELECT id,task_id,attempt_number,started_at,finished_at,http_status_code,outcome,safe_error_code,safe_error_message,response_excerpt FROM main.api_task_attempts',
-        'api_task_events': 'SELECT * FROM main.api_task_events',
-        'api_queue_state': 'SELECT * FROM main.api_queue_state',
-        'journal_api_task_links': 'SELECT * FROM main.journal_api_task_links',
-      };
-      for (final table in sourceQueries.keys) {
-        final sourceRows = sourceQueries[table]!;
-        final targetRows = targetQueries[table]!;
-        final missingRows = await check.rawQuery(
-          'SELECT COUNT(*) AS count FROM ($sourceRows EXCEPT $targetRows)',
-        );
-        final extraRows = await check.rawQuery(
-          'SELECT COUNT(*) AS count FROM ($targetRows EXCEPT $sourceRows)',
-        );
-        if ((missingRows.single['count'] as num).toInt() != 0 ||
-            (extraRows.single['count'] as num).toInt() != 0) {
-          throw FormatException(
-            'Содержимое сохранённых задач API не совпадает с исходной базой: $table',
-          );
-        }
-      }
-    }
-    final sourceForeignKeys = await check.rawQuery(
-      'PRAGMA source.foreign_key_check',
-    );
-    if (sourceForeignKeys.isNotEmpty) {
+    if ((await check.rawQuery('PRAGMA source.foreign_key_check')).isNotEmpty) {
       throw const FormatException(
         'В исходной базе уже есть нарушенные внешние связи',
       );
     }
-    final targetForeignKeys = await check.rawQuery(
-      'PRAGMA main.foreign_key_check',
-    );
-    if (targetForeignKeys.isNotEmpty) {
-      throw const FormatException(
-        'В резервной копии обнаружены потерянные внешние связи',
-      );
+    if ((await check.rawQuery('PRAGMA main.foreign_key_check')).isNotEmpty) {
+      throw const FormatException('В резервной копии нарушены внешние связи');
     }
   }
 
@@ -896,77 +893,90 @@ class BackupService {
     }
   }
 
-  Future<void> restoreSelectedBackup() async {
+  Future<bool> restoreSelectedBackup({String? uri}) async {
+    if (_restoring) throw StateError('Восстановление уже выполняется');
+    _restoring = true;
     try {
-      await _restoreSelectedBackupInternal();
+      final activeBackup = _backupFuture;
+      if (activeBackup != null) await activeBackup;
+      return await _restoreSelectedBackupInternal(uri);
     } catch (error) {
       await _recordError('Восстановление базы данных', error);
       rethrow;
+    } finally {
+      _restoring = false;
     }
   }
 
-  Future<void> _restoreSelectedBackupInternal() async {
-    final uri = await _channel.invokeMethod<String>('chooseBackupFile');
-    if (uri == null) return;
+  Future<bool> _restoreSelectedBackupInternal(String? selectedUri) async {
+    final uri =
+        selectedUri ?? await _channel.invokeMethod<String>('chooseBackupFile');
+    if (uri == null) return false;
     final temp = File(
       '${Directory.systemTemp.path}${Platform.pathSeparator}lerua_restore_${DateTime.now().microsecondsSinceEpoch}.db',
     );
-    final copiedBytes = await _channel.invokeMethod<int>(
-      'readBackupFileToPath',
-      {'uri': uri, 'destinationPath': temp.path},
-    );
-    if (copiedBytes == null ||
-        copiedBytes <= 0 ||
-        !await temp.exists() ||
-        await temp.length() != copiedBytes) {
-      if (await temp.exists()) await temp.delete();
-      throw const FormatException(
-        'Файл резервной копии пуст или скопирован не полностью',
-      );
-    }
-
     String? stagingPath;
     try {
-      // Validate before touching the live database. AppDatabase migrations
-      // must never be allowed to make a damaged backup look valid.
-      final targetPath = await database.databaseFilePath;
-      await _validateBackupDatabaseFile(
-        temp.path,
-        expectedSchemaPath: targetPath,
+      final copiedBytes = await _channel.invokeMethod<int>(
+        'readBackupFileToPath',
+        {'uri': uri, 'destinationPath': temp.path},
       );
-
-      // Stage beside the live database so the final rename is on the same
-      // filesystem. replaceWithSnapshot keeps a recoverable original until
-      // the replacement has opened successfully.
-      stagingPath =
-          '$targetPath.restore_staging_${DateTime.now().microsecondsSinceEpoch}.db';
-      await temp.copy(stagingPath);
-      final staging = File(stagingPath);
-      if (!await staging.exists() || await staging.length() != copiedBytes) {
+      if (copiedBytes == null ||
+          copiedBytes <= 0 ||
+          !await temp.exists() ||
+          await temp.length() != copiedBytes) {
         throw const FormatException(
-          'Не удалось полностью подготовить файл для восстановления',
+          'Файл резервной копии пуст или скопирован не полностью',
         );
       }
-      await _validateBackupDatabaseFile(
-        stagingPath,
-        expectedSchemaPath: targetPath,
+
+      // Inspect the file before any migration can hide damage. Rebuild only
+      // from its data; never import SQL objects or executable API tasks.
+      final version = await _validateBackupDatabaseFile(temp.path);
+      final targetPath = await database.databaseFilePath;
+      stagingPath =
+          '$targetPath.restore_staging_${DateTime.now().microsecondsSinceEpoch}.db';
+      await _createFilteredBackupSnapshot(
+        inputPath: temp.path,
+        outputPath: stagingPath,
+        migrateV17: version == 17,
       );
       var maintenanceStarted = false;
       try {
         await beforeRestore?.call();
         maintenanceStarted = beforeRestore != null;
+        // SAF folder grants are specific to this installation/device.
+        await _preserveLocalBackupSettings(stagingPath);
         await database.replaceWithSnapshot(stagingPath);
       } finally {
         if (maintenanceStarted) await afterRestore?.call();
       }
+      return true;
     } finally {
-      if (stagingPath != null) {
-        await _deleteDatabaseSidecars(stagingPath);
-        final staging = File(stagingPath);
-        if (await staging.exists()) await staging.delete();
-      }
-      if (await temp.exists()) await temp.delete();
-      await _deleteDatabaseSidecars(temp.path);
+      if (stagingPath != null) await _deleteSnapshotFiles(stagingPath);
+      await _deleteSnapshotFiles(temp.path);
+    }
+  }
+
+  Future<void> _preserveLocalBackupSettings(String stagingPath) async {
+    final db = await _db;
+    const where = "key IN ('backup_folder_uri','backup_last_success_at')";
+    final currentSettings = await db.query('app_settings', where: where);
+    final staging = await database.databaseFactoryInstance.openDatabase(
+      stagingPath,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    try {
+      await staging.transaction((txn) async {
+        await txn.delete('app_settings', where: where);
+        for (final row in currentSettings) {
+          await txn.insert('app_settings', row);
+        }
+      });
+      await staging.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+      await staging.rawQuery('PRAGMA journal_mode=DELETE');
+    } finally {
+      await staging.close();
     }
   }
 }

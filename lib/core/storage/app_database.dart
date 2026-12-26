@@ -26,6 +26,7 @@ class AppDatabase {
   AppDatabase atPath(String path) =>
       AppDatabase(databaseFactory: _factory, databasePath: path);
   Future<sqflite.Database>? _pending;
+  Completer<void>? _replacementGate;
   final ValueNotifier<SqliteActivitySnapshot> activity = ValueNotifier(
     const SqliteActivitySnapshot(),
   );
@@ -42,7 +43,14 @@ class AppDatabase {
     scheduleMicrotask(() => activity.value = snapshot);
   }
 
-  Future<sqflite.Database> get database => _pending ??= _openTracked();
+  Future<sqflite.Database> get database async {
+    // Do not open/recover the file in the gap between the two restore
+    // renames. Readers wait for the swap to commit or roll back.
+    while (_replacementGate != null) {
+      await _replacementGate!.future;
+    }
+    return _pending ??= _openTracked();
+  }
 
   Future<sqflite.Database> _openTracked() async {
     _publishActivity('Подготовка базы данных');
@@ -590,6 +598,20 @@ class AppDatabase {
   }
 
   Future<void> replaceWithSnapshot(String snapshotPath) async {
+    if (_replacementGate != null)
+      throw StateError('Восстановление уже выполняется');
+    final gate = Completer<void>();
+    _replacementGate = gate;
+    try {
+      await _transactionTail;
+      await _replaceWithSnapshot(snapshotPath);
+    } finally {
+      _replacementGate = null;
+      gate.complete();
+    }
+  }
+
+  Future<void> _replaceWithSnapshot(String snapshotPath) async {
     final currentPath = await databaseFilePath;
     final snapshot = File(snapshotPath);
     if (!await snapshot.exists()) {
@@ -620,24 +642,35 @@ class AppDatabase {
     final markerTemp = File('${marker.path}.tmp');
     await markerTemp.writeAsString(p.basename(backupPath), flush: true);
     await markerTemp.rename(marker.path);
+    var originalMoved = false;
+    sqflite.Database? replacementDatabase;
     try {
       await original.rename(backupPath);
+      originalMoved = true;
       await snapshot.rename(currentPath);
-      // Do not invoke the public getter here: its recovery hook must treat
-      // this in-progress swap as interrupted until the replacement opens.
       _pending = _openTrackedReplacement();
-      await _pending;
+      replacementDatabase = await _pending;
+      // This is the commit point. Failure to clean an old recovery file
+      // afterwards is not a failed restore and must not roll back live data.
       await marker.delete();
-      await _deleteDatabaseSidecars(backupPath);
-      if (await backup.exists()) await backup.delete();
     } catch (_) {
-      _pending = null;
-      final replacement = File(currentPath);
-      if (await replacement.exists()) await replacement.delete();
-      if (await backup.exists()) await backup.rename(currentPath);
-      await _deleteDatabaseSidecars(backupPath);
+      if (originalMoved) {
+        await replacementDatabase?.close();
+        _pending = null;
+        await _deleteDatabaseSidecars(currentPath);
+        if (await original.exists()) await original.delete();
+        // If recovery itself fails, leave marker and backup in place for
+        // next startup. Never discard the only copy of the original.
+        await backup.rename(currentPath);
+      }
       if (await marker.exists()) await marker.delete();
       rethrow;
+    }
+    try {
+      await _deleteDatabaseSidecars(backupPath);
+      if (await backup.exists()) await backup.delete();
+    } catch (error) {
+      unawaited(EmergencyDiagnosticSink.record('Restore.cleanup', error));
     }
   }
 

@@ -157,6 +157,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
   Color _seedColor = AppTheme.defaultSeedColor;
   String _appVersion = '1.0.0+1';
   Future<void>? _referenceSyncFuture;
+  bool _restoringDatabase = false;
   StreamSubscription<ApiConnectionState>? _referenceSyncSubscription;
 
   @override
@@ -199,24 +200,55 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
   }
 
   Future<void> _suspendDatabaseForRestore() async {
-    // Let an already-running reference sync finish before stopping the API
-    // dispatcher. Otherwise it could be waiting for a queued request forever.
-    final activeSync = _referenceSyncFuture;
-    if (activeSync != null) await activeSync;
-    _apiManager.setForeground(false);
-    await _apiTaskDispatcher.suspendForDatabaseMaintenance();
+    // Prevent new reference sync from starting while the old one drains.
+    // The dispatcher must still be running to finish that existing sync.
+    _restoringDatabase = true;
+    try {
+      final activeSync = _referenceSyncFuture;
+      if (activeSync != null) {
+        await activeSync.timeout(
+          const Duration(seconds: 30),
+          onTimeout: () {
+            throw StateError(
+              'Синхронизация справочников ещё выполняется. Дождитесь её завершения и повторите восстановление.',
+            );
+          },
+        );
+      }
+      _apiManager.setForeground(false);
+      try {
+        await _apiTaskDispatcher.suspendForDatabaseMaintenance();
+      } catch (_) {
+        try {
+          await _apiTaskDispatcher.abortDatabaseMaintenance();
+        } finally {
+          _apiManager.setForeground(
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+          );
+        }
+        rethrow;
+      }
+    } catch (_) {
+      _restoringDatabase = false;
+      rethrow;
+    }
   }
 
   Future<void> _resumeDatabaseAfterRestore() async {
-    await _apiTaskDispatcher.resumeAfterDatabaseMaintenance();
-    _apiManager.setForeground(
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-    );
+    try {
+      await _apiTaskDispatcher.resumeAfterDatabaseMaintenance();
+    } finally {
+      _restoringDatabase = false;
+      _apiManager.setForeground(
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      );
+    }
   }
 
   Future<void> _syncReferencesOnStartup() {
     final active = _referenceSyncFuture;
     if (active != null) return active;
+    if (_restoringDatabase) return Future<void>.value();
     final future = _runReferenceSync();
     _referenceSyncFuture = future;
     return future.whenComplete(() => _referenceSyncFuture = null);
@@ -245,7 +277,9 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _apiManager.setForeground(state == AppLifecycleState.resumed);
+    _apiManager.setForeground(
+      !_restoringDatabase && state == AppLifecycleState.resumed,
+    );
     if (state == AppLifecycleState.resumed) {
       // Force a fresh Flutter frame after Android returns the activity to the
       // foreground. This helps recover from stale/black rendering surfaces

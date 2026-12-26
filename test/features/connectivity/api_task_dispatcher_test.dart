@@ -116,9 +116,227 @@ class _AmbiguousWriteTransport extends _WriteSuccessTransport {
   }
 }
 
+class _DelayedWriteTransport extends _WriteSuccessTransport {
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<MoySkladHttpResponse> post(
+    Uri uri, {
+    required Map<String, String> headers,
+    required Object body,
+    required Duration connectionTimeout,
+    required Duration responseTimeout,
+  }) async {
+    entered.complete();
+    await release.future;
+    return super.post(
+      uri,
+      headers: headers,
+      body: body,
+      connectionTimeout: connectionTimeout,
+      responseTimeout: responseTimeout,
+    );
+  }
+}
+
+class _DelayedBackgroundRepository extends ApiTaskRepository {
+  _DelayedBackgroundRepository({
+    required super.database,
+    required this.watchdog,
+  });
+  final bool watchdog;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<void> pauseAll({
+    required bool paused,
+    String? reason,
+    DateTime Function()? clock,
+  }) async {
+    if (!watchdog &&
+        paused &&
+        (reason?.contains('интернет') ?? false) &&
+        !entered.isCompleted) {
+      entered.complete();
+      await release.future;
+    }
+    await super.pauseAll(paused: paused, reason: reason, clock: clock);
+  }
+
+  @override
+  Future<int> markStaleRunningUncertain({
+    Duration threshold = const Duration(minutes: 5),
+    DateTime Function()? clock,
+  }) async {
+    if (watchdog && !entered.isCompleted) {
+      entered.complete();
+      await release.future;
+    }
+    return super.markStaleRunningUncertain(threshold: threshold, clock: clock);
+  }
+}
+
+Future<void> _waitForTask(
+  ApiTaskRepository repository,
+  String uid,
+  ApiTaskStatus status,
+) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 3));
+  while (DateTime.now().isBefore(deadline)) {
+    if ((await repository.getTaskByUid(uid))?.status == status) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect((await repository.getTaskByUid(uid))?.status, status);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
+
+  test(
+    'aborted maintenance never marks an in-flight write uncertain',
+    () async {
+      final database = AppDatabase(
+        databaseFactory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      final internet = StreamController<bool>.broadcast();
+      final transport = _DelayedWriteTransport();
+      final repository = ApiTaskRepository(database: database);
+      final dispatcher = ApiTaskDispatcher(
+        repository: repository,
+        apiClient: MoySkladApiClient(transport: transport),
+        tokenStore: _TokenStore(),
+        internet: internet.stream,
+        connectivitySnapshot: () => true,
+        maintenanceTimeout: const Duration(milliseconds: 50),
+      );
+      try {
+        await dispatcher.start();
+        await dispatcher.enqueuePost(
+          uid: 'live-write',
+          type: 'supplyReceipt',
+          logicalQueue: 'documents:supply',
+          path: '/entity/supply',
+          body: {'positions': []},
+        );
+        await transport.entered.future;
+        expect(
+          (await repository.getTaskByUid('live-write'))!.status,
+          ApiTaskStatus.running,
+        );
+        await expectLater(
+          dispatcher.suspendForDatabaseMaintenance(),
+          throwsA(isA<StateError>()),
+        );
+        await dispatcher.resumeAfterDatabaseMaintenance();
+        expect(
+          (await repository.getTaskByUid('live-write'))!.status,
+          ApiTaskStatus.running,
+        );
+        transport.release.complete();
+        await _waitForTask(repository, 'live-write', ApiTaskStatus.succeeded);
+        expect(transport.postRequests, 1);
+        expect((await repository.getTaskByUid('live-write'))!.attemptsCount, 1);
+      } finally {
+        if (!transport.release.isCompleted) transport.release.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await dispatcher.dispose();
+        await internet.close();
+        await database.close();
+      }
+    },
+  );
+
+  for (final watchdog in [false, true]) {
+    test(
+      watchdog
+          ? 'maintenance drains watchdog write before swap'
+          : 'maintenance drains connectivity update before swap',
+      () async {
+        final database = AppDatabase(
+          databaseFactory: databaseFactoryFfi,
+          databasePath: inMemoryDatabasePath,
+        );
+        final internet = StreamController<bool>.broadcast();
+        final repository = _DelayedBackgroundRepository(
+          database: database,
+          watchdog: watchdog,
+        );
+        final dispatcher = ApiTaskDispatcher(
+          repository: repository,
+          apiClient: MoySkladApiClient(transport: _SuccessTransport()),
+          tokenStore: _TokenStore(),
+          internet: internet.stream,
+          connectivitySnapshot: () => true,
+          maintenanceTimeout: const Duration(seconds: 2),
+          watchdogInterval: const Duration(milliseconds: 30),
+        );
+        Future<void>? suspended;
+        try {
+          await dispatcher.start();
+          if (!watchdog) internet.add(false);
+          await repository.entered.future.timeout(const Duration(seconds: 2));
+          suspended = dispatcher.suspendForDatabaseMaintenance();
+          final completedEarly = await Future.any([
+            suspended.then((_) => true),
+            Future<bool>.delayed(
+              const Duration(milliseconds: 100),
+              () => false,
+            ),
+          ]);
+          expect(completedEarly, isFalse);
+          repository.release.complete();
+          await suspended;
+        } finally {
+          if (!repository.release.isCompleted) repository.release.complete();
+          if (suspended != null) await suspended;
+          await dispatcher.resumeAfterDatabaseMaintenance();
+          await dispatcher.dispose();
+          await internet.close();
+          await database.close();
+        }
+      },
+    );
+  }
+
+  test('suspended dispatcher rejects new queued writes', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    final internet = StreamController<bool>.broadcast();
+    final repository = ApiTaskRepository(database: database);
+    final dispatcher = ApiTaskDispatcher(
+      repository: repository,
+      apiClient: MoySkladApiClient(transport: _WriteSuccessTransport()),
+      tokenStore: _TokenStore(),
+      internet: internet.stream,
+      connectivitySnapshot: () => true,
+    );
+    try {
+      await dispatcher.start();
+      await dispatcher.suspendForDatabaseMaintenance();
+      await expectLater(
+        dispatcher.enqueuePost(
+          uid: 'forbidden-during-swap',
+          type: 'inventory_create',
+          logicalQueue: 'inventory',
+          path: '/entity/inventory',
+          body: {'positions': []},
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(await repository.getTaskByUid('forbidden-during-swap'), isNull);
+    } finally {
+      await dispatcher.resumeAfterDatabaseMaintenance();
+      await dispatcher.dispose();
+      await internet.close();
+      await database.close();
+    }
+  });
 
   test(
     'dispatcher sends POST once and persists the successful response',
