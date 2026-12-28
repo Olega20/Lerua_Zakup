@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lerua_zakup/core/widgets/quantity_keyboard.dart';
+import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.dart';
 
 void main() {
@@ -136,6 +137,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Показать клавиатуру'), findsOneWidget);
       expect(find.text('Общая сумма'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'large-text confirmation exposes warning and total before acceptance',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 540);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: ReceiveGoodsScreen(
+            lines: [lines.first],
+            onConfirm: ({required items}) async => {'status': 'accepted'},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Скрыть клавиатуру'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Принять запись'));
+      await tester.tap(find.text('Принять запись'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('непроверенные', findRichText: true).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Итого:').hitTestable(), findsOneWidget);
+      expect(find.text('Принять').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

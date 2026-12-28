@@ -2421,41 +2421,56 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        title: const Text('Проверить приёмку'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Проверено: $verified из ${widget.lines.length}'),
-            Text('Заполнено: ${items.length}'),
-            Text('Не проверено: $unchecked'),
-            Text('Не заполнено или ошибка: ${invalid.length}'),
-            const SizedBox(height: 8),
-            Text(
-              'Итого: ${_formatMoney(total / 100)} ₽',
-              style: Theme.of(dialogContext).textTheme.titleLarge,
-            ),
-            if (unchecked > 0 || invalid.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(8),
-                color: Theme.of(dialogContext).colorScheme.errorContainer,
-                child: Text(
-                  invalid.isNotEmpty
-                      ? 'Есть незаполненные или некорректные позиции. Исправьте их перед приёмкой.'
-                      : 'Некоторые позиции не проверены и могут содержать исходные количества и суммы заказа. Примите запись только после сверки.',
-                  style: TextStyle(
-                    color: Theme.of(dialogContext).colorScheme.onErrorContainer,
-                    fontWeight: FontWeight.w600,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        titlePadding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+        contentPadding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+        actionsPadding: const EdgeInsets.all(8),
+        title: const Text(
+          'Проверить приёмку',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: DefaultTextStyle.merge(
+          style: const TextStyle(fontSize: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (unchecked > 0 || invalid.isNotEmpty) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  color: Theme.of(dialogContext).colorScheme.errorContainer,
+                  child: Text(
+                    invalid.isNotEmpty ? 'Есть ошибки. Исправьте до приёмки.' : 'Есть непроверенные позиции. Сверьте количество и сумму.',
+                    style: TextStyle(
+                      color: Theme.of(dialogContext)
+                          .colorScheme
+                          .onErrorContainer,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
                   ),
                 ),
+                const SizedBox(height: 8),
+              ],
+              Text(
+                'Итого: ${_formatMoney(total / 100)} ₽',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
+              const SizedBox(height: 4),
+              Text('Проверено: $verified из ${widget.lines.length}'),
+              Text('Заполнено: ${items.length}'),
+              Text('Не проверено: $unchecked'),
+              Text('Не заполнено или ошибка: ${invalid.length}'),
               if (invalid.isNotEmpty)
                 Text(
                   'Первая ошибка: ${widget.lines[invalid.first]['product_name_snapshot']}',
                 ),
             ],
-          ],
+          ),
         ),
         actions: [
           TextButton(
