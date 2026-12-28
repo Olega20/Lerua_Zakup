@@ -218,7 +218,9 @@ class MainActivity : FlutterActivity() {
                         val uri = Uri.parse(call.argument<String>("uri")!!)
                         Thread {
                             try {
-                                val size = verifyBackupDatabase(uri)
+                                val expectedSchemaVersion = call.argument<Int>("expectedSchemaVersion")
+                                    ?: throw IllegalArgumentException("Missing expected schema version")
+                                val size = verifyBackupDatabase(uri, expectedSchemaVersion)
                                 runOnUiThread { result.success(size) }
                             } catch (error: Exception) {
                                 runOnUiThread {
@@ -545,7 +547,7 @@ class MainActivity : FlutterActivity() {
         } ?: 0L
     }
 
-    private fun verifyBackupDatabase(uri: Uri): Long {
+    private fun verifyBackupDatabase(uri: Uri, expectedSchemaVersion: Int): Long {
         if (uri.scheme == "app-backup") {
             val name = uri.lastPathSegment
                 ?: throw IllegalArgumentException("Некорректное имя резервной копии")
@@ -559,7 +561,7 @@ class MainActivity : FlutterActivity() {
                 SQLiteDatabase.OPEN_READONLY
             )
             try {
-                validateBackupDatabase(database)
+                validateBackupDatabase(database, expectedSchemaVersion)
             } finally {
                 database.close()
             }
@@ -588,7 +590,7 @@ class MainActivity : FlutterActivity() {
                 SQLiteDatabase.OPEN_READONLY
             )
             try {
-                validateBackupDatabase(database)
+                validateBackupDatabase(database, expectedSchemaVersion)
             } finally {
                 database.close()
             }
@@ -598,7 +600,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun validateBackupDatabase(database: SQLiteDatabase) {
+    private fun validateBackupDatabase(database: SQLiteDatabase, expectedSchemaVersion: Int) {
         database.rawQuery("PRAGMA integrity_check", null).use { cursor ->
             if (!cursor.moveToFirst() || cursor.getString(0) != "ok") {
                 throw IllegalStateException("Проверка целостности SQLite не пройдена")
@@ -635,10 +637,11 @@ class MainActivity : FlutterActivity() {
         }
 
         database.rawQuery(
-            "SELECT MAX(version) FROM schema_migrations",
+            "SELECT MAX(version), COUNT(*) FROM schema_migrations",
             null
         ).use { cursor ->
-            if (!cursor.moveToFirst() || cursor.isNull(0) || cursor.getInt(0) != 17) {
+            if (!cursor.moveToFirst() || cursor.isNull(0) || cursor.getInt(1) == 0 ||
+                cursor.getInt(0) != expectedSchemaVersion || database.version != expectedSchemaVersion) {
                 throw IllegalStateException("Неподдерживаемая версия структуры базы данных")
             }
         }

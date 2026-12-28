@@ -17,6 +17,7 @@ class SqliteActivitySnapshot {
 }
 
 class AppDatabase {
+  static const schemaVersion = 18;
   AppDatabase({this.databaseFactory, this.databasePath});
   final sqflite.DatabaseFactory? databaseFactory;
   final String? databasePath;
@@ -182,7 +183,7 @@ class AppDatabase {
     final db = await _factory.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(
-        version: 18,
+        version: schemaVersion,
         onConfigure: (db) async {
           // Wait briefly for maintenance or another connection to finish its
           // short write transaction instead of surfacing SQLITE_BUSY to UI.

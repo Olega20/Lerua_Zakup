@@ -54,7 +54,8 @@ void main() {
               freshUri = uri;
               return uri;
             case 'verifyBackupFile':
-              return copies[args!['uri']]?.length;
+              expect(args!['expectedSchemaVersion'], AppDatabase.schemaVersion);
+              return copies[args['uri']]?.length;
             case 'readBackupFileToPath':
               final bytes = copies[args!['uri']]!;
               await File(args['destinationPath'] as String)

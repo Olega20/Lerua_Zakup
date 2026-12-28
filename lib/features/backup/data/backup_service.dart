@@ -231,7 +231,7 @@ class BackupService {
       try {
         final verifiedBytes = await _channel.invokeMethod<int>(
           'verifyBackupFile',
-          {'uri': uri},
+          {'uri': uri, 'expectedSchemaVersion': AppDatabase.schemaVersion},
         );
         if (verifiedBytes != null &&
             verifiedBytes >= 0 &&
@@ -728,7 +728,7 @@ class BackupService {
           .single
           .values
           .single;
-      if ((schemaVersion != 17 && schemaVersion != 18) ||
+      if ((schemaVersion != 17 && schemaVersion != AppDatabase.schemaVersion) ||
           migrationCount == 0 ||
           schemaVersion != userVersion) {
         throw FormatException(
