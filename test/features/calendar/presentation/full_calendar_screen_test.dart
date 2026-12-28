@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,8 +78,91 @@ class _EditableCalendarRepository extends _LinesCalendarRepository {
   }
 }
 
+class _StatusCalendarRepository extends _LinesCalendarRepository {
+  _StatusCalendarRepository(super.rows);
+
+  Completer<List<Map<String, Object?>>>? refresh;
+  int? changedCard;
+
+  @override
+  Future<List<Map<String, Object?>>> operationsForDate(DateTime date) =>
+      refresh?.future ?? super.operationsForDate(date);
+
+  @override
+  Future<void> updateSupplierCardStatus(int cardId, String status) async {
+    changedCard = cardId;
+    for (final row in rows) {
+      if (row['supplier_card_id'] == cardId) row['request_status'] = status;
+    }
+    refresh = Completer<List<Map<String, Object?>>>();
+  }
+}
+
 void main() {
   final now = DateTime(2026, 11, 19);
+
+  testWidgets(
+    'marking supplier sent preserves scroll during and after refresh',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final repository = _StatusCalendarRepository([
+        for (var id = 1; id <= 24; id++)
+          {
+            'operation_id': id,
+            'operation_type': 'purchase',
+            'calendar_date': '2026-11-19',
+            'supplier_card_id': id,
+            'supplier_calendar_date': '2026-11-19',
+            'request_status': 'not_sent',
+            'line_id': id,
+            'product_moysklad_id_snapshot': 'product-$id',
+            'product_name_snapshot': 'Product $id',
+            'supplier_id': id,
+            'supplier_name_snapshot': 'Supplier $id',
+            'quantity': 1,
+            'calendar_quantity': 1,
+            'uom_name_snapshot': 'kg',
+            'warehouse_id': 1,
+            'warehouse_name_snapshot': 'Warehouse',
+          },
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(now: now, repository: repository),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = find.byType(Scrollable).first;
+      tester.state<ScrollableState>(scroll).position.jumpTo(800);
+      await tester.pumpAndSettle();
+      final menu = find.byType(PopupMenuButton<String>).hitTestable().first;
+      final offset = tester.state<ScrollableState>(scroll).position.pixels;
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is PopupMenuItem<String> &&
+              widget.value == 'not_confirmed',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(repository.changedCard, isNotNull);
+      expect(find.byType(Scrollable), findsOneWidget);
+      expect(tester.state<ScrollableState>(scroll).position.pixels, offset);
+      repository.refresh!.complete(repository.rows);
+      await tester.pumpAndSettle();
+      expect(tester.state<ScrollableState>(scroll).position.pixels, offset);
+      expect(
+        repository.rows.singleWhere(
+          (row) => row['supplier_card_id'] == repository.changedCard,
+        )['request_status'],
+        'not_confirmed',
+      );
+    },
+  );
 
   testWidgets('calendar groups actions and moves selected products together', (
     tester,

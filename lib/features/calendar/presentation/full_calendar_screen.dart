@@ -829,9 +829,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
             if (_selectedLineIds.isNotEmpty) _lineSelectionBar(),
             Expanded(
               child: FutureBuilder<List<Map<String, Object?>>>(
+                key: ValueKey(_selectedDate),
                 future: _operations,
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
+                  if (snapshot.connectionState != ConnectionState.done &&
+                      !snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.hasError) {
