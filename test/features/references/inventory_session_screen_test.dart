@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
@@ -8,6 +10,8 @@ import 'package:lerua_zakup/features/connectivity/data/api_task_repository.dart'
 import 'package:lerua_zakup/features/connectivity/data/moysklad_api_client.dart';
 import 'package:lerua_zakup/features/references/data/reference_data_repository.dart';
 import 'package:lerua_zakup/features/references/presentation/inventory_screens.dart';
+import 'package:lerua_zakup/features/references/presentation/reference_screens.dart';
+import 'package:lerua_zakup/features/connectivity/domain/api_task.dart';
 
 class _TokenStore implements SecureTokenStore {
   @override
@@ -72,10 +76,117 @@ class _MemoryInventoryRepository extends ReferenceDataRepository {
   }
 }
 
+class _GuardedInventoryRepository extends _MemoryInventoryRepository {
+  int syncCalls = 0;
+  int resolveCalls = 0;
+  final writes = <(int, double?)>[];
+  Completer<void>? waitForSave;
+  Set<int>? zeroIds;
+  @override
+  Future<void> saveInventoryCount(int lineId, double? quantity) async {
+    writes.add((lineId, quantity));
+    final pending = waitForSave;
+    if (pending != null) await pending.future;
+    await super.saveInventoryCount(lineId, quantity);
+  }
+
+  @override
+  Future<void> resolveSkippedInventoryLines(
+    int sessionId, {
+    required Set<int> zeroLineIds,
+  }) async {
+    resolveCalls++;
+    zeroIds = zeroLineIds;
+  }
+
+  @override
+  Future<void> syncInventorySession(
+    int sessionId, {
+    Set<int>? zeroLineIds,
+    Set<int>? expectedSkippedLineIds,
+  }) async {
+    syncCalls++;
+  }
+}
+
 class _FailingInventoryRepository extends _MemoryInventoryRepository {
   @override
   Future<List<Map<String, Object?>>> inventoryLines(int sessionId) async {
     throw StateError('inventory database unavailable');
+  }
+}
+
+class _InventoryTasksRepo extends Fake implements ApiTaskRepository {
+  @override
+  Future<List<ApiTask>> listTaskSummaries({
+    String? logicalQueue,
+    Set<ApiTaskStatus>? statuses,
+    int limit = 200,
+  }) async => [
+    ApiTask(
+      id: 1,
+      uid: 'inventory-uid',
+      type: 'inventory_create',
+      logicalQueue: 'inventory',
+      status: ApiTaskStatus.uncertain,
+      fifoSequence: 1,
+      request: {},
+      attemptsCount: 1,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    ),
+  ];
+  @override
+  Future<bool> requiresResumeConfirmation() async => false;
+}
+
+class _InventoryTasksApi extends Fake implements ApiTaskDispatcher {
+  @override
+  final repository = _InventoryTasksRepo();
+  @override
+  Future<bool> isGloballyPaused() async => false;
+  @override
+  Future<bool> isQueuePaused(String queue) async => false;
+}
+
+class _RemotePositionRepository extends _MemoryInventoryRepository {
+  int edits = 0;
+  double? expected;
+  String? expectedProduct;
+  @override
+  Future<List<Map<String, dynamic>>> moySkladInventoryPositions(
+    String inventoryId,
+  ) async => [
+    {
+      'id': 'missing',
+      'assortment': {'name': 'Missing count'},
+    },
+    {
+      'id': 'valid',
+      'quantity': 3.0,
+      'assortment': {
+        'name': 'Valid count',
+        'meta': {
+          'href':
+              'https://api.moysklad.ru/api/remap/1.2/entity/product/product-id',
+        },
+        'uom': {'name': 'kg'},
+      },
+    },
+  ];
+  @override
+  Future<void> updateMoySkladInventoryPosition({
+    required String inventoryId,
+    required String positionId,
+    required String productName,
+    required double quantity,
+    required String documentName,
+    double? expectedQuantity,
+    String? expectedProductId,
+  }) async {
+    edits++;
+    expected = expectedQuantity;
+    expectedProduct = expectedProductId;
   }
 }
 
@@ -160,8 +271,9 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData.dark(),
         home: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
           child: InventorySessionScreen(repository: repository, sessionId: 42),
         ),
       ),
@@ -173,4 +285,167 @@ void main() {
     expect(find.byType(QuantityKeyboard), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  Future<void> pumpInventory(
+    WidgetTester tester,
+    _MemoryInventoryRepository repo,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: InventorySessionScreen(repository: repo, sessionId: 42),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+
+  Future<void> advance(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+
+  testWidgets(
+    'skipped inventory rows preselected explicitly and cancelling final send leaves draft untouched',
+    (tester) async {
+      final repo = _GuardedInventoryRepository();
+      repo.lines.insert(0, {
+        ...repo.lines.single,
+        'id': 2,
+        'product_name_snapshot': 'Already counted',
+        'actual_quantity': 4.0,
+      });
+      await pumpInventory(tester, repo);
+      await tester.tap(find.widgetWithText(FilledButton, 'Далее'));
+      await advance(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Синхронизировать'));
+      await advance(tester);
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isTrue,
+      );
+      expect(find.text('Выбрано к обнулению: 1 из 1'), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile));
+      await advance(tester);
+      expect(find.text('Выбрано к обнулению: 0 из 1'), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile));
+      await advance(tester);
+      await tester.tap(find.text('Да, обнулить отмеченные'));
+      await advance(tester);
+      expect(find.textContaining('2 позиц'), findsOneWidget);
+      expect(repo.resolveCalls, 0);
+      await tester.tap(find.text('Продолжить позже'));
+      await advance(tester);
+      expect(repo.syncCalls, 0);
+      expect(repo.resolveCalls, 0);
+      expect(repo.lines.last['actual_quantity'], isNull);
+    },
+  );
+  testWidgets(
+    'inventory list mode hides keypad and tapping another row opens correct editor',
+    (tester) async {
+      final repo = _GuardedInventoryRepository();
+      repo.lines.add({
+        ...repo.lines.single,
+        'id': 2,
+        'product_name_snapshot': 'Next product',
+      });
+      await pumpInventory(tester, repo);
+      await tester.tap(find.byTooltip('Список товаров'));
+      await advance(tester);
+      expect(find.byType(QuantityKeyboard), findsNothing);
+      await tester.tap(find.widgetWithText(ListTile, 'Next product'));
+      await advance(tester);
+      expect(find.byType(QuantityKeyboard), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '2').first);
+      await advance(tester);
+      expect(repo.lines.first['actual_quantity'], isNull);
+      expect(repo.lines.last['actual_quantity'], 2);
+    },
+  );
+  testWidgets(
+    'inventory navigation and writes remain bound to original row during pending autosave',
+    (tester) async {
+      final repo = _GuardedInventoryRepository();
+      repo.lines.add({
+        ...repo.lines.first,
+        'id': 2,
+        'product_name_snapshot': 'Second',
+      });
+      repo.lines.add({
+        ...repo.lines.first,
+        'id': 3,
+        'product_name_snapshot': 'Third',
+      });
+      repo.waitForSave = Completer<void>();
+      await pumpInventory(tester, repo);
+      await tester.tap(find.widgetWithText(FilledButton, '1').first);
+      await tester.pump();
+      final next = find.widgetWithText(FilledButton, 'Далее');
+      await tester.tap(next);
+      await tester.pump();
+      expect(tester.widget<FilledButton>(next).onPressed, isNull);
+      repo.waitForSave!.complete();
+      await advance(tester);
+      expect(find.text('Second'), findsOneWidget);
+      expect(repo.writes.where((write) => write.$1 == 2), isEmpty);
+      expect(repo.lines.first['actual_quantity'], 1);
+    },
+  );
+  testWidgets(
+    'sync_failed inventory is read only and offers reconciliation rather than edits',
+    (tester) async {
+      final repo = _GuardedInventoryRepository();
+      repo.sessions.single['status'] = 'sync_failed';
+      repo.sessions.single['sync_error'] = 'Проверьте документ';
+      repo.lines.single['actual_quantity'] = 2.0;
+      await pumpInventory(tester, repo);
+      expect(find.byType(QuantityKeyboard), findsNothing);
+      expect(find.textContaining('Проверьте документ'), findsOneWidget);
+      expect(find.text('Проверить отправку'), findsOneWidget);
+      expect(repo.writes, isEmpty);
+    },
+  );
+  testWidgets(
+    'uncertain inventory write queue cannot force confirmation or repeat',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(home: ApiTasksScreen(api: _InventoryTasksApi())),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Действия с задачей'));
+      await tester.pumpAndSettle();
+      expect(find.text('Подтвердить выполнение'), findsNothing);
+      expect(find.text('Подтвердить отсутствие'), findsNothing);
+      expect(find.text('Сверить в разделе «Инвентаризация»'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'remote inventory missing count cannot invent zero and update uses exact original quantity',
+    (tester) async {
+      final repo = _RemotePositionRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MoySkladInventoryScreen(
+            repository: repo,
+            inventory: const {'id': 'invoice', 'name': 'Inventory'},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Missing count'));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuantityKeyboard), findsNothing);
+      expect(repo.edits, 0);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Valid count'));
+      await advance(tester);
+      expect(find.text('Было: 3.0 kg'), findsOneWidget);
+      await tester.tap(find.text('Сохранить'));
+      await tester.pumpAndSettle();
+      expect(repo.edits, 1);
+      expect(repo.expected, 3.0);
+      expect(repo.expectedProduct, 'product-id');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

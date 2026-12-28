@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
@@ -54,6 +55,7 @@ class _WriteSuccessTransport
         MoySkladHttpUpdateTransport {
   int postRequests = 0;
   Object? postedBody;
+  int positionReadbacks = 0;
 
   @override
   Future<MoySkladHttpResponse> get(
@@ -61,7 +63,19 @@ class _WriteSuccessTransport
     required Map<String, String> headers,
     required Duration connectionTimeout,
     required Duration responseTimeout,
-  }) async => const MoySkladHttpResponse(statusCode: 200, body: '{"rows":[]}');
+  }) async {
+    if (uri.path.endsWith('/positions/position-1')) {
+      positionReadbacks++;
+      return MoySkladHttpResponse(
+        statusCode: 200,
+        body: jsonEncode({
+          'id': 'position-1',
+          'quantity': (putBody as Map)['quantity'],
+        }),
+      );
+    }
+    return const MoySkladHttpResponse(statusCode: 200, body: '{"rows":[]}');
+  }
 
   @override
   Future<MoySkladHttpResponse> post(
@@ -94,7 +108,7 @@ class _WriteSuccessTransport
     putBody = body;
     return const MoySkladHttpResponse(
       statusCode: 200,
-      body: '{"id":"inventory-position-1"}',
+      body: '{"id":"position-1","quantity":999}',
     );
   }
 }
@@ -491,12 +505,17 @@ void main() {
 
       try {
         await dispatcher.start();
-        final response = await dispatcher.requestPost(
-          uid: 'inventory-write-1',
-          type: 'inventory_create',
-          logicalQueue: 'inventory',
-          path: '/entity/inventory',
-          body: {'name': 'Инвентаризация', 'positions': []},
+        final verify = await dispatcher.inventoryTokenVerifier();
+        final response = await dispatcher.inventoryScopedRequest(
+          'inventory-write-1',
+          verify,
+          () => dispatcher.requestPost(
+            uid: 'inventory-write-1',
+            type: 'inventory_create',
+            logicalQueue: 'inventory',
+            path: '/entity/inventory',
+            body: {'name': 'Инвентаризация', 'positions': []},
+          ),
         );
 
         expect(response['id'], 'inventory-1');
@@ -507,6 +526,7 @@ void main() {
         });
         final task = (await repository.listTasks()).single;
         expect(task.status, ApiTaskStatus.succeeded);
+        expect(task.response?['id'], 'inventory-1');
         expect(task.attemptsCount, 1);
       } finally {
         await dispatcher.dispose();
@@ -516,47 +536,51 @@ void main() {
     },
   );
 
-  test(
-    'dispatcher sends PUT once and persists the updated position response',
-    () async {
-      final database = AppDatabase(
-        databaseFactory: databaseFactoryFfi,
-        databasePath: inMemoryDatabasePath,
-      );
-      final internet = StreamController<bool>.broadcast();
-      final transport = _WriteSuccessTransport();
-      final repository = ApiTaskRepository(database: database);
-      final dispatcher = ApiTaskDispatcher(
-        repository: repository,
-        apiClient: MoySkladApiClient(transport: transport),
-        tokenStore: _TokenStore(),
-        internet: internet.stream,
-        connectivitySnapshot: () => true,
-      );
+  test('dispatcher sends scoped PUT once and returns the verified position readback', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    final internet = StreamController<bool>.broadcast();
+    final transport = _WriteSuccessTransport();
+    final repository = ApiTaskRepository(database: database);
+    final dispatcher = ApiTaskDispatcher(
+      repository: repository,
+      apiClient: MoySkladApiClient(transport: transport),
+      tokenStore: _TokenStore(),
+      internet: internet.stream,
+      connectivitySnapshot: () => true,
+    );
 
-      try {
-        await dispatcher.start();
-        final response = await dispatcher.requestPut(
+    try {
+      await dispatcher.start();
+      final verify = await dispatcher.inventoryTokenVerifier();
+      final response = await dispatcher.inventoryScopedRequest(
+        'inventory-position-update-1',
+        verify,
+        () => dispatcher.requestPut(
           uid: 'inventory-position-update-1',
           type: 'inventory_position_update',
           logicalQueue: 'inventory',
           path: '/entity/inventory/inventory-1/positions/position-1',
           body: {'quantity': 7},
-        );
+        ),
+      );
 
-        expect(response['id'], 'inventory-position-1');
-        expect(transport.putRequests, 1);
-        expect(transport.putBody, {'quantity': 7});
-        final task = (await repository.listTasks()).single;
-        expect(task.status, ApiTaskStatus.succeeded);
-        expect(task.attemptsCount, 1);
-      } finally {
-        await dispatcher.dispose();
-        await internet.close();
-        await database.close();
-      }
-    },
-  );
+      expect(response['id'], 'position-1');
+      expect(response['quantity'], 7);
+      expect(transport.positionReadbacks, 1);
+      expect(transport.putRequests, 1);
+      expect(transport.putBody, {'quantity': 7});
+      final task = (await repository.listTasks()).single;
+      expect(task.status, ApiTaskStatus.succeeded);
+      expect(task.attemptsCount, 1);
+    } finally {
+      await dispatcher.dispose();
+      await internet.close();
+      await database.close();
+    }
+  });
 
   test(
     'ambiguous POST is marked uncertain and is never automatically retried',
@@ -578,13 +602,20 @@ void main() {
 
       try {
         await dispatcher.start();
-        Future<Map<String, Object?>> send() => dispatcher.requestPost(
-          uid: 'inventory-write-ambiguous',
-          type: 'inventory_create',
-          logicalQueue: 'inventory',
-          path: '/entity/inventory',
-          body: {'name': 'Инвентаризация', 'positions': []},
-        );
+        Future<Map<String, Object?>> send() async {
+          final verify = await dispatcher.inventoryTokenVerifier();
+          return dispatcher.inventoryScopedRequest(
+            'inventory-write-ambiguous',
+            verify,
+            () => dispatcher.requestPost(
+              uid: 'inventory-write-ambiguous',
+              type: 'inventory_create',
+              logicalQueue: 'inventory',
+              path: '/entity/inventory',
+              body: {'name': 'Инвентаризация', 'positions': []},
+            ),
+          );
+        }
 
         await expectLater(
           send(),
@@ -608,6 +639,66 @@ void main() {
       }
     },
   );
+
+  test('unscoped inventory POST and PUT fail before network I/O', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    final transport = _WriteSuccessTransport();
+    final repository = ApiTaskRepository(database: database);
+    final dispatcher = ApiTaskDispatcher(
+      repository: repository,
+      apiClient: MoySkladApiClient(transport: transport),
+      tokenStore: _TokenStore(),
+      internet: const Stream<bool>.empty(),
+      connectivitySnapshot: () => true,
+    );
+    try {
+      await dispatcher.start();
+      await expectLater(
+        dispatcher.requestPost(
+          uid: 'unscoped-inventory-post',
+          type: 'inventory_create',
+          logicalQueue: 'inventory',
+          path: '/entity/inventory',
+          body: {'positions': []},
+        ),
+        throwsA(
+          isA<ApiTaskExecutionException>().having(
+            (e) => e.status,
+            'status',
+            ApiTaskStatus.failed,
+          ),
+        ),
+      );
+      await expectLater(
+        dispatcher.requestPut(
+          uid: 'unscoped-inventory-put',
+          type: 'inventory_position_update',
+          logicalQueue: 'inventory',
+          path: '/entity/inventory/inventory-1/positions/position-1',
+          body: {'quantity': 7},
+        ),
+        throwsA(
+          isA<ApiTaskExecutionException>().having(
+            (e) => e.status,
+            'status',
+            ApiTaskStatus.failed,
+          ),
+        ),
+      );
+      expect(transport.postRequests, 0);
+      expect(transport.putRequests, 0);
+      expect(transport.positionReadbacks, 0);
+      final tasks = await repository.listTasks();
+      expect(tasks, hasLength(2));
+      expect(tasks.every((t) => t.status == ApiTaskStatus.failed), isTrue);
+    } finally {
+      await dispatcher.dispose();
+      await database.close();
+    }
+  });
 
   test('dispatcher subscribes before recovery and receives an immediate online event', () async {
     final database = AppDatabase(

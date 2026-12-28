@@ -459,6 +459,8 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
   List<Map<String, Object?>> locations = [];
   final Set<int> selectedLocations = {};
   bool loadingLocations = false;
+  Object? locationsError;
+  int _locationGeneration = 0;
 
   @override
   void initState() {
@@ -471,10 +473,15 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
   Future<void> loadLocations() async {
     final id = warehouseId;
     if (id == null) return;
-    setState(() => loadingLocations = true);
+    final generation = ++_locationGeneration;
+    setState(() {
+      loadingLocations = true;
+      locationsError = null;
+    });
     try {
       final rows = await widget.repository.storageLocations(id);
-      if (!mounted || warehouseId != id) return;
+      if (!mounted || warehouseId != id || generation != _locationGeneration)
+        return;
       setState(() {
         locations = rows;
         selectedLocations
@@ -482,8 +489,14 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
           ..addAll(rows.map((row) => row['id'] as int));
         loadingLocations = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => loadingLocations = false);
+    } catch (error) {
+      if (mounted && warehouseId == id && generation == _locationGeneration)
+        setState(() {
+          loadingLocations = false;
+          locationsError = error;
+          locations = [];
+          selectedLocations.clear();
+        });
     }
   }
 
@@ -543,7 +556,13 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
             const Text('Все места выбраны. Можно изменить.'),
             if (loadingLocations)
               const LinearProgressIndicator()
-            else if (locations.isEmpty)
+            else if (locationsError != null) ...[
+              Text('Не удалось загрузить места хранения: $locationsError'),
+              TextButton(
+                onPressed: loadLocations,
+                child: const Text('Повторить'),
+              ),
+            ] else if (locations.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Text('Для этого склада не настроены места хранения'),
@@ -599,6 +618,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
       FilledButton(
         onPressed:
             loadingLocations ||
+                locationsError != null ||
                 organizationId == null ||
                 warehouseId == null ||
                 selectedLocations.isEmpty
@@ -641,6 +661,12 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
   Object? loadError;
   bool listMode = false;
   bool syncing = false;
+  bool actionBusy = false;
+  bool allowPop = false;
+  String? saveError;
+  int saveRevision = 0;
+  bool get editable => session?['status'] == 'draft';
+  bool get busy => actionBusy || syncing;
   Future<void> _saveQueue = Future<void>.value();
 
   Map<String, Object?>? get current => lines.isEmpty ? null : lines[index];
@@ -659,7 +685,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     line['product_name_snapshot'] as String,
     style: style,
     textAlign: textAlign,
-    onTap: syncing || line['product_id'] is! int
+    onTap: busy || line['product_id'] is! int
         ? null
         : () async {
             final productId = line['product_id'] as int;
@@ -699,6 +725,8 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
             .map((line) => Map<String, Object?>.from(line))
             .toList();
         session = found.isEmpty ? null : found.first;
+        index = lines.isEmpty ? 0 : index.clamp(0, lines.length - 1);
+        if (!editable) listMode = true;
         loading = false;
       });
       _showCurrentValue();
@@ -718,7 +746,8 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
         : _formatQuantity((value as num).toDouble());
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && current != null) quantityFocus.requestFocus();
+      if (mounted && editable && !listMode && current != null)
+        quantityFocus.requestFocus();
     });
   }
 
@@ -726,138 +755,213 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
       ? value.toInt().toString()
       : value.toString();
 
-  Future<void> _persistCurrent() async {
-    final line = current;
-    if (line == null) return;
+  double? _parseCurrent() {
     final text = quantityController.text.trim().replaceAll(',', '.');
     final value = text.isEmpty ? null : double.tryParse(text);
     if (text.isNotEmpty && (value == null || !value.isFinite || value < 0)) {
       throw const FormatException('Введите корректное количество');
     }
-    await widget.repository.saveInventoryCount(line['id'] as int, value);
-    final lineIndex = lines.indexWhere((item) => item['id'] == line['id']);
-    if (mounted && lineIndex >= 0) {
+    return value;
+  }
+
+  Future<void> _persistCount(int id, double? value) async {
+    await widget.repository.saveInventoryCount(id, value);
+    final lineIndex = lines.indexWhere((item) => item['id'] == id);
+    if (mounted && lineIndex >= 0)
       setState(() {
-        lines[lineIndex] = {...lines[lineIndex], 'actual_quantity': value};
+        lines[lineIndex] = {
+          ...lines[lineIndex],
+          'actual_quantity': value,
+          if (value != null) 'include_in_inventory': 1,
+        };
       });
-    }
   }
 
-  Future<void> _persistCurrentQuietly() {
-    _saveQueue = _saveQueue.then((_) => _persistCurrent()).catchError((_) {
-      // The visible value remains editable; validation is shown on navigation.
-    });
-    return _saveQueue;
-  }
-
-  Future<void> _move(int delta) async {
+  void _persistCurrentQuietly() {
+    if (!editable || busy || listMode || current == null) return;
+    final id = current!['id'] as int;
+    final revision = ++saveRevision;
+    double? value;
     try {
-      await _saveQueue;
-      await _persistCurrent();
-      if (index + delta < 0 || index + delta >= lines.length) return;
-      setState(() => index += delta);
-      _showCurrentValue();
+      value = _parseCurrent();
+      if (mounted) setState(() => saveError = null);
+    } catch (error) {
+      if (mounted) setState(() => saveError = error.toString());
+      return;
+    }
+    _saveQueue = _saveQueue.then((_) => _persistCount(id, value)).catchError((
+      Object error,
+    ) {
+      if (mounted && saveRevision == revision)
+        setState(() => saveError = 'Не сохранено: $error');
+    });
+  }
+
+  Future<void> _flushCurrent() async {
+    await _saveQueue;
+    if (!editable || current == null || listMode) return;
+    final value = _parseCurrent();
+    final line = current!;
+    if (line['actual_quantity'] != value ||
+        saveError != null ||
+        value != null && line['include_in_inventory'] != 1) {
+      await _persistCount(line['id'] as int, value);
+    }
+    if (mounted) setState(() => saveError = null);
+  }
+
+  Future<void> _draftAction(Future<void> Function() action) async {
+    if (!editable || busy) return;
+    setState(() => actionBusy = true);
+    try {
+      await _flushCurrent();
+      if (mounted) await action();
     } catch (error) {
       if (!mounted) return;
+      setState(() => saveError = error.toString());
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => actionBusy = false);
     }
   }
 
-  Future<void> _toggleListMode() async {
-    await _saveQueue;
-    await _persistCurrent();
-    if (!mounted) return;
-    setState(() => listMode = !listMode);
-    if (!listMode) _showCurrentValue();
-  }
-
-  Future<void> _selectListItem(int selected) async {
-    await _saveQueue;
-    await _persistCurrent();
-    if (!mounted) return;
-    setState(() => index = selected);
+  Future<void> _move(int delta) => _draftAction(() async {
+    if (index + delta < 0 || index + delta >= lines.length) return;
+    setState(() => index += delta);
     _showCurrentValue();
+  });
+  Future<void> _toggleListMode() async {
+    if (busy) return;
+    if (!editable) {
+      setState(() => listMode = !listMode);
+      return;
+    }
+    await _draftAction(() async {
+      setState(() => listMode = !listMode);
+      if (!listMode) _showCurrentValue();
+    });
   }
 
-  Future<void> _finish() async {
-    await _saveQueue;
-    await _persistCurrent();
-    if (!mounted) return;
+  Future<void> _selectListItem(int selected) => _draftAction(() async {
+    setState(() {
+      index = selected;
+      listMode = false;
+    });
+    _showCurrentValue();
+  });
+  Future<void> _exitDraft() => _draftAction(() async {
+    allowPop = true;
+    Navigator.pop(context);
+  });
+  Future<void> _finish() => _draftAction(() async {
     final skipped = lines
-        .where((line) => line['actual_quantity'] == null)
+        .where(
+          (line) =>
+              line['actual_quantity'] == null &&
+              line['include_in_inventory'] == 1,
+        )
         .toList();
+    Set<int> zeroLineIds = {};
     if (skipped.isNotEmpty) {
-      final zeroLineIds = await showDialog<Set<int>>(
+      final selected = skipped.map((line) => line['id'] as int).toSet();
+      final selectedZeros = await showDialog<Set<int>>(
         context: context,
-        builder: (dialogContext) {
-          final selected = skipped.map((line) => line['id'] as int).toSet();
-          return StatefulBuilder(
-            builder: (context, updateDialog) => AlertDialog(
-              title: Text('Пропущено товаров: ${skipped.length}'),
-              content: SizedBox(
-                width: 440,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'Отметьте товары, которые нужно добавить в инвентаризацию с количеством 0.',
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 260,
-                      child: ListView(
-                        children: skipped.map((line) {
-                          final id = line['id'] as int;
-                          return CheckboxListTile(
-                            dense: true,
-                            value: selected.contains(id),
-                            title: Text(
-                              line['product_name_snapshot'] as String,
-                            ),
-                            onChanged: (value) => updateDialog(() {
-                              if (value == true) {
-                                selected.add(id);
-                              } else {
-                                selected.remove(id);
-                              }
-                            }),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, <int>{}),
-                  child: const Text('Нет, не учитывать'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(dialogContext, selected),
-                  child: const Text('Да, обнулить отмеченные'),
-                ),
-              ],
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            scrollable: true,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 12,
             ),
-          );
-        },
+            title: Text('Пропущено товаров: ${skipped.length}'),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Отмеченные позиции будут переданы с фактическим количеством 0. Снимите отметки с товаров, которых вы не считали: они не попадут в документ.',
+                  ),
+                  Text(
+                    'Выбрано к обнулению: ${selected.length} из ${skipped.length}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: (MediaQuery.sizeOf(context).height * 0.35)
+                        .clamp(100, 260)
+                        .toDouble(),
+                    child: ListView(
+                      children: skipped.map((line) {
+                        final id = line['id'] as int;
+                        return CheckboxListTile(
+                          dense: true,
+                          value: selected.contains(id),
+                          title: Text(line['product_name_snapshot'].toString()),
+                          onChanged: (value) => update(() {
+                            if (value == true) {
+                              selected.add(id);
+                            } else {
+                              selected.remove(id);
+                            }
+                          }),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Отмена'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, <int>{}),
+                child: const Text('Нет, не учитывать'),
+              ),
+              FilledButton(
+                onPressed: selected.isEmpty
+                    ? null
+                    : () => Navigator.pop(dialogContext, Set<int>.of(selected)),
+                child: const Text('Да, обнулить отмеченные'),
+              ),
+            ],
+          ),
+        ),
       );
-      if (zeroLineIds == null) return;
-      await widget.repository.resolveSkippedInventoryLines(
-        widget.sessionId,
-        zeroLineIds: zeroLineIds,
-      );
-      await load();
+      if (selectedZeros == null || !mounted) return;
+      zeroLineIds = selectedZeros;
     }
     if (!mounted) return;
+    final included =
+        lines
+            .where(
+              (line) =>
+                  line['include_in_inventory'] == 1 &&
+                  line['actual_quantity'] != null,
+            )
+            .length +
+        zeroLineIds.length;
+    if (included == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Нет позиций для отправки. Введите фактическое количество или отметьте нулевые.',
+          ),
+        ),
+      );
+      return;
+    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Отправить инвентаризацию?'),
         content: Text(
-          'Будет создан документ в МойСклад для склада «${session?['warehouse_name_snapshot']}». '
-          'В документ попадут ${lines.where((line) => line['include_in_inventory'] == 1 && (line['actual_quantity'] != null || skipped.isNotEmpty)).length} позиций.',
+          'Будет создан документ в МойСклад для склада «${session?['warehouse_name_snapshot']}». В документ попадёт $included позиций. Нулевых из пропущенных: ${zeroLineIds.length}; исключено пропущенных: ${skipped.length - zeroLineIds.length}.',
         ),
         actions: [
           TextButton(
@@ -872,21 +976,41 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
       ),
     );
     if (confirm != true || !mounted) return;
+    await _syncInventory(
+      zeroLineIds: zeroLineIds,
+      expectedSkippedLineIds: skipped.map((line) => line['id'] as int).toSet(),
+    );
+  });
+
+  Future<void> _syncInventory({
+    Set<int>? zeroLineIds,
+    Set<int>? expectedSkippedLineIds,
+  }) async {
+    if (syncing) return;
     setState(() => syncing = true);
     try {
-      await widget.repository.syncInventorySession(widget.sessionId);
+      await widget.repository.syncInventorySession(
+        widget.sessionId,
+        zeroLineIds: zeroLineIds,
+        expectedSkippedLineIds: expectedSkippedLineIds,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Инвентаризация создана в МойСклад')),
+        const SnackBar(content: Text('Инвентаризация подтверждена в МойСклад')),
       );
+      allowPop = true;
       Navigator.pop(context);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Не удалось отправить. Черновик сохранён: $error'),
-          ),
-        );
+        await load();
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Не удалось подтвердить отправку. Проверьте статус: $error',
+              ),
+            ),
+          );
       }
     } finally {
       if (mounted) setState(() => syncing = false);
@@ -942,179 +1066,212 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     final fieldUnit = line['uom_name_snapshot']?.toString() ?? '';
     final inlineBaseUnit = fieldUnit.isNotEmpty && fieldUnit.length <= 6;
     final expected = line['expected_stock'];
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      appBar: AppBar(
-        toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
-            ? 88
-            : 60,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'Инвентаризация',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                Text(
-                  '${index + 1} из ${lines.length}',
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-              ],
-            ),
-            Tooltip(
-              message:
+    return PopScope(
+      canPop: allowPop || !editable && !busy,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !busy && editable) _exitDraft();
+      },
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        appBar: AppBar(
+          toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
+              ? 88
+              : 60,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Инвентаризация',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(
+                    '${index + 1} из ${lines.length}',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                ],
+              ),
+              Tooltip(
+                message:
+                    '${session?['warehouse_name_snapshot']} • ${session?['organization_name_snapshot']}',
+                child: Text(
                   '${session?['warehouse_name_snapshot']} • ${session?['organization_name_snapshot']}',
-              child: Text(
-                '${session?['warehouse_name_snapshot']} • ${session?['organization_name_snapshot']}',
-                style: Theme.of(context).textTheme.labelSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
+              onPressed: busy ? null : _toggleListMode,
+              icon: Icon(
+                listMode ? Icons.view_agenda_outlined : Icons.list_alt,
               ),
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
-            onPressed: _toggleListMode,
-            icon: Icon(listMode ? Icons.view_agenda_outlined : Icons.list_alt),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: listMode
-                ? ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                    itemCount: lines.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, itemIndex) {
-                      final item = lines[itemIndex];
-                      final actual = item['actual_quantity'];
-                      final book = item['expected_stock'];
-                      return ListTile(
-                        selected: itemIndex == index,
-                        leading: CircleAvatar(child: Text('${itemIndex + 1}')),
-                        title: _productLink(item),
-                        subtitle: Text(
-                          'Учёт: ${book == null ? '—' : _formatQuantity((book as num).toDouble())} • Факт: ${actual == null ? 'не внесён' : _formatQuantity((actual as num).toDouble())} ${item['uom_name_snapshot']}',
-                        ),
-                        trailing: itemIndex == index
-                            ? const Icon(Icons.edit)
-                            : actual == null
-                            ? const Icon(Icons.radio_button_unchecked)
-                            : const Icon(
-                                Icons.check_circle_outline,
-                                color: Colors.green,
-                              ),
-                        onTap: completed
-                            ? null
-                            : () => _selectListItem(itemIndex),
-                      );
-                    },
-                  )
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-                    children: [
-                      _productLink(
-                        line,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Остаток по учёту: ${expected == null ? '—' : '${_formatQuantity((expected as num).toDouble())} ${line['uom_name_snapshot']}'}',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: quantityController,
-                        focusNode: quantityFocus,
-                        readOnly: true,
-                        showCursor: true,
-                        maxLines: 3,
-                        minLines: 1,
-                        textAlignVertical: TextAlignVertical.center,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineMedium,
-                        decoration: InputDecoration(
-                          labelText: 'Фактическое количество',
-                          border: const OutlineInputBorder(),
-                          suffix: inlineBaseUnit
-                              ? Text(
-                                  fieldUnit,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                )
-                              : null,
-                        ),
-                      ),
-                      if (!inlineBaseUnit) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          fieldUnit,
+        body: Column(
+          children: [
+            Expanded(
+              child: listMode
+                  ? ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                      itemCount: lines.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, itemIndex) {
+                        final item = lines[itemIndex];
+                        final actual = item['actual_quantity'];
+                        final book = item['expected_stock'];
+                        return ListTile(
+                          selected: itemIndex == index,
+                          leading: CircleAvatar(
+                            child: Text('${itemIndex + 1}'),
+                          ),
+                          title: _productLink(item),
+                          subtitle: Text(
+                            'Учёт: ${book == null ? '—' : _formatQuantity((book as num).toDouble())} • Факт: ${actual == null ? 'не внесён' : _formatQuantity((actual as num).toDouble())} ${item['uom_name_snapshot']}',
+                          ),
+                          trailing: itemIndex == index
+                              ? const Icon(Icons.edit)
+                              : actual == null
+                              ? const Icon(Icons.radio_button_unchecked)
+                              : const Icon(
+                                  Icons.check_circle_outline,
+                                  color: Colors.green,
+                                ),
+                          onTap: !editable || busy
+                              ? null
+                              : () => _selectListItem(itemIndex),
+                        );
+                      },
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                      children: [
+                        _productLink(
+                          line,
+                          style: Theme.of(context).textTheme.headlineSmall,
                           textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
                         ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Остаток по учёту: ${expected == null ? '—' : '${_formatQuantity((expected as num).toDouble())} ${line['uom_name_snapshot']}'}',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: quantityController,
+                          focusNode: quantityFocus,
+                          readOnly: true,
+                          showCursor: true,
+                          maxLines: 3,
+                          minLines: 1,
+                          textAlignVertical: TextAlignVertical.center,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineMedium,
+                          decoration: InputDecoration(
+                            labelText: 'Фактическое количество',
+                            errorText: saveError,
+                            errorMaxLines: 3,
+                            border: const OutlineInputBorder(),
+                            suffix: inlineBaseUnit
+                                ? Text(
+                                    fieldUnit,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  )
+                                : null,
+                          ),
+                        ),
+                        if (!inlineBaseUnit) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            fieldUnit,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                        if (completed)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 20),
+                            child: Text('Документ уже отправлен в МойСклад'),
+                          ),
                       ],
-                      if (completed)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 20),
-                          child: Text('Документ уже отправлен в МойСклад'),
+                    ),
+            ),
+            if (editable && !listMode)
+              QuantityKeyboard(
+                controller: quantityController,
+                enabled: !busy,
+                onChanged: _persistCurrentQuietly,
+              ),
+            if (editable && !listMode)
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+                  child: Row(
+                    children: [
+                      if (index > 0)
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: busy ? null : () => _move(-1),
+                            child: const Text('Назад'),
+                          ),
                         ),
+                      if (index > 0) const SizedBox(width: 6),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          onPressed: busy
+                              ? null
+                              : index == lines.length - 1
+                              ? _finish
+                              : () => _move(1),
+                          child: Text(
+                            index == lines.length - 1
+                                ? 'Синхронизировать'
+                                : 'Далее',
+                          ),
+                        ),
+                      ),
                     ],
                   ),
-          ),
-          if (!completed)
-            QuantityKeyboard(
-              controller: quantityController,
-              enabled: !syncing,
-              onChanged: () {
-                _persistCurrentQuietly();
-              },
-            ),
-          if (!completed)
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
-                child: Row(
-                  children: [
-                    if (index > 0)
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: syncing ? null : () => _move(-1),
-                          child: const Text('Назад'),
-                        ),
-                      ),
-                    if (index > 0) const SizedBox(width: 6),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton(
-                        onPressed: syncing
-                            ? null
-                            : index == lines.length - 1
-                            ? _finish
-                            : () => _move(1),
-                        child: Text(
-                          index == lines.length - 1
-                              ? 'Синхронизировать'
-                              : 'Далее',
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
               ),
-            ),
-          if (syncing) const LinearProgressIndicator(),
-        ],
+            if (!editable && !completed)
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        session?['sync_error']?.toString() ?? 'Отправка не завершена. Количество заблокировано до сверки.',
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      FilledButton(
+                        onPressed: busy ? null : () => _syncInventory(),
+                        child: const Text('Проверить отправку'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (syncing) const LinearProgressIndicator(),
+          ],
+        ),
       ),
     );
   }
@@ -1192,93 +1349,78 @@ class _MoySkladInventoryScreenState extends State<MoySkladInventoryScreen> {
   }
 
   Future<void> editPosition(Map<String, dynamic> position) async {
+    if (saving || loading) return;
     final positionId = position['id']?.toString();
-    if (positionId == null || positionId.isEmpty) {
+    final actual = position['quantity'];
+    if (positionId == null ||
+        positionId.isEmpty ||
+        actual is! num ||
+        !actual.isFinite ||
+        actual < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('У позиции нет идентификатора МойСклад')),
+        const SnackBar(
+          content: Text(
+            'Не удалось подтвердить фактическое количество позиции. Обновите документ.',
+          ),
+        ),
       );
       return;
     }
     final assortment = position['assortment'];
+    final meta = assortment is Map ? assortment['meta'] : null;
+    final href = meta is Map ? meta['href']?.toString() : null;
+    final parts = href == null
+        ? <String>[]
+        : Uri.tryParse(href)?.pathSegments ?? <String>[];
+    if (parts.length < 3 ||
+        parts[parts.length - 3] != 'entity' ||
+        parts[parts.length - 2] != 'product' ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(parts.last)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Не удалось подтвердить товар позиции. Обновите документ.',
+          ),
+        ),
+      );
+      return;
+    }
+    final expectedProductId = parts.last;
     final productName = assortment is Map
         ? assortment['name']?.toString() ?? 'Товар'
         : 'Товар';
-    final controller = TextEditingController(
-      text: (position['quantity'] as num?)?.toString() ?? '0',
-    );
-    final quantity = await showDialog<double>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-        title: Text(productName),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: controller,
-                readOnly: true,
-                showCursor: true,
-                decoration: const InputDecoration(
-                  labelText: 'Учётное количество',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              QuantityKeyboard(controller: controller, onChanged: () {}),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = double.tryParse(
-                controller.text.trim().replaceAll(',', '.'),
-              );
-              if (value == null || !value.isFinite || value < 0) {
-                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(
-                    content: Text('Введите корректное неотрицательное число'),
-                  ),
-                );
-                return;
-              }
-              Navigator.pop(dialogContext, value);
-            },
-            child: const Text('Сохранить'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (quantity == null || !mounted) return;
+    final uom = assortment is Map ? assortment['uom'] : null;
+    final unit = uom is Map ? uom['name']?.toString() ?? '' : '';
     setState(() => saving = true);
     try {
+      final quantity = await showDialog<double>(
+        context: context,
+        builder: (_) => _InventoryPositionEditDialog(
+          productName: productName,
+          quantity: actual.toDouble(),
+          unit: unit,
+        ),
+      );
+      if (quantity == null || !mounted) return;
       await widget.repository.updateMoySkladInventoryPosition(
         inventoryId: inventoryId,
         positionId: positionId,
         productName: productName,
         quantity: quantity,
         documentName: inventoryName,
+        expectedQuantity: actual.toDouble(),
+        expectedProductId: expectedProductId,
       );
       await load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Изменение сохранено в МойСклад')),
-      );
-    } catch (exception) {
-      if (!mounted) return;
-      setState(() => saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось изменить позицию: $exception')),
-      );
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Изменение подтверждено в МойСклад')),
+        );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось подтвердить изменение: $error')),
+        );
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -1381,4 +1523,84 @@ class _MoySkladInventoryScreenState extends State<MoySkladInventoryScreen> {
             ),
     );
   }
+}
+
+class _InventoryPositionEditDialog extends StatefulWidget {
+  const _InventoryPositionEditDialog({
+    required this.productName,
+    required this.quantity,
+    required this.unit,
+  });
+  final String productName, unit;
+  final double quantity;
+  @override
+  State<_InventoryPositionEditDialog> createState() =>
+      _InventoryPositionEditDialogState();
+}
+
+class _InventoryPositionEditDialogState
+    extends State<_InventoryPositionEditDialog> {
+  late final TextEditingController controller;
+  bool submitted = false;
+  double? get value =>
+      double.tryParse(controller.text.trim().replaceAll(',', '.'));
+  bool get valid => value != null && value!.isFinite && value! >= 0;
+  @override
+  void initState() {
+    super.initState();
+    controller = TextEditingController(text: widget.quantity.toString());
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+    title: Text(widget.productName),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Было: ${widget.quantity} ${widget.unit}'.trim()),
+          TextField(
+            controller: controller,
+            readOnly: true,
+            showCursor: true,
+            decoration: InputDecoration(
+              labelText: 'Факт${widget.unit.isEmpty ? '' : ', ${widget.unit}'}',
+              errorText: valid ? null : 'Введите число не меньше нуля',
+            ),
+          ),
+          const SizedBox(height: 8),
+          QuantityKeyboard(
+            controller: controller,
+            onChanged: () => setState(() {}),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Отмена'),
+      ),
+      FilledButton(
+        onPressed: !valid || submitted
+            ? null
+            : () {
+                if (submitted) return;
+                submitted = true;
+                Navigator.pop(context, value);
+              },
+        child: const Text('Сохранить'),
+      ),
+    ],
+  );
 }

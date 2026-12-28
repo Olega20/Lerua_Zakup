@@ -743,6 +743,154 @@ void main() {
     expect(result, BackupRestoreResult.restoredWithWarnings);
   });
 
+  test(
+    'inventory evidence survives filtered backup without executable tasks',
+    () async {
+      final db = await database.database;
+      await seed(db);
+      await db.update('inventory_sessions', {
+        'status': 'sync_failed',
+        'moysklad_id': 'remote-inventory',
+      });
+      for (final (uid, type, status) in [
+        ('inventory-create:inventory-uid', 'inventory_create', 'succeeded'),
+        (
+          'inventory-recalculate:inventory-uid',
+          'inventory_recalculate_calculated_quantity',
+          'running',
+        ),
+        (
+          'inventory-position:remote:position',
+          'inventory_position_update',
+          'pending',
+        ),
+      ]) {
+        await db.insert('api_tasks', {
+          'task_uid': uid,
+          'task_type': type,
+          'logical_queue': 'inventory',
+          'status': status,
+          'fifo_sequence': 10,
+          'request_json': '{"path":"/entity/inventory"}',
+          'response_json': '{"id":"remote-inventory"}',
+          'created_at': 1,
+          'updated_at': 2,
+          'finished_at': 1,
+        });
+      }
+      final recalcId = (await db.query(
+        'api_tasks',
+        where: "task_type='inventory_recalculate_calculated_quantity'",
+      )).single['id'];
+      final excerpt = List.filled(2200, 'x').join();
+      await db.insert('api_task_attempts', {
+        'task_id': recalcId,
+        'attempt_number': 1,
+        'started_at': 1,
+        'finished_at': 2,
+        'outcome': 'failed',
+        'http_status_code': 503,
+        'response_excerpt': excerpt,
+      });
+      await db.insert('api_task_events', {
+        'task_id': recalcId,
+        'event_type': 'running',
+        'message': 'synthetic',
+        'created_at': 2,
+      });
+      await db.insert('journal_api_task_links', {
+        'task_id': recalcId,
+        'journal_entry_id': 18,
+      });
+      await service.createBackup();
+      selectedUri = copies.keys.single;
+      expect(
+        await service.restoreSelectedBackup(),
+        BackupRestoreResult.restored,
+      );
+      final restored = await database.database;
+      final tasks = await restored.query('api_tasks', orderBy: 'task_uid');
+      expect(tasks.map((r) => r['status']).toList(), [
+        'succeeded',
+        'uncertain',
+        'uncertain',
+      ]);
+      expect(tasks.first['response_json'], '{"id":"remote-inventory"}');
+      expect(
+        (await restored.query('api_task_attempts')).single['response_excerpt'],
+        excerpt,
+      );
+      expect(
+        (await restored.query('api_task_attempts')).single['http_status_code'],
+        503,
+      );
+      expect(
+        (await restored.query('api_task_events')).single['task_id'],
+        recalcId,
+      );
+      expect(
+        (await restored.query('journal_api_task_links')).single['task_id'],
+        recalcId,
+      );
+      expect(
+        (await restored.query('inventory_sessions')).single['moysklad_id'],
+        'remote-inventory',
+      );
+      await ApiTaskRepository(database: database).recoverAfterProcessRestart();
+      expect(
+        (await restored.query(
+          'api_tasks',
+          where: "status IN ('pending','running','retry_wait')",
+        )),
+        isEmpty,
+      );
+    },
+  );
+
+  test('older backup cannot erase a newly unresolved inventory session or direct edit', () async {
+    final db = await database.database;
+    await seed(db);
+    await service.createBackup();
+    selectedUri = copies.keys.single;
+    await db.update('inventory_sessions', {
+      'status': 'sync_failed',
+      'moysklad_id': 'remote-inventory',
+    });
+    await expectLater(
+      service.restoreSelectedBackup(),
+      throwsA(isA<StateError>()),
+    );
+    expect(
+      (await db.query('inventory_sessions')).single['moysklad_id'],
+      'remote-inventory',
+    );
+    await db.update('inventory_sessions', {
+      'status': 'draft',
+      'moysklad_id': null,
+    });
+    await db.insert('api_tasks', {
+      'task_uid': 'inventory-position:remote:position',
+      'task_type': 'inventory_position_update',
+      'logical_queue': 'inventory',
+      'status': 'uncertain',
+      'fifo_sequence': 10,
+      'request_json': '{"path":"/entity/inventory/remote/positions/position"}',
+      'created_at': 1,
+      'updated_at': 2,
+    });
+    await expectLater(
+      service.restoreSelectedBackup(),
+      throwsA(isA<StateError>()),
+    );
+    expect(
+      (await db.query(
+        'api_tasks',
+        where: "task_type='inventory_position_update'",
+      )).single['status'],
+      'uncertain',
+    );
+  });
+
   test('manual backup cannot start while restore picker is open', () async {
     await database.database;
     pickerWait = Completer<void>();

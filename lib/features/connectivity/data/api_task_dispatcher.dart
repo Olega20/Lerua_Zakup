@@ -53,6 +53,7 @@ class ApiTaskDispatcher {
   Future<void> _connectivityUpdate = Future<void>.value();
   int _tokenGeneration = 0;
   final Map<String, int> _invoiceReadbackGenerations = {};
+  final Map<String, Future<void> Function()> _inventoryRequestGuards = {};
   Future<bool> _sameToken(int generation, String token) async {
     if (generation != _tokenGeneration) return false;
     try {
@@ -60,6 +61,40 @@ class ApiTaskDispatcher {
       return generation == _tokenGeneration && current == token;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Keep the inventory's multi-request verification in the same API account.
+  Future<Future<void> Function()> inventoryTokenVerifier() async {
+    final generation = _tokenGeneration;
+    final token = await tokenStore.readToken();
+    if (token == null ||
+        token.trim().isEmpty ||
+        !await _sameToken(generation, token)) {
+      throw StateError('Проверьте Access Token перед инвентаризацией.');
+    }
+    return () async {
+      if (!await _sameToken(generation, token)) {
+        throw StateError(
+          'Access Token изменился; сверка инвентаризации прервана.',
+        );
+      }
+    };
+  }
+
+  Future<T> inventoryScopedRequest<T>(
+    String uid,
+    Future<void> Function() verify,
+    Future<T> Function() action,
+  ) async {
+    await verify();
+    _inventoryRequestGuards[uid] = verify;
+    try {
+      final value = await action();
+      await verify();
+      return value;
+    } finally {
+      _inventoryRequestGuards.remove(uid);
     }
   }
 
@@ -374,6 +409,22 @@ class ApiTaskDispatcher {
           await _invalidateClaim(claim, sent: false);
           continue;
         }
+        if (isInventoryWriteTask(claim.task.type) ||
+            const {
+              'inventory_lookup',
+              'inventory_positions_verify',
+              'inventory_position_verify',
+            }.contains(claim.task.type)) {
+          final guard = _inventoryRequestGuards[claim.task.uid];
+          try {
+            if (guard == null)
+              throw StateError('Inventory action needs fresh confirmation');
+            await guard();
+          } catch (_) {
+            await _invalidateClaim(claim, sent: false);
+            continue;
+          }
+        }
         final ApiResourceResult result;
         if (method == 'GET') {
           result = await apiClient.getResource(token, path, query: query);
@@ -458,16 +509,54 @@ class ApiTaskDispatcher {
             if (!await _sameToken(requestGeneration, token)) break;
             continue;
           }
+          if (claim.task.type == 'inventory_position_update') {
+            final expected = (rawBody as Map)['quantity'];
+            Map<String, Object?>? confirmed;
+            try {
+              if (await _sameToken(requestGeneration, token)) {
+                final check = await apiClient.getResource(token, path);
+                if (check.isSuccess &&
+                    check.data?['id'] == path.split('/').last &&
+                    check.data?['quantity'] == expected)
+                  confirmed = check.data;
+              }
+            } catch (_) {
+              /* Hold an unverified write. */
+            }
+            if (!await _sameToken(requestGeneration, token)) {
+              await _invalidateClaim(claim, sent: true);
+              break;
+            }
+            await repository.finishAttempt(
+              taskId: claim.task.id,
+              attemptNumber: claim.attemptNumber,
+              status: confirmed == null
+                  ? ApiTaskStatus.uncertain
+                  : ApiTaskStatus.succeeded,
+              httpStatusCode: result.statusCode,
+              safeErrorCode: confirmed == null
+                  ? 'INVENTORY_READBACK_UNVERIFIED'
+                  : null,
+              clock: _clock,
+            );
+            if (confirmed != null)
+              _deliverRequestResult(claim.task.uid, confirmed);
+            _activeClaim = null;
+            continue;
+          }
           final receipt = claim.task.type == 'supplyReceipt';
           final hasId =
               result.data?['id']?.toString().trim().isNotEmpty == true;
           await repository.finishAttempt(
             taskId: claim.task.id,
             attemptNumber: claim.attemptNumber,
-            status: receipt && !hasId
+            status: (receipt || claim.task.type == 'inventory_create') && !hasId
                 ? ApiTaskStatus.uncertain
                 : ApiTaskStatus.succeeded,
-            response: receipt && hasId ? {'id': result.data!['id']} : null,
+            response:
+                (receipt || claim.task.type == 'inventory_create') && hasId
+                ? {'id': result.data!['id']}
+                : null,
             httpStatusCode: result.statusCode,
             clock: _clock,
           );
@@ -482,7 +571,8 @@ class ApiTaskDispatcher {
           // Writes are never automatically retried. A timeout or server error
           // may happen after MoySklad has created the document.
           final ambiguous =
-              (isPhysicalInvoiceTask(claim.task.type) &&
+              ((isPhysicalInvoiceTask(claim.task.type) ||
+                      isInventoryWriteTask(claim.task.type)) &&
                   ![400, 401, 403, 404, 422].contains(result.statusCode)) ||
               result.statusCode == 408 ||
               result.statusCode >= 500 ||

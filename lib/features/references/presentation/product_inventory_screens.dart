@@ -137,6 +137,7 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
       if (mounted && request == _loadGeneration) {
         setState(() {
           products = result;
+          selected.retainAll(result.map((row) => row['id'] as int));
           loadError = null;
           warehouseOverview
             ..clear()
@@ -272,7 +273,9 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
           PopupMenuButton<String>(
             tooltip: 'Действия',
             icon: const Icon(Icons.more_vert),
+            enabled: !loading,
             onSelected: (action) {
+              if (loading) return;
               final ids = selected.toList();
               switch (action) {
                 case 'relevant':
@@ -432,13 +435,15 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
                           : selected.isNotEmpty
                           ? Checkbox(
                               value: isSelected,
-                              onChanged: (v) => setState(() {
-                                if (v == true) {
-                                  selected.add(id);
-                                } else {
-                                  selected.remove(id);
-                                }
-                              }),
+                              onChanged: loading
+                                  ? null
+                                  : (v) => setState(() {
+                                      if (v == true) {
+                                        selected.add(id);
+                                      } else {
+                                        selected.remove(id);
+                                      }
+                                    }),
                             )
                           : const Icon(Icons.inventory_2_outlined),
                       title: Text(p['name'] as String),
@@ -480,10 +485,11 @@ class _InventoryCatalogScreenState extends State<InventoryCatalogScreen> {
                           ),
                         ],
                       ),
-                      onLongPress: sequential
+                      onLongPress: sequential || loading
                           ? null
                           : () => setState(() => selected.add(id)),
                       onTap: () {
+                        if (loading) return;
                         if (selected.isNotEmpty) {
                           setState(() {
                             if (isSelected) {

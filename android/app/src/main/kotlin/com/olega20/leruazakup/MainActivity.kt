@@ -73,14 +73,25 @@ class MainActivity : FlutterActivity() {
                                     // connection is waiting to clean the large cascading history.
                                     // Wait for those short transactions instead of failing instantly
                                     // with SQLITE_BUSY.
-                                    db.execSQL("PRAGMA busy_timeout = 60000")
-                                    db.execSQL("PRAGMA foreign_keys = ON")
+                                    // Android treats this PRAGMA as a row-returning query.
+                                    // Consume the cursor so the timeout is actually configured.
+                                    db.rawQuery("PRAGMA busy_timeout = 60000", null).use { cursor ->
+                                        cursor.moveToFirst()
+                                    }
+                                    db.setForeignKeyConstraintsEnabled(true)
                                     db.beginTransaction()
                                     try {
                                         deletedTasks = db.delete(
                                             "api_tasks",
-                                            "status = ?",
-                                            arrayOf("succeeded")
+                                            "status = ? AND task_type NOT IN (?, ?, ?, ?, ?)",
+                                            arrayOf(
+                                                "succeeded",
+                                                "inventory_create",
+                                                "inventory_recalculate_calculated_quantity",
+                                                "inventory_position_update",
+                                                "physicalInvoiceSupply",
+                                                "physicalInvoiceMove"
+                                            )
                                         )
                                         db.setTransactionSuccessful()
                                     } finally {

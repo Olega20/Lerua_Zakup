@@ -341,7 +341,10 @@ class BackupService {
         }
         for (final table in sourceNames) {
           await _matchingColumns(txn, table);
-          if (_filteredQueueTables.contains(table)) continue;
+          if (_filteredQueueTables.contains(table)) {
+            await _copyInventoryEvidence(txn, table);
+            continue;
+          }
           await copyTableWithCompatibleColumns(
             txn,
             table,
@@ -383,7 +386,7 @@ class BackupService {
         'Backup: delete successful API tasks',
         (txn) => txn.rawDelete(
           "DELETE FROM api_tasks WHERE id IN ("
-          "SELECT id FROM api_tasks WHERE status='succeeded' "
+          "SELECT id FROM api_tasks WHERE status='succeeded' AND task_type NOT IN ($_inventoryWriteTypes) "
           "ORDER BY id LIMIT $batchSize)",
         ),
       );
@@ -399,7 +402,7 @@ class BackupService {
         (txn) => txn.rawUpdate(
           "UPDATE api_tasks SET response_json=substr(response_json,1,2000) "
           "WHERE id IN (SELECT id FROM api_tasks "
-          "WHERE status IN ($retainedStatuses) "
+          "WHERE status IN ($retainedStatuses) AND task_type NOT IN ($_inventoryWriteTypes) "
           "AND response_json IS NOT NULL AND length(response_json)>2000 "
           "ORDER BY id LIMIT $batchSize)",
         ),
@@ -415,7 +418,7 @@ class BackupService {
           "UPDATE api_task_attempts "
           "SET response_excerpt=substr(response_excerpt,1,2000) "
           "WHERE id IN (SELECT id FROM api_task_attempts "
-          "WHERE outcome <> 'succeeded' AND response_excerpt IS NOT NULL "
+          "WHERE outcome <> 'succeeded' AND task_id NOT IN (SELECT id FROM api_tasks WHERE task_type IN ($_inventoryWriteTypes)) AND response_excerpt IS NOT NULL "
           "AND length(response_excerpt)>2000 ORDER BY id LIMIT $batchSize)",
         ),
       );
@@ -545,7 +548,7 @@ class BackupService {
       table: 'api_tasks',
       idColumn: 'id',
       where:
-          "status IN ('succeeded','failed','cancelled') "
+          "status IN ('succeeded','failed','cancelled') AND task_type NOT IN ($_inventoryWriteTypes) "
           'AND finished_at IS NOT NULL AND finished_at < ?',
       whereArgs: [cutoff],
     );
@@ -690,6 +693,55 @@ class BackupService {
     'journal_api_task_links',
   };
 
+  static const _inventoryWriteTypes =
+      "'inventory_create','inventory_recalculate_calculated_quantity','inventory_position_update'";
+
+  // Keep the durable evidence of inventory writes, never their executable
+  // queue state. Pending/running/retry_wait (and unknown future states) become
+  // uncertain in the portable copy; the live queue is not modified.
+  static const _terminalInventoryStates =
+      "'succeeded','failed','cancelled','uncertain'";
+
+  String _inventoryEvidenceFilter(
+    String table,
+    String schema,
+  ) => switch (table) {
+    'api_tasks' => 'task_type IN ($_inventoryWriteTypes)',
+    'api_task_attempts' || 'api_task_events' || 'journal_api_task_links' =>
+      'task_id IN (SELECT id FROM $schema.api_tasks WHERE task_type IN ($_inventoryWriteTypes))',
+    _ => '0',
+  };
+
+  String _inventoryEvidenceSelect(
+    String table,
+    List<String> columns,
+    String schema,
+  ) {
+    final projected = columns
+        .map((column) {
+          final q = _quote(column);
+          if (schema == 'source' &&
+              table == 'api_tasks' &&
+              column == 'status') {
+            return "CASE WHEN status IN ($_terminalInventoryStates) THEN status ELSE 'uncertain' END AS $q";
+          }
+          return q;
+        })
+        .join(',');
+    final filter = schema == 'source'
+        ? _inventoryEvidenceFilter(table, schema)
+        : '1';
+    return 'SELECT $projected FROM $schema.${_quote(table)} WHERE $filter';
+  }
+
+  Future<void> _copyInventoryEvidence(Database check, String table) async {
+    final columns = await _matchingColumns(check, table);
+    await check.execute(
+      'INSERT INTO main.${_quote(table)} (${columns.map(_quote).join(',')}) '
+      '${_inventoryEvidenceSelect(table, columns, 'source')}',
+    );
+  }
+
   Future<Database> _openValidationDatabase(String path) {
     // No schema version or migration callbacks: inspect the file as-is.
     return database.databaseFactoryInstance.openDatabase(
@@ -792,6 +844,91 @@ class BackupService {
     }
   }
 
+  Future<void> _protectKnownInventoryHistory(String stagingPath) async {
+    final live = await database.database;
+    final sessions = await live.query(
+      'inventory_sessions',
+      where: "status != 'draft' OR moysklad_id IS NOT NULL OR moysklad_href IS NOT NULL",
+    );
+    final tasks = await live.query(
+      'api_tasks',
+      where: 'task_type IN ($_inventoryWriteTypes)',
+    );
+    if (sessions.isEmpty && tasks.isEmpty) return;
+    final staging = await _openValidationDatabase(stagingPath);
+    Never blocked() => throw StateError(
+      'Резервная копия не содержит полные сведения об отправленных инвентаризациях или их сверке. Восстановление заблокировано.',
+    );
+    try {
+      final byUid = {
+        for (final row in await staging.query('inventory_sessions'))
+          row['session_uid']: row,
+      };
+      for (final session in sessions) {
+        final saved = byUid[session['session_uid']];
+        if (saved == null || !mapEquals(saved, session)) blocked();
+        final lines = await live.query(
+          'inventory_lines',
+          where: 'session_id=?',
+          whereArgs: [session['id']],
+          orderBy: 'id',
+        );
+        final savedLines = await staging.query(
+          'inventory_lines',
+          where: 'session_id=?',
+          whereArgs: [saved['id']],
+          orderBy: 'id',
+        );
+        if (lines.length != savedLines.length) blocked();
+        for (var i = 0; i < lines.length; i++) {
+          if (!mapEquals(lines[i], savedLines[i])) blocked();
+        }
+      }
+      final savedTasks = {
+        for (final row in await staging.query('api_tasks'))
+          row['task_uid']: row,
+      };
+      for (final task in tasks) {
+        final saved = savedTasks[task['task_uid']];
+        final status = task['status'];
+        final expected = <String, Object?>{
+          ...task,
+          'status':
+              const {
+                'succeeded',
+                'failed',
+                'cancelled',
+                'uncertain',
+              }.contains(status)
+              ? status
+              : 'uncertain',
+        };
+        if (saved == null || !mapEquals(expected, saved)) blocked();
+        // Retry rules depend on the attempt count and definitive HTTP outcomes.
+        for (final table in ['api_task_attempts', 'api_task_events']) {
+          final rows = await live.query(
+            table,
+            where: 'task_id=?',
+            whereArgs: [task['id']],
+            orderBy: 'id',
+          );
+          final snapshot = await staging.query(
+            table,
+            where: 'task_id=?',
+            whereArgs: [saved['id']],
+            orderBy: 'id',
+          );
+          if (rows.length != snapshot.length) blocked();
+          for (var i = 0; i < rows.length; i++) {
+            if (!mapEquals(rows[i], snapshot[i])) blocked();
+          }
+        }
+      }
+    } finally {
+      await staging.close();
+    }
+  }
+
   Future<void> _verifyIdenticalFiles(String first, String second) async {
     final a = await File(first).open();
     try {
@@ -851,7 +988,13 @@ class BackupService {
       final seq = row['seq'];
       if (name is! String ||
           !tables.contains(name) ||
-          _filteredQueueTables.contains(name))
+          name == 'api_queue_state')
+        continue;
+      if (_filteredQueueTables.contains(name) &&
+          (await check.rawQuery(
+                'SELECT COUNT(*) AS count FROM main.${_quote(name)}',
+              )).single['count'] ==
+              0)
         continue;
       if (seq is! int || seq < 0)
         throw const FormatException('Некорректный счётчик SQLite');
@@ -884,12 +1027,17 @@ class BackupService {
       final quoted = _quote(table);
       final columns = await _matchingColumns(check, table);
       if (_filteredQueueTables.contains(table)) {
-        final rows = await check.rawQuery(
-          'SELECT COUNT(*) AS count FROM main.$quoted',
+        final sourceRows = _inventoryEvidenceSelect(table, columns, 'source');
+        final targetRows = _inventoryEvidenceSelect(table, columns, 'main');
+        final missing = await check.rawQuery(
+          'SELECT COUNT(*) AS count FROM ($sourceRows EXCEPT $targetRows)',
         );
-        if (rows.single['count'] != 0) {
+        final extra = await check.rawQuery(
+          'SELECT COUNT(*) AS count FROM ($targetRows EXCEPT $sourceRows)',
+        );
+        if (missing.single['count'] != 0 || extra.single['count'] != 0) {
           throw FormatException(
-            'В резервной копии обнаружена исполняемая очередь API: $table',
+            'Данные сверки инвентаризации в резервной копии не совпадают: $table',
           );
         }
         continue;
@@ -1006,6 +1154,7 @@ class BackupService {
         await beforeRestore?.call();
         maintenanceStarted = beforeRestore != null;
         await _protectKnownInvoiceHistory(stagingPath);
+        await _protectKnownInventoryHistory(stagingPath);
         // SAF folder grants are specific to this installation/device.
         await _preserveLocalBackupSettings(stagingPath);
         await database.replaceWithSnapshot(stagingPath);

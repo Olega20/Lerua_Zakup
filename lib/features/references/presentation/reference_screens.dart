@@ -13,7 +13,7 @@ import '../../../core/widgets/app_menu_item.dart';
 
 import '../../connectivity/data/api_task_dispatcher.dart';
 import '../../connectivity/data/api_task_repository.dart'
-    show isPhysicalInvoiceTask;
+    show isPhysicalInvoiceTask, isInventoryWriteTask;
 import '../../connectivity/domain/api_task.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
 import '../../warehouse_journal/presentation/warehouse_journal_screen.dart';
@@ -2331,6 +2331,24 @@ class _ApiTasksScreenState extends State<ApiTasksScreen> {
                         onSelected: (action) async {
                           if (action == 'details') {
                             await showTaskDetails(t);
+                          } else if (action == 'inventory_reconcile' &&
+                              isInventoryWriteTask(t.type)) {
+                            await showDialog<void>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                scrollable: true,
+                                title: const Text('Проверка инвентаризации'),
+                                content: const Text(
+                                  'Откройте раздел «Инвентаризация» и выберите нужную запись. Для местного черновика нажмите «Проверить отправку»; для изменённой позиции откройте документ МойСклад и сверяйте её факт. Принудительный повтор или подтверждение задачи может создать дубль и заблокировано.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: const Text('Понятно'),
+                                  ),
+                                ],
+                              ),
+                            );
                           } else if (action == 'retry') {
                             await widget.api.retryFailed(t.id);
                           } else if (action == 'success' ||
@@ -2369,10 +2387,19 @@ class _ApiTasksScreenState extends State<ApiTasksScreen> {
                             child: Text('Детали и история'),
                           ),
                           if (t.status == ApiTaskStatus.failed &&
-                              !isPhysicalInvoiceTask(t.type))
+                              !isPhysicalInvoiceTask(t.type) &&
+                              !isInventoryWriteTask(t.type))
                             const PopupMenuItem(
                               value: 'retry',
                               child: Text('Повторить вручную'),
+                            ),
+                          if (isInventoryWriteTask(t.type) &&
+                              (t.status == ApiTaskStatus.uncertain ||
+                                  t.status == ApiTaskStatus.failed ||
+                                  t.status == ApiTaskStatus.cancelled))
+                            const PopupMenuItem(
+                              value: 'inventory_reconcile',
+                              child: Text('Сверить в разделе «Инвентаризация»'),
                             ),
                           if (isPhysicalInvoiceTask(t.type) &&
                               (t.status == ApiTaskStatus.uncertain ||
@@ -2383,7 +2410,8 @@ class _ApiTasksScreenState extends State<ApiTasksScreen> {
                               child: Text('Проверить накладную в календаре'),
                             ),
                           if (t.status == ApiTaskStatus.uncertain &&
-                              !isPhysicalInvoiceTask(t.type)) ...[
+                              !isPhysicalInvoiceTask(t.type) &&
+                              !isInventoryWriteTask(t.type)) ...[
                             const PopupMenuItem(
                               value: 'success',
                               child: Text('Подтвердить выполнение'),

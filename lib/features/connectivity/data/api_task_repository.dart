@@ -11,6 +11,12 @@ bool isPhysicalInvoiceTask(Object? type) =>
 
 /// Durable task storage for one global FIFO dispatcher and multiple logical queues.
 /// Credentials and Authorization headers must never be included in request data.
+bool isInventoryWriteTask(Object? type) => const {
+  'inventory_create',
+  'inventory_recalculate_calculated_quantity',
+  'inventory_position_update',
+}.contains(type);
+
 class ApiTaskRepository {
   // Keep the public named argument stable for existing callers.
   // ignore: prefer_initializing_formals
@@ -180,7 +186,6 @@ class ApiTaskRepository {
     // Successful payloads are delivered to waiting callers in memory by the
     // dispatcher. Persisting them here duplicated large MoySklad responses in
     // both api_tasks and api_task_attempts and could exhaust device storage.
-    final safeResponseJson = _safeResponseJson(status, response);
     final effectiveStatus =
         status == ApiTaskStatus.retryWait && attemptNumber >= 3
         ? ApiTaskStatus.failed
@@ -201,6 +206,18 @@ class ApiTaskRepository {
       if (stillAuthorized != null && !await stillAuthorized())
         throw StateError('Token changed before invoice result commit');
       final stored = ApiTask.storeStatus(effectiveStatus);
+      // Inventory recovery must retain the exact acknowledged create ID even
+      // if the process dies before the independent document readback. Never
+      // retain the full successful response or any other successful payload.
+      final responseId = response?['id'];
+      final safeResponseJson =
+          effectiveStatus == ApiTaskStatus.succeeded &&
+              rows.single['task_type'] == 'inventory_create' &&
+              responseId is String &&
+              responseId.length <= 128 &&
+              RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(responseId)
+          ? jsonEncode({'id': responseId})
+          : _safeResponseJson(status, response);
       await _applyReceipt(
         txn,
         rows.single,
@@ -227,8 +244,8 @@ class ApiTaskRepository {
         'api_tasks',
         {
           'status': stored,
-          // Successful payloads are never persisted. Error bodies are kept only
-          // as valid, redacted JSON capped at 2 KB for diagnostics.
+          // Only the sanitized inventory create ID survives success. Error
+          // bodies are kept as valid, redacted JSON capped at 2 KB.
           'response_json': safeResponseJson,
           'next_attempt_at': effectiveStatus == ApiTaskStatus.retryWait
               ? nextAttemptAt?.millisecondsSinceEpoch
@@ -1173,6 +1190,58 @@ class ApiTaskRepository {
         .toList(growable: false);
   }
 
+  Future<void> markInventoryPositionUnverified(String uid) async {
+    final db = await _db;
+    await _database.runTransaction(db, (txn) async {
+      await txn.update(
+        'api_tasks',
+        {
+          'status': 'uncertain',
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        where: "task_uid=? AND task_type='inventory_position_update' AND status='succeeded'",
+        whereArgs: [uid],
+      );
+    });
+  }
+
+  Future<void> confirmInventoryPositionReadback(
+    int taskId,
+    double quantity,
+    String path,
+  ) async {
+    final db = await _db;
+    await _database.runTransaction(db, (txn) async {
+      final row = (await txn.query(
+        'api_tasks',
+        where: "id=? AND task_type='inventory_position_update' AND status='uncertain'",
+        whereArgs: [taskId],
+      )).firstOrNull;
+      if (row == null) throw StateError('Состояние изменения уже изменилось.');
+      final req = jsonDecode(row['request_json'] as String);
+      if (req is! Map ||
+          req['path'] != path ||
+          req['body'] is! Map ||
+          (req['body'] as Map)['quantity'] != quantity)
+        throw StateError('Изменение не совпадает.');
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await txn.update(
+        'api_tasks',
+        {'status': 'succeeded', 'updated_at': now, 'finished_at': now},
+        where: 'id=?',
+        whereArgs: [taskId],
+      );
+      await txn.insert('api_task_events', {
+        'task_id': taskId,
+        'event_type': 'verified_readback',
+        'from_state': 'uncertain',
+        'to_state': 'succeeded',
+        'message': 'Фактическое количество подтверждено чтением',
+        'created_at': now,
+      });
+    });
+  }
+
   Future<int> retryFailed(int taskId, {DateTime Function()? clock}) async {
     final now = (clock ?? DateTime.now)().millisecondsSinceEpoch;
     final db = await _db;
@@ -1190,7 +1259,8 @@ class ApiTaskRepository {
       }
       final old = rows.single;
       if (old['task_type'] == 'supplyReceipt' ||
-          isPhysicalInvoiceTask(old['task_type']))
+          isPhysicalInvoiceTask(old['task_type']) ||
+          isInventoryWriteTask(old['task_type']))
         throw StateError('Повторная приёмка доступна только через календарь.');
       final uid = '${old['task_uid']}:manual:$now';
       final sequenceRows = await txn.rawQuery(
@@ -1255,7 +1325,8 @@ class ApiTaskRepository {
       if (rows.isEmpty) {
         throw StateError('Задача не находится в неопределённом состоянии');
       }
-      if (isPhysicalInvoiceTask(rows.single['task_type']))
+      if (isPhysicalInvoiceTask(rows.single['task_type']) ||
+          isInventoryWriteTask(rows.single['task_type']))
         throw StateError(
           'Для накладной используйте точную сверку по внешнему коду.',
         );
@@ -1330,6 +1401,14 @@ class ApiTaskRepository {
         "SELECT 1 FROM supplier_invoice_steps WHERE state NOT IN ('succeeded','abandoned') LIMIT 1",
       )).isNotEmpty)
         throw StateError('Нельзя удалить очередь незавершённой накладной.');
+      if ((await txn.rawQuery(
+            "SELECT 1 FROM inventory_sessions WHERE status IN ('syncing','sync_failed') LIMIT 1",
+          )).isNotEmpty ||
+          (await txn.rawQuery(
+            "SELECT 1 FROM api_tasks WHERE task_type='inventory_position_update' AND status IN ('pending','running','retry_wait','uncertain') LIMIT 1",
+          )).isNotEmpty) {
+        throw StateError('Сначала завершите сверку инвентаризации.');
+      }
       final countRows = await txn.rawQuery(
         'SELECT COUNT(*) AS count FROM api_tasks',
       );

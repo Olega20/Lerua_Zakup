@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
-import '../../connectivity/domain/api_task.dart';
 import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../../connectivity/data/api_task_dispatcher.dart';
 import '../../calendar/domain/supplier_invoice_plan.dart';
@@ -25,6 +24,11 @@ class PartialReferenceSyncException implements Exception {
   String toString() => message;
 }
 
+/// Durable marker for a new frozen inventory before any POST reservation.
+/// It is written/cleared in the same DB transactions as the actual phase changes.
+const inventoryPreflightPending =
+    'Подготовка инвентаризации: создание документа ещё не начато.';
+
 class ReferenceDataRepository {
   ReferenceDataRepository({
     required this.database,
@@ -39,6 +43,8 @@ class ReferenceDataRepository {
   Future<void>? _productSyncFuture;
   Future<void>? _warehouseSyncFuture;
   Future<void>? _organizationSyncFuture;
+  final Map<int, Future<void>> _inventorySyncs = {};
+  final Set<String> _inventoryPositionEdits = {};
   Future<Database> get _db => database.database;
 
   String _newInventoryUid() {
@@ -668,44 +674,185 @@ class ReferenceDataRepository {
     required String productName,
     required double quantity,
     required String documentName,
+    double? expectedQuantity,
+    String? expectedProductId,
   }) async {
-    if (!quantity.isFinite || quantity < 0) {
-      throw ArgumentError.value(quantity, 'quantity');
-    }
-    final uid =
-        'inventory-position-update:$inventoryId:$positionId:${DateTime.now().microsecondsSinceEpoch}';
-    await api.requestPut(
-      uid: uid,
-      type: 'inventory_position_update',
-      logicalQueue: 'inventory',
-      path: '/entity/inventory/$inventoryId/positions/$positionId',
-      body: {'quantity': quantity},
-      timeout: const Duration(minutes: 2),
-    );
-    final localSessions = await (await _db).query(
-      'inventory_sessions',
-      columns: ['session_uid'],
-      where: 'moysklad_id = ?',
-      whereArgs: [inventoryId],
-      limit: 1,
-    );
-    final journalUid = localSessions.isEmpty
-        ? 'moysklad-inventory:$inventoryId'
-        : 'inventory:${localSessions.single['session_uid']}';
-    await warehouseJournal?.recordInventoryEvent(
-      entryUid: journalUid,
-      summary: documentName,
-      state: 'updated',
-      eventType: 'position_updated',
-      message:
-          'Изменена позиция «$productName»: фактическое количество $quantity',
-      snapshot: {
-        'moysklad_inventory_id': inventoryId,
-        'position_id': positionId,
-        'product_name': productName,
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(inventoryId) ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(positionId) ||
+        !quantity.isFinite ||
+        quantity < 0 ||
+        expectedQuantity == null ||
+        !expectedQuantity.isFinite ||
+        expectedQuantity < 0 ||
+        expectedProductId == null ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(expectedProductId))
+      throw StateError(
+        'Обновите документ и фактическое количество перед изменением.',
+      );
+    final key = '$inventoryId:$positionId';
+    if (!_inventoryPositionEdits.add(key))
+      throw StateError('Изменение этой позиции уже выполняется.');
+    try {
+      final verify = await api.inventoryTokenVerifier();
+      final db = await _db;
+      if ((await db.query(
+        'inventory_sessions',
+        where: "moysklad_id=? AND status!='completed'",
+        whereArgs: [inventoryId],
+      )).isNotEmpty)
+        throw StateError('Сначала завершите сверку локальной инвентаризации.');
+      final baseUid = 'inventory-position-update:$key';
+      final path = '/entity/inventory/$inventoryId/positions/$positionId';
+      Future<Map<String, Object?>> read(
+        String path, {
+        Map<String, String> query = const {},
+      }) => _inventoryGet(
+        'inventory-position-verify:$key:${DateTime.now().microsecondsSinceEpoch}',
+        'inventory_position_verify',
+        path,
+        verify,
+        query: query,
+      );
+      final header = await read('/entity/inventory/$inventoryId');
+      bool noLinks(Object? value) {
+        if (value is List) return value.isEmpty;
+        if (value is! Map) return false;
+        final meta = value['meta'];
+        final size = meta is Map ? meta['size'] : null;
+        final rows = value['rows'];
+        if (size != null && size != 0 ||
+            rows != null && (rows is! List || rows.isNotEmpty))
+          return false;
+        return size == 0 || rows is List && rows.isEmpty;
+      }
+
+      if (header['id'] != inventoryId ||
+          (header.containsKey('enters') && !noLinks(header['enters'])) ||
+          (header.containsKey('losses') && !noLinks(header['losses'])))
+        throw StateError(
+          'Не удалось подтвердить отсутствие связанных оприходований или списаний. Редактирование заблокировано.',
+        );
+      final position = await read(path);
+      final old = position['quantity'];
+      if (position['id'] != positionId ||
+          old is! num ||
+          !old.isFinite ||
+          old < 0 ||
+          position['pack'] != null ||
+          (position['things'] != null &&
+              !(position['things'] is List &&
+                  (position['things'] as List).isEmpty)) ||
+          _inventoryMetaId(position['assortment'], 'product') !=
+              expectedProductId)
+        throw StateError(
+          'Не удалось подтвердить позицию или основную единицу.',
+        );
+      final assortment = position['assortment'];
+      final uom = assortment is Map ? assortment['uom'] : null;
+      var unit = uom is Map ? uom['name'] : null;
+      if (unit == null) {
+        final productId = _inventoryMetaId(assortment, 'product');
+        final product = await read(
+          '/entity/product/$productId',
+          query: {'expand': 'uom'},
+        );
+        final remoteUom = product['uom'];
+        if (product['id'] != productId || remoteUom is! Map)
+          throw StateError('Не удалось подтвердить основную единицу товара.');
+        unit = remoteUom['name'];
+      }
+      _validateInventoryQuantity({'uom_name_snapshot': unit}, quantity);
+      final tasks = await _inventoryTaskRows(
+        db,
+        'inventory_position_update',
+        baseUid,
+      );
+      final active = tasks
+          .where(
+            (r) => const {
+              'pending',
+              'running',
+              'retry_wait',
+              'uncertain',
+            }.contains(r['status']),
+          )
+          .toList();
+      if (active.isNotEmpty) {
+        final previous = active.singleOrNull;
+        if (previous == null || previous['status'] != 'uncertain')
+          throw StateError('Предыдущее изменение ещё не завершено.');
+        final req = jsonDecode(previous['request_json'] as String);
+        final oldTarget = req is Map && req['body'] is Map
+            ? (req['body'] as Map)['quantity']
+            : null;
+        if (req is! Map ||
+            req['path'] != path ||
+            oldTarget is! num ||
+            old != oldTarget)
+          throw StateError(
+            'Результат предыдущего изменения неизвестен. Повторная отправка запрещена.',
+          );
+        await verify();
+        await api.repository.confirmInventoryPositionReadback(
+          previous['id'] as int,
+          old.toDouble(),
+          path,
+        );
+        if (quantity != old)
+          throw StateError(
+            'Предыдущее изменение подтверждено. Обновите документ перед новым изменением.',
+          );
+        return;
+      }
+      if (old != expectedQuantity)
+        throw StateError(
+          'Фактическое количество в МойСклад изменилось. Обновите документ.',
+        );
+      if (old == quantity) return;
+      final uid = '$baseUid:${DateTime.now().microsecondsSinceEpoch}';
+      await _inventoryPut(uid, 'inventory_position_update', path, {
         'quantity': quantity,
-      },
-    );
+      }, verify);
+      try {
+        final check = await read(path);
+        if (check['id'] != positionId ||
+            check['quantity'] != quantity ||
+            _inventoryMetaId(check['assortment'], 'product') !=
+                expectedProductId)
+          throw StateError(
+            'Не удалось подтвердить новое количество в МойСклад. Повторная отправка запрещена.',
+          );
+      } catch (_) {
+        await api.repository.markInventoryPositionUnverified(uid);
+        rethrow;
+      }
+      final localSessions = await (await _db).query(
+        'inventory_sessions',
+        columns: ['session_uid'],
+        where: 'moysklad_id = ?',
+        whereArgs: [inventoryId],
+        limit: 1,
+      );
+      final journalUid = localSessions.isEmpty
+          ? 'moysklad-inventory:$inventoryId'
+          : 'inventory:${localSessions.single['session_uid']}';
+      await warehouseJournal?.recordInventoryEvent(
+        entryUid: journalUid,
+        summary: documentName,
+        state: 'updated',
+        eventType: 'position_updated',
+        message:
+            'Изменена позиция «$productName»: фактическое количество $quantity',
+        snapshot: {
+          'moysklad_inventory_id': inventoryId,
+          'position_id': positionId,
+          'product_name': productName,
+          'quantity': quantity,
+        },
+      );
+    } finally {
+      _inventoryPositionEdits.remove(key);
+    }
   }
 
   Future<List<Map<String, Object?>>> inventorySessions() async {
@@ -717,23 +864,23 @@ class ReferenceDataRepository {
 
   Future<void> deleteInventoryDraft(int sessionId) async {
     final db = await _db;
-    final rows = await db.query(
-      'inventory_sessions',
-      where: "id=? AND status='draft'",
-      whereArgs: [sessionId],
-      limit: 1,
-    );
-    if (rows.isEmpty) {
-      throw StateError(
-        'Удалить можно только локальный черновик инвентаризации.',
+    final session = await database.runTransaction(db, (txn) async {
+      final rows = await txn.query(
+        'inventory_sessions',
+        where: "id=? AND status='draft'",
+        whereArgs: [sessionId],
       );
-    }
-    final session = rows.first;
-    await db.delete(
-      'inventory_sessions',
-      where: 'id=?',
-      whereArgs: [sessionId],
-    );
+      if (rows.isEmpty)
+        throw StateError(
+          'Удалить можно только локальный черновик инвентаризации.',
+        );
+      await txn.delete(
+        'inventory_sessions',
+        where: "id=? AND status='draft'",
+        whereArgs: [sessionId],
+      );
+      return rows.single;
+    });
     await warehouseJournal?.recordInventoryEvent(
       entryUid: 'inventory:${session['session_uid']}',
       summary: 'Инвентаризация • ${session['warehouse_name_snapshot']}',
@@ -807,8 +954,8 @@ class ReferenceDataRepository {
       JOIN storage_locations sl ON sl.id=psa.storage_location_id
       LEFT JOIN product_warehouse_stock pws
         ON pws.product_id=p.id AND pws.warehouse_moysklad_id=?
-      WHERE psa.warehouse_id=? AND sl.is_active=1
-        AND p.is_archived=0 AND p.is_present=1
+      WHERE psa.warehouse_id=? AND sl.warehouse_id=psa.warehouse_id AND sl.is_active=1
+        AND p.is_archived=0 AND p.is_present=1 AND p.kind='product'
         $locationFilter
       ORDER BY sl.sort_order,sl.name COLLATE NOCASE,p.name COLLATE NOCASE
       ''',
@@ -884,31 +1031,61 @@ class ReferenceDataRepository {
       );
     }
     final db = await _db;
-    final line = await db.query(
-      'inventory_lines',
-      columns: ['session_id'],
-      where: 'id=?',
-      whereArgs: [lineId],
-      limit: 1,
-    );
-    if (line.isEmpty) throw StateError('Строка инвентаризации не найдена');
-    await db.update(
-      'inventory_lines',
-      {
-        'actual_quantity': quantity,
-        'counted_at': quantity == null
-            ? null
-            : DateTime.now().millisecondsSinceEpoch,
-      },
-      where: 'id=?',
-      whereArgs: [lineId],
-    );
-    await db.update(
-      'inventory_sessions',
-      {'updated_at': DateTime.now().millisecondsSinceEpoch},
-      where: 'id=?',
-      whereArgs: [line.first['session_id']],
-    );
+    await database.runTransaction(db, (txn) async {
+      final line = (await txn.rawQuery(
+        "SELECT l.* FROM inventory_lines l JOIN inventory_sessions s ON s.id=l.session_id WHERE l.id=? AND s.status='draft'",
+        [lineId],
+      )).firstOrNull;
+      if (line == null)
+        throw StateError('Изменять можно только черновик инвентаризации.');
+      if (quantity != null) _validateInventoryQuantity(line, quantity);
+      await txn.update(
+        'inventory_lines',
+        {
+          'actual_quantity': quantity,
+          'include_in_inventory': 1,
+          'counted_at': quantity == null
+              ? null
+              : DateTime.now().millisecondsSinceEpoch,
+        },
+        where: 'id=?',
+        whereArgs: [lineId],
+      );
+      await txn.update(
+        'inventory_sessions',
+        {'updated_at': DateTime.now().millisecondsSinceEpoch},
+        where: 'id=?',
+        whereArgs: [line['session_id']],
+      );
+    });
+  }
+
+  static void _validateInventoryQuantity(
+    Map<String, Object?> line,
+    num quantity,
+  ) {
+    if (!quantity.isFinite || quantity < 0)
+      throw StateError('Количество должно быть неотрицательным числом.');
+    final unit = line['uom_name_snapshot']?.toString().trim().toLowerCase();
+    if (unit == null || unit.isEmpty || unit == 'не указано')
+      throw StateError('Не указана единица товара.');
+    if (const {
+          'шт',
+          'шт.',
+          'штука',
+          'штук',
+          'штуки',
+          'pcs',
+          'pc',
+          'piece',
+          'pieces',
+          'each',
+          'ед',
+          'ед.',
+        }.contains(unit) &&
+        quantity != quantity.roundToDouble()) {
+      throw StateError('Количество в штуках должно быть целым.');
+    }
   }
 
   Future<void> resolveSkippedInventoryLines(
@@ -917,247 +1094,657 @@ class ReferenceDataRepository {
   }) async {
     final db = await _db;
     await database.runTransaction(db, (txn) async {
-      final skipped = await txn.query(
-        'inventory_lines',
-        columns: ['id'],
-        where: 'session_id=? AND actual_quantity IS NULL',
-        whereArgs: [sessionId],
-      );
-      final skippedIds = skipped.map((row) => row['id'] as int).toSet();
-      if (zeroLineIds.difference(skippedIds).isNotEmpty) {
-        throw StateError(
-          'Список пропущенных товаров изменился. Повторите действие.',
-        );
-      }
-      for (final id in skippedIds) {
-        final zero = zeroLineIds.contains(id);
-        await txn.update(
-          'inventory_lines',
-          {
-            'actual_quantity': zero ? 0 : null,
-            'include_in_inventory': zero ? 1 : 0,
-            'counted_at': zero ? DateTime.now().millisecondsSinceEpoch : null,
-          },
-          where: 'id=? AND session_id=?',
-          whereArgs: [id, sessionId],
-        );
-      }
-      await txn.update(
-        'inventory_sessions',
-        {'updated_at': DateTime.now().millisecondsSinceEpoch},
-        where: 'id=?',
-        whereArgs: [sessionId],
-      );
+      await _resolveInventorySkipped(txn, sessionId, zeroLineIds);
     });
   }
 
-  Future<void> syncInventorySession(int sessionId) async {
-    final db = await _db;
-    final sessions = await db.query(
+  Future<void> _resolveInventorySkipped(
+    Transaction txn,
+    int sessionId,
+    Set<int> zeroLineIds, {
+    Set<int>? expectedSkippedLineIds,
+  }) async {
+    if ((await txn.query(
       'inventory_sessions',
-      where: 'id=?',
+      where: "id=? AND status='draft'",
       whereArgs: [sessionId],
-      limit: 1,
-    );
-    if (sessions.isEmpty) throw StateError('Инвентаризация не найдена');
-    final session = sessions.first;
-    if (session['status'] == 'completed') return;
-    final lines = await db.query(
+    )).isEmpty) {
+      throw StateError('Изменять можно только черновик инвентаризации.');
+    }
+    final skipped = await txn.query(
       'inventory_lines',
-      where: 'session_id=? AND include_in_inventory=1',
+      columns: ['id'],
+      where:
+          'session_id=? AND actual_quantity IS NULL AND include_in_inventory=1',
       whereArgs: [sessionId],
-      orderBy: 'sort_order',
     );
-    if (lines.isEmpty) {
+    final skippedIds = skipped.map((r) => r['id'] as int).toSet();
+    if (zeroLineIds.difference(skippedIds).isNotEmpty ||
+        (expectedSkippedLineIds != null &&
+            (expectedSkippedLineIds.length != skippedIds.length ||
+                !expectedSkippedLineIds.containsAll(skippedIds)))) {
       throw StateError(
-        'Нет товаров, которые можно включить в документ инвентаризации.',
+        'Список пропущенных товаров изменился. Обновите инвентаризацию.',
       );
     }
-    if (lines.any((line) => line['actual_quantity'] == null)) {
-      throw StateError('Сначала разрешите обработку пропущенных товаров.');
-    }
-    if (lines.length > 10000) {
-      throw StateError(
-        'В одном документе МойСклад поддерживается не более 10 000 позиций. Разделите инвентаризацию на несколько документов.',
+    for (final id in skippedIds) {
+      final zero = zeroLineIds.contains(id);
+      await txn.update(
+        'inventory_lines',
+        {
+          'actual_quantity': zero ? 0 : null,
+          'include_in_inventory': zero ? 1 : 0,
+          'counted_at': zero ? DateTime.now().millisecondsSinceEpoch : null,
+        },
+        where: 'id=? AND session_id=?',
+        whereArgs: [id, sessionId],
       );
     }
-    await db.update(
+    await txn.update(
       'inventory_sessions',
-      {
-        'status': 'syncing',
-        'sync_error': null,
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
+      {'updated_at': DateTime.now().millisecondsSinceEpoch},
       where: 'id=?',
       whereArgs: [sessionId],
     );
-    try {
-      final uid = session['session_uid'] as String;
-      final selectedLocationNames = List<String>.from(
-        jsonDecode(session['selected_location_names_json'] as String? ?? '[]')
-            as List,
+  }
+
+  Future<void> syncInventorySession(
+    int sessionId, {
+    Set<int>? zeroLineIds,
+    Set<int>? expectedSkippedLineIds,
+  }) {
+    final active = _inventorySyncs[sessionId];
+    if (active != null) return active;
+    final future = _syncInventorySession(
+      sessionId,
+      zeroLineIds: zeroLineIds == null ? null : Set.of(zeroLineIds),
+      expectedSkippedLineIds: expectedSkippedLineIds == null
+          ? null
+          : Set.of(expectedSkippedLineIds),
+    );
+    _inventorySyncs[sessionId] = future;
+    return future.whenComplete(() => _inventorySyncs.remove(sessionId));
+  }
+
+  Future<List<Map<String, Object?>>> _inventoryTaskRows(
+    Database db,
+    String type,
+    String baseUid,
+  ) => db.query(
+    'api_tasks',
+    where: 'task_type=? AND (task_uid=? OR substr(task_uid,1,?)=?)',
+    whereArgs: [type, baseUid, baseUid.length + 1, '$baseUid:'],
+    orderBy: 'fifo_sequence',
+  );
+
+  Future<bool> _safeInventoryRetry(
+    Database db,
+    List<Map<String, Object?>> tasks,
+  ) async {
+    if (tasks.isEmpty) return false;
+    for (final task in tasks) {
+      final status = task['status'];
+      final attempts = await db.query(
+        'api_task_attempts',
+        where: 'task_id=?',
+        whereArgs: [task['id']],
       );
-      // A previous POST may have reached MoySklad even if its response was lost.
-      // externalCode makes retry idempotent: look up the document before creating it again.
-      final existing = await api.requestGet(
-        uid: 'inventory-lookup:$uid:${DateTime.now().microsecondsSinceEpoch}',
-        type: 'inventory_lookup',
-        logicalQueue: 'inventory',
-        path: '/entity/inventory',
-        query: {'filter': 'externalCode=LZ-$uid', 'limit': '2'},
-        timeout: const Duration(seconds: 45),
+      if (status == 'cancelled' &&
+          attempts.isEmpty &&
+          task['attempts_count'] == 0)
+        continue;
+      if (status != 'failed' ||
+          attempts.isEmpty ||
+          attempts.length != task['attempts_count'])
+        return false;
+      if (attempts.any(
+        (a) =>
+            a['outcome'] != 'failed' ||
+            (!const {400, 401, 403, 404, 422}.contains(a['http_status_code']) &&
+                !const {
+                  'UNSUPPORTED_REQUEST',
+                  'TOKEN_CHANGED_BEFORE_IO',
+                }.contains(a['safe_error_code'])),
+      ))
+        return false;
+    }
+    return true;
+  }
+
+  static String? _inventoryMetaId(Object? value, String kind) {
+    if (value is! Map) return null;
+    final meta = value['meta'];
+    final uri = Uri.tryParse(meta is Map ? meta['href']?.toString() ?? '' : '');
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host != 'api.moysklad.ru' ||
+        uri.pathSegments.length != 6 ||
+        uri.pathSegments[3] != 'entity' ||
+        uri.pathSegments[4] != kind)
+      return null;
+    final id = uri.pathSegments.last;
+    return RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id) ? id : null;
+  }
+
+  Future<Map<String, Object?>> _inventoryGet(
+    String uid,
+    String type,
+    String path,
+    Future<void> Function() verify, {
+    Map<String, String> query = const {},
+  }) => api.inventoryScopedRequest(
+    uid,
+    verify,
+    () => api.requestGet(
+      uid: uid,
+      type: type,
+      logicalQueue: 'inventory',
+      path: path,
+      query: query,
+      timeout: const Duration(seconds: 45),
+    ),
+  );
+  Future<Map<String, Object?>> _inventoryPut(
+    String uid,
+    String type,
+    String path,
+    Map<String, Object?> body,
+    Future<void> Function() verify,
+  ) => api.inventoryScopedRequest(
+    uid,
+    verify,
+    () => api.requestPut(
+      uid: uid,
+      type: type,
+      logicalQueue: 'inventory',
+      path: path,
+      body: body,
+      timeout: const Duration(minutes: 2),
+    ),
+  );
+
+  Future<Map<String, Object?>?> _lookupInventory(
+    Map<String, Object?> session,
+    List<Map<String, Object?>> lines,
+    Future<void> Function() verifyToken, {
+    String? expectedId,
+    bool requireCalculated = false,
+    Future<void> Function()? onExisting,
+  }) async {
+    final uid = session['session_uid'];
+    await verifyToken();
+    final existing = await _inventoryGet(
+      'inventory-lookup:$uid:${DateTime.now().microsecondsSinceEpoch}',
+      'inventory_lookup',
+      '/entity/inventory',
+      verifyToken,
+      query: {'filter': 'externalCode=LZ-$uid', 'limit': '2'},
+    );
+    await verifyToken();
+    final rows = existing['rows'];
+    final meta = existing['meta'];
+    final size = meta is Map ? meta['size'] : null;
+    if (rows is List && rows.isNotEmpty || size is num && size != 0)
+      await onExisting?.call();
+    if (rows is! List ||
+        rows.length > 1 ||
+        (size is num && size != rows.length) ||
+        rows.any((x) => x is! Map))
+      throw StateError(
+        'Не удалось однозначно определить инвентаризацию в МойСклад. Повторная отправка запрещена.',
       );
-      Map<String, dynamic>? document;
-      final existingRows = existing['rows'];
-      if (existingRows is! List || existingRows.length > 1)
-        throw StateError(
-          'Не удалось однозначно определить инвентаризацию в МойСклад.',
-        );
-      if (existingRows.isNotEmpty) {
-        final row = existingRows.first;
-        if (row is Map) document = Map<String, dynamic>.from(row);
+    if (rows.isEmpty) return null;
+    final doc = Map<String, Object?>.from(rows.single as Map);
+    final id = doc['id']?.toString();
+    if (id == null ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id) ||
+        (expectedId != null && expectedId != id) ||
+        doc['externalCode'] != 'LZ-$uid' ||
+        (doc['syncId'] != null && doc['syncId'] != uid) ||
+        _inventoryMetaId(doc['organization'], 'organization') !=
+            session['organization_moysklad_id_snapshot'] ||
+        _inventoryMetaId(doc['store'], 'store') !=
+            session['warehouse_moysklad_id_snapshot'])
+      throw StateError(
+        'Найденная инвентаризация не совпадает с организацией, складом или номером. Повторная отправка запрещена.',
+      );
+    final expected = {
+      for (final line in lines)
+        line['product_moysklad_id_snapshot'].toString():
+            line['actual_quantity'] as num,
+    };
+    final observed = <String>{};
+    var offset = 0;
+    const limit = 1000;
+    while (true) {
+      await verifyToken();
+      final result = await _inventoryGet(
+        'inventory-readback:$uid:${DateTime.now().microsecondsSinceEpoch}:$offset',
+        'inventory_positions_verify',
+        '/entity/inventory/$id/positions',
+        verifyToken,
+        query: {'limit': '$limit', 'offset': '$offset'},
+      );
+      await verifyToken();
+      final positions = result['rows'];
+      final pageMeta = result['meta'];
+      final total = pageMeta is Map ? pageMeta['size'] : null;
+      if (positions is! List ||
+          (total is num && total != expected.length) ||
+          positions.length > limit)
+        throw StateError('Не удалось сверить все позиции инвентаризации.');
+      for (final raw in positions) {
+        if (raw is! Map)
+          throw StateError('Некорректная позиция инвентаризации.');
+        final product = _inventoryMetaId(raw['assortment'], 'product');
+        final amount = raw['quantity'];
+        final calculated = raw['calculatedQuantity'];
+        if (product == null ||
+            !observed.add(product) ||
+            !expected.containsKey(product) ||
+            amount is! num ||
+            !amount.isFinite ||
+            amount != expected[product] ||
+            (requireCalculated && (calculated is! num || !calculated.isFinite)))
+          throw StateError(
+            'Фактические количества в МойСклад не совпадают с инвентаризацией.',
+          );
       }
-      if (document == null) {
-        final positions = lines.map((line) {
-          final kind = line['product_kind_snapshot'] == 'service'
-              ? 'service'
-              : 'product';
-          final productId = line['product_moysklad_id_snapshot'];
-          return {
-            'quantity': (line['actual_quantity'] as num).toDouble(),
-            'assortment': {
-              'meta': {
-                'href':
-                    'https://api.moysklad.ru/api/remap/1.2/entity/$kind/$productId',
-                'type': kind,
-                'mediaType': 'application/json',
+      offset += positions.length;
+      if (positions.length < limit) break;
+      if (total is num && offset == total) break;
+      if (offset > expected.length)
+        throw StateError('Лишние позиции инвентаризации.');
+    }
+    if (observed.length != expected.length)
+      throw StateError('Не все позиции инвентаризации найдены.');
+    return doc;
+  }
+
+  Future<void> _syncInventorySession(
+    int sessionId, {
+    Set<int>? zeroLineIds,
+    Set<int>? expectedSkippedLineIds,
+  }) async {
+    final db = await _db;
+    final snapshot = await database.runTransaction(db, (txn) async {
+      final session = (await txn.query(
+        'inventory_sessions',
+        where: 'id=?',
+        whereArgs: [sessionId],
+      )).firstOrNull;
+      if (session == null) throw StateError('Инвентаризация не найдена');
+      if (session['status'] == 'completed') return null;
+      if (!const {
+        'draft',
+        'syncing',
+        'sync_failed',
+      }.contains(session['status']))
+        throw StateError('Недопустимый статус инвентаризации.');
+      if (zeroLineIds != null || expectedSkippedLineIds != null) {
+        if (zeroLineIds == null || expectedSkippedLineIds == null)
+          throw StateError('Список пропущенных товаров не подтверждён.');
+        await _resolveInventorySkipped(
+          txn,
+          sessionId,
+          zeroLineIds,
+          expectedSkippedLineIds: expectedSkippedLineIds,
+        );
+      }
+      final lines = await txn.query(
+        'inventory_lines',
+        where: 'session_id=? AND include_in_inventory=1',
+        whereArgs: [sessionId],
+        orderBy: 'sort_order',
+      );
+      if (lines.isEmpty) throw StateError('Нет товаров для инвентаризации.');
+      if (lines.length > 1000)
+        throw StateError(
+          'Не более 1000 позиций в одном документе. Разделите инвентаризацию по местам хранения.',
+        );
+      final ids = <String>{};
+      for (final line in lines) {
+        final count = line['actual_quantity'];
+        final product = line['product_moysklad_id_snapshot'];
+        if (count is! num)
+          throw StateError('Сначала подтвердите пропущенные товары.');
+        _validateInventoryQuantity(line, count);
+        if (line['product_kind_snapshot'] != 'product' ||
+            product is! String ||
+            !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(product) ||
+            !ids.add(product))
+          throw StateError(
+            'Некорректный или повторяющийся товар в инвентаризации.',
+          );
+      }
+      for (final key in [
+        'organization_moysklad_id_snapshot',
+        'warehouse_moysklad_id_snapshot',
+      ]) {
+        if (!RegExp(r'^[A-Za-z0-9_-]+$')
+            .hasMatch(session[key]?.toString() ?? ''))
+          throw StateError(
+            'Не определена организация или склад инвентаризации.',
+          );
+      }
+      await txn.update(
+        'inventory_sessions',
+        {
+          'status': 'syncing',
+          'sync_error':
+              session['moysklad_id'] == null &&
+                  (session['status'] == 'draft' ||
+                      (session['status'] == 'syncing' &&
+                          session['sync_error'] == inventoryPreflightPending))
+              ? inventoryPreflightPending
+              : null,
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        where: 'id=?',
+        whereArgs: [sessionId],
+      );
+      return (session: session, lines: lines);
+    });
+    if (snapshot == null) return;
+    final session = snapshot.session;
+    final lines = snapshot.lines;
+    final uid = session['session_uid'] as String;
+    final baseTaskUid = 'inventory-create:$uid';
+    final recalcUid = 'inventory-recalculate:$uid';
+    final newPreflight =
+        session['moysklad_id'] == null &&
+        (session['status'] == 'draft' ||
+            (session['status'] == 'syncing' &&
+                session['sync_error'] == inventoryPreflightPending));
+    var mayHaveCreated = !newPreflight;
+    try {
+      final verifyToken = await api.inventoryTokenVerifier();
+      final previous = await _inventoryTaskRows(
+        db,
+        'inventory_create',
+        baseTaskUid,
+      );
+      if (previous.isNotEmpty) mayHaveCreated = true;
+      final knownId = session['moysklad_id']?.toString();
+      String? lookupId = knownId;
+      for (final task in previous.where((t) => t['status'] == 'succeeded')) {
+        final raw = task['response_json'];
+        if (raw is! String) continue;
+        final response = jsonDecode(raw);
+        final priorId = response is Map ? response['id']?.toString() : null;
+        if (priorId == null || priorId.isEmpty) continue;
+        if (lookupId != null && lookupId != priorId)
+          throw StateError(
+            'История содержит разные номера инвентаризации. Повторная отправка запрещена.',
+          );
+        lookupId = priorId;
+      }
+      var doc = await _lookupInventory(
+        session,
+        lines,
+        verifyToken,
+        expectedId: lookupId,
+        onExisting: () async {
+          mayHaveCreated = true;
+          // The local first-write marker is no longer sufficient once a remote
+          // document has been observed. Clear it before checking positions.
+          await db.update(
+            'inventory_sessions',
+            {'sync_error': null},
+            where: "id=? AND status='syncing'",
+            whereArgs: [sessionId],
+          );
+        },
+      );
+      if (doc == null) {
+        if (knownId != null ||
+            mayHaveCreated && !await _safeInventoryRetry(db, previous))
+          throw StateError(
+            'Результат предыдущей отправки не подтверждён. Документ не найден. Повторное создание запрещено; выполните сверку позже.',
+          );
+        final selectedLocationNames = List<String>.from(
+          jsonDecode(session['selected_location_names_json'] as String? ?? '[]')
+              as List,
+        );
+        final positions = lines
+            .map(
+              (l) => {
+                'quantity': (l['actual_quantity'] as num).toDouble(),
+                'assortment': {
+                  'meta': {
+                    'href':
+                        'https://api.moysklad.ru/api/remap/1.2/entity/product/${l['product_moysklad_id_snapshot']}',
+                    'type': 'product',
+                    'mediaType': 'application/json',
+                  },
+                },
               },
-            },
-          };
-        }).toList();
-        final baseTaskUid = 'inventory-create:$uid';
-        final relatedTasks = (await api.listTasks(logicalQueue: 'inventory'))
-            .where((task) => task.uid.startsWith(baseTaskUid))
+            )
             .toList();
-        final previousTask = relatedTasks.isEmpty ? null : relatedTasks.last;
-        final previousIsTerminalFailure =
-            previousTask != null &&
-            {
-              ApiTaskStatus.failed,
-              ApiTaskStatus.uncertain,
-              ApiTaskStatus.cancelled,
-            }.contains(previousTask.status);
-        final postTaskUid = previousTask == null
+        final body = <String, Object?>{
+          'name': '',
+          'externalCode': 'LZ-$uid',
+          'syncId': uid,
+          if (selectedLocationNames.isNotEmpty)
+            'description':
+                'Места хранения: ${selectedLocationNames.join(', ')}',
+          'organization': {
+            'meta': {
+              'href':
+                  'https://api.moysklad.ru/api/remap/1.2/entity/organization/${session['organization_moysklad_id_snapshot']}',
+              'type': 'organization',
+              'mediaType': 'application/json',
+            },
+          },
+          'store': {
+            'meta': {
+              'href':
+                  'https://api.moysklad.ru/api/remap/1.2/entity/store/${session['warehouse_moysklad_id_snapshot']}',
+              'type': 'store',
+              'mediaType': 'application/json',
+            },
+          },
+          'positions': positions,
+        };
+        await verifyToken();
+        final taskUid = previous.isEmpty
             ? baseTaskUid
-            : previousIsTerminalFailure
-            ? '$baseTaskUid:retry:${DateTime.now().microsecondsSinceEpoch}'
-            : previousTask.uid;
-        final created = await api.requestPost(
-          uid: postTaskUid,
-          type: 'inventory_create',
-          logicalQueue: 'inventory',
-          path: '/entity/inventory',
-          timeout: const Duration(minutes: 3),
-          body: {
-            'name': '',
-            if (selectedLocationNames.isNotEmpty)
-              'description':
-                  'Места хранения: ${selectedLocationNames.join(', ')}',
-            'externalCode': 'LZ-$uid',
-            'syncId': uid,
-            'organization': {
-              'meta': {
-                'href':
-                    'https://api.moysklad.ru/api/remap/1.2/entity/organization/${session['organization_moysklad_id_snapshot']}',
-                'type': 'organization',
-                'mediaType': 'application/json',
-              },
-            },
-            'store': {
-              'meta': {
-                'href':
-                    'https://api.moysklad.ru/api/remap/1.2/entity/store/${session['warehouse_moysklad_id_snapshot']}',
-                'type': 'store',
-                'mediaType': 'application/json',
-              },
-            },
-            'positions': positions,
+            : '$baseTaskUid:retry:${DateTime.now().microsecondsSinceEpoch}';
+        // Clear the preflight marker in the SAME transaction as reserving the
+        // write. A restart can prove either no write was reserved (marker) or
+        // that the durable task exists, never guess from an empty queue.
+        final created = await api.inventoryScopedRequest(
+          taskUid,
+          verifyToken,
+          () async {
+            await database.runTransaction(db, (txn) async {
+              await verifyToken();
+              final changed = await txn.update(
+                'inventory_sessions',
+                {'sync_error': null},
+                where: "id=? AND status='syncing'",
+                whereArgs: [sessionId],
+              );
+              if (changed != 1)
+                throw StateError('Состояние инвентаризации изменилось.');
+              await api.repository.enqueue(
+                uid: taskUid,
+                type: 'inventory_create',
+                logicalQueue: 'inventory',
+                request: {
+                  'method': 'POST',
+                  'path': '/entity/inventory',
+                  'body': body,
+                },
+                transaction: txn,
+              );
+            });
+            mayHaveCreated = true;
+            return api.requestPost(
+              uid: taskUid,
+              type: 'inventory_create',
+              logicalQueue: 'inventory',
+              path: '/entity/inventory',
+              body: body,
+              timeout: const Duration(minutes: 3),
+            );
           },
         );
-        document = Map<String, dynamic>.from(created);
-      }
-      final meta = document['meta'];
-      final href = meta is Map ? meta['href']?.toString() : null;
-      final documentId =
-          document['id']?.toString() ??
-          (href == null ? null : Uri.tryParse(href)?.pathSegments.lastOrNull);
-      if (documentId == null || documentId.isEmpty) {
-        throw const FormatException(
-          'МойСклад не вернул идентификатор инвентаризации.',
+        await verifyToken();
+        final createdId = created['id']?.toString();
+        if (createdId == null || createdId.isEmpty)
+          throw StateError(
+            'МойСклад не подтвердил номер созданной инвентаризации. Выполните сверку.',
+          );
+        doc = await _lookupInventory(
+          session,
+          lines,
+          verifyToken,
+          expectedId: createdId,
         );
+        if (doc == null)
+          throw StateError(
+            'Создание не подтверждено повторным чтением. Повторная отправка запрещена.',
+          );
       }
-      // MoySklad initially mirrors the entered quantity into calculatedQuantity
-      // for newly-created inventory positions. Recalculate it from stock after
-      // the document and all positions exist, just like the manual UI action.
-      await api.requestPut(
-        uid:
-            'inventory-recalculate:$uid:${DateTime.now().microsecondsSinceEpoch}',
-        type: 'inventory_recalculate_calculated_quantity',
-        logicalQueue: 'inventory',
-        path: '/rpc/inventory/$documentId/recalcCalculatedQuantity',
-        body: const {},
-        timeout: const Duration(minutes: 2),
+      mayHaveCreated = true;
+      final id = doc['id'].toString();
+      final href = 'https://api.moysklad.ru/api/remap/1.2/entity/inventory/$id';
+      await verifyToken();
+      final recalcs = await _inventoryTaskRows(
+        db,
+        'inventory_recalculate_calculated_quantity',
+        recalcUid,
       );
+      final recalcPath = '/rpc/inventory/$id/recalcCalculatedQuantity';
+      Future<void> persistIdentity(Transaction txn) async {
+        final updated = await txn.update(
+          'inventory_sessions',
+          {
+            'moysklad_id': id,
+            'moysklad_href': href,
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
+          },
+          where: "id=? AND status='syncing'",
+          whereArgs: [sessionId],
+        );
+        if (updated != 1)
+          throw StateError('Состояние инвентаризации изменилось.');
+      }
+
+      if (recalcs.isNotEmpty) {
+        await database.runTransaction(db, persistIdentity);
+        if (recalcs.last['status'] != 'succeeded' &&
+            !await _safeInventoryRetry(db, recalcs))
+          throw StateError(
+            'Результат пересчёта документа $id неизвестен. Проверьте документ в МойСклад; повторный пересчёт заблокирован.',
+          );
+        if (recalcs.any((row) {
+          final request = jsonDecode(row['request_json'] as String);
+          return request is! Map ||
+              request['method'] != 'PUT' ||
+              request['path'] != recalcPath;
+        }))
+          throw StateError('История пересчёта документа $id не совпадает.');
+      }
+      if (recalcs.isEmpty && knownId != null)
+        throw StateError(
+          'История пересчёта документа $id недоступна. Проверьте документ в МойСклад; повторный пересчёт заблокирован.',
+        );
+      if (recalcs.isEmpty || recalcs.last['status'] != 'succeeded') {
+        final taskUid = recalcs.isEmpty
+            ? recalcUid
+            : '$recalcUid:retry:${DateTime.now().microsecondsSinceEpoch}';
+        await api.inventoryScopedRequest(taskUid, verifyToken, () async {
+          await database.runTransaction(db, (txn) async {
+            await verifyToken();
+            await persistIdentity(txn);
+            await api.repository.enqueue(
+              uid: taskUid,
+              type: 'inventory_recalculate_calculated_quantity',
+              logicalQueue: 'inventory',
+              request: {
+                'method': 'PUT',
+                'path': recalcPath,
+                'body': <String, Object?>{},
+              },
+              transaction: txn,
+            );
+          });
+          return api.requestPut(
+            uid: taskUid,
+            type: 'inventory_recalculate_calculated_quantity',
+            logicalQueue: 'inventory',
+            path: recalcPath,
+            body: const {},
+            timeout: const Duration(minutes: 2),
+          );
+        });
+      }
+      if (await _lookupInventory(
+            session,
+            lines,
+            verifyToken,
+            expectedId: id,
+            requireCalculated: true,
+          ) ==
+          null)
+        throw StateError(
+          'Не удалось подтвердить инвентаризацию после пересчёта.',
+        );
+      await verifyToken();
+      final now = DateTime.now().millisecondsSinceEpoch;
       await db.update(
         'inventory_sessions',
         {
           'status': 'completed',
-          'moysklad_id': documentId,
-          'moysklad_href': href,
           'sync_error': null,
-          'completed_at': DateTime.now().millisecondsSinceEpoch,
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
+          'completed_at': now,
+          'updated_at': now,
         },
-        where: 'id=?',
-        whereArgs: [sessionId],
-      );
-      await warehouseJournal?.recordInventoryEvent(
-        entryUid: 'inventory:$uid',
-        summary: 'Инвентаризация • ${session['warehouse_name_snapshot']}',
-        state: 'in_moysklad',
-        eventType: 'sent_to_moysklad',
-        message: 'Инвентаризация создана в МойСклад',
-        snapshot: {
-          'moysklad_inventory_id': documentId,
-          'moysklad_href': href,
-          'organization': session['organization_name_snapshot'],
-          'warehouse': session['warehouse_name_snapshot'],
-        },
-      );
-    } catch (error) {
-      await db.update(
-        'inventory_sessions',
-        {
-          'status': 'sync_failed',
-          'sync_error': error.toString(),
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
-        },
-        where: 'id=?',
+        where: "id=? AND status='syncing'",
         whereArgs: [sessionId],
       );
       try {
         await warehouseJournal?.recordInventoryEvent(
-          entryUid: 'inventory:${session['session_uid']}',
+          entryUid: 'inventory:$uid',
           summary: 'Инвентаризация • ${session['warehouse_name_snapshot']}',
-          state: 'sync_failed',
-          eventType: 'sync_failed',
-          level: 'error',
-          message: 'Не удалось отправить инвентаризацию в МойСклад',
-          snapshot: {'error': error.toString()},
+          state: 'in_moysklad',
+          eventType: 'sent_to_moysklad',
+          message: 'Инвентаризация создана в МойСклад',
+          snapshot: {
+            'moysklad_inventory_id': id,
+            'moysklad_href': href,
+            'organization': session['organization_name_snapshot'],
+            'warehouse': session['warehouse_name_snapshot'],
+          },
         );
       } catch (_) {
-        // The original synchronization failure remains the primary error.
+        /* Confirmed remote document remains completed. */
       }
+    } catch (error) {
+      final safe = sanitizeDiagnosticText(error.toString());
+      await db.update(
+        'inventory_sessions',
+        {
+          'status': mayHaveCreated ? 'sync_failed' : 'draft',
+          'sync_error': safe,
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        where: "id=? AND status='syncing'",
+        whereArgs: [sessionId],
+      );
+      try {
+        await warehouseJournal?.recordInventoryEvent(
+          entryUid: 'inventory:$uid',
+          summary: 'Инвентаризация • ${session['warehouse_name_snapshot']}',
+          state: mayHaveCreated ? 'sync_failed' : 'draft',
+          eventType: 'sync_failed',
+          level: 'error',
+          message: 'Не удалось подтвердить инвентаризацию в МойСклад',
+          snapshot: {'error': safe},
+        );
+      } catch (_) {}
       rethrow;
     }
   }

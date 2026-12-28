@@ -156,6 +156,9 @@ class _FakeApi extends ApiTaskDispatcher {
   }) async {
     putRequests++;
     putBody = body;
+    if (path.endsWith('/positions/position-1') &&
+        inventoryPositionRows.isNotEmpty)
+      inventoryPositionRows[0]['quantity'] = body['quantity'];
     return {'id': 'updated-position'};
   }
 
@@ -185,15 +188,43 @@ class _FakeApi extends ApiTaskDispatcher {
         'meta': {'size': 1},
       };
     }
+    if (path == '/entity/inventory/remote-inventory-1')
+      return {'id': 'remote-inventory-1', 'enters': [], 'losses': []};
+    if (path.endsWith('/positions/position-1'))
+      return inventoryPositionRows.single;
     if (path == '/entity/inventory') inventoryRequests++;
     if (path.endsWith('/positions')) inventoryPositionRequests++;
     if (path == '/entity/inventory') {
+      if (postedBody != null &&
+          postedPath == '/entity/inventory' &&
+          query['filter'] == 'externalCode=${postedBody!['externalCode']}')
+        return {
+          'rows': [
+            {'id': 'created-inventory-1', ...postedBody!},
+          ],
+          'meta': {'size': 1},
+        };
       return {
         'rows': inventoryRows,
         'meta': {'size': inventoryRows.length},
       };
     }
     if (path.endsWith('/positions')) {
+      if (path == '/entity/inventory/created-inventory-1/positions' &&
+          postedBody != null) {
+        final rows = (postedBody!['positions'] as List)
+            .map(
+              (p) => {
+                ...Map<String, Object?>.from(p as Map),
+                'calculatedQuantity': 7,
+              },
+            )
+            .toList();
+        return {
+          'rows': rows,
+          'meta': {'size': rows.length},
+        };
+      }
       return {
         'rows': inventoryPositionRows,
         'meta': {'size': inventoryPositionRows.length},
@@ -683,7 +714,13 @@ void main() {
       {
         'id': 'position-1',
         'quantity': 3,
-        'assortment': {'name': 'Саморез'},
+        'assortment': {
+          'name': 'Саморез',
+          'uom': {'name': 'kg'},
+          'meta': {
+            'href': 'https://api.moysklad.ru/api/remap/1.2/entity/product/remote-product',
+          },
+        },
       },
     ];
     final positions = await repository.moySkladInventoryPositions(
@@ -695,6 +732,8 @@ void main() {
     await repository.updateMoySkladInventoryPosition(
       inventoryId: 'remote-inventory-1',
       positionId: 'position-1',
+      expectedQuantity: 3,
+      expectedProductId: 'remote-product',
       productName: 'Саморез',
       quantity: 8,
       documentName: 'Пересчёт склада',

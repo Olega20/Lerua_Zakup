@@ -9,6 +9,7 @@ import 'package:lerua_zakup/features/connectivity/data/api_task_repository.dart'
 import 'package:lerua_zakup/features/connectivity/data/moysklad_api_client.dart';
 import 'package:lerua_zakup/features/references/data/reference_data_repository.dart';
 import 'package:lerua_zakup/features/references/presentation/inventory_screens.dart';
+import 'package:lerua_zakup/features/references/presentation/product_inventory_screens.dart';
 
 class _TokenStore implements SecureTokenStore {
   @override
@@ -119,6 +120,42 @@ class _FailingInventoryHomeRepository extends _MemoryInventoryHomeRepository {
   }
 }
 
+class _FailingLocationsRepository extends _MemoryInventoryHomeRepository {
+  var requests = 0;
+  @override
+  Future<List<Map<String, Object?>>> storageLocations(int warehouseId) async {
+    requests++;
+    if (requests == 1) throw StateError('Storage unavailable');
+    return [
+      {'id': 3, 'name': 'Shelf'},
+    ];
+  }
+}
+
+class _CatalogSelectionRepository extends _MemoryInventoryHomeRepository {
+  @override
+  Future<List<Map<String, Object?>>> warehouses() async => [
+    {'id': 2, 'name': 'Warehouse', 'moysklad_id': 'warehouse-id'},
+  ];
+  @override
+  Future<List<Map<String, Object?>>> products({
+    String search = '',
+    String? status,
+    String? operationFilter,
+    bool archived = false,
+    String? warehouseMoyskladId,
+  }) async => [
+    if (search.isEmpty || search == 'Alpha')
+      {'id': 1, 'name': 'Alpha', 'uom_name': 'kg'},
+    if (search.isEmpty || search == 'Beta')
+      {'id': 2, 'name': 'Beta', 'uom_name': 'kg'},
+  ];
+  @override
+  Future<List<Map<String, Object?>>> productWarehouseOverview(
+    Iterable<int> ids,
+  ) async => [];
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -212,6 +249,65 @@ void main() {
       );
       expect(find.text('Повторить'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'storage-list failure remains distinct from empty warehouse and retries safely',
+    (tester) async {
+      final repo = _FailingLocationsRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: InventorySetupDialog(
+              repository: repo,
+              organizations: const [
+                {'id': 1, 'name': 'Org'},
+              ],
+              warehouses: const [
+                {'id': 2, 'name': 'Warehouse'},
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Storage unavailable'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Создать'))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('Повторить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shelf'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Создать'))
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
+  testWidgets(
+    'catalog search cannot keep hidden selected products for bulk edits',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: InventoryCatalogScreen(
+            repository: _CatalogSelectionRepository(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Alpha'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Снять выделение'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Beta');
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'Beta'), findsOneWidget);
+      expect(find.byTooltip('Снять выделение'), findsNothing);
     },
   );
 }
