@@ -322,12 +322,14 @@ class BackupService {
       await txn.execute('SAVEPOINT copy_snapshot');
       try {
         await txn.execute('PRAGMA defer_foreign_keys = ON');
+        // Android SQLite initializes its own locale metadata on each
+        // connection. Do not copy or compare this platform-managed row.
         final tables = await txn.rawQuery(
-          "SELECT name FROM source.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+          "SELECT name FROM source.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata' ORDER BY name",
         );
         final sourceNames = tables.map((row) => row['name'] as String).toSet();
         final targetNames = (await txn.rawQuery(
-          "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+          "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
         )).map((row) => row['name'] as String).toSet();
         if (!setEquals(sourceNames, targetNames)) {
           throw const FormatException(
@@ -843,7 +845,7 @@ class BackupService {
     required bool migrateV17,
   }) async {
     final names = (await check.rawQuery(
-      "SELECT name FROM source.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      "SELECT name FROM source.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata' ORDER BY name",
     )).map((row) => row['name'] as String);
     for (final table in names) {
       final quoted = _quote(table);

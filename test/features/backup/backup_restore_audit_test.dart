@@ -558,6 +558,38 @@ void main() {
     expect((await db.query('products')).single['name'], 'Current');
   });
 
+  test(
+    'Android locale metadata does not block business data backup or restore',
+    () async {
+      final db = await database.database;
+      await seed(db);
+      // Android SQLite creates this platform-owned table automatically; a
+      // desktop FFI target has no such table. Its locale is not business data.
+      await db.execute('CREATE TABLE android_metadata (locale TEXT)');
+      await db.insert('android_metadata', {'locale': 'ru_RU'});
+      final name = await service.createBackup();
+      expect(name, endsWith('.db'));
+      final uri = copies.keys.single;
+      final path = '${directory.path}/android-metadata.db';
+      await File(path).writeAsBytes(copies[uri]!);
+      final copy = await databaseFactoryFfi.openDatabase(path);
+      // Simulate a backup produced on an Android device, restored on a
+      // different SQLite build. The platform table must not be copied.
+      await copy.execute('CREATE TABLE android_metadata (locale TEXT)');
+      await copy.insert('android_metadata', {'locale': 'en_US'});
+      await copy.close();
+      copies[uri] = await File(path).readAsBytes();
+      selectedUri = uri;
+      await db.update('products', {'name': 'Changed after backup'});
+      expect(
+        await service.restoreSelectedBackup(),
+        BackupRestoreResult.restored,
+      );
+      final restored = await database.database;
+      expect((await restored.query('products')).single['name'], 'Product');
+      expect(await restored.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+    },
+  );
   test('low storage write failure preserves every previous copy', () async {
     final db = await database.database;
     await seed(db);
