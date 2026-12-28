@@ -4,6 +4,7 @@ import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
 import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.dart';
+import 'package:lerua_zakup/features/calendar/presentation/supplier_invoice_split_dialog.dart';
 import 'package:lerua_zakup/features/references/data/reference_data_repository.dart';
 import 'package:lerua_zakup/features/references/presentation/reference_screens.dart';
 
@@ -12,6 +13,22 @@ final auditNow = DateTime(2026, 12, 25);
 class _CalendarUiRepository extends CalendarRepository {
   _CalendarUiRepository() : super(database: AppDatabase());
   String? selectedStatus;
+  Map<int, double>? splitSelection;
+  List<int>? splitGroup;
+  @override
+  Future<int> splitSupplierInvoice({
+    required int supplierId,
+    required DateTime date,
+    required List<int> groupLineIds,
+    required Map<int, double> selectedDisplayQuantities,
+    Map<int, double>? expectedDisplayQuantities,
+    List<Map<String, Object?>>? expectedLines,
+  }) async {
+    splitSelection = selectedDisplayQuantities;
+    splitGroup = groupLineIds;
+    return 99;
+  }
+
   @override
   Future<void> updateSupplierCardStatus(int id, String status) async {
     selectedStatus = status;
@@ -235,12 +252,32 @@ void main() {
     );
     await tester.tap(find.byTooltip('Действия с записью').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Разбить заявку по складам'));
+    await tester.tap(find.text('Разделить заявку'));
     await tester.pumpAndSettle();
-    expect(find.text('Разбить заявку по складам?'), findsOneWidget);
+    expect(find.byType(SupplierInvoiceSplitDialog), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Разделить'))
+          .onPressed,
+      isNull,
+    );
     await tester.tap(find.text('Отмена'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(SupplierInvoiceSplitDialog), findsNothing);
+    expect(repo.splitSelection, isNull);
+    await tester.tap(find.byTooltip('Действия с записью').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Разделить заявку'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('invoice-split-line-1')),
+    );
+    await tester.tap(find.byKey(const ValueKey('invoice-split-line-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Разделить'));
+    await tester.pumpAndSettle();
+    expect(repo.splitSelection, {1: 3.0});
+    expect(repo.splitGroup, [1, 2, 3, 4]);
     expect(tester.takeException(), isNull);
   });
 
