@@ -20,6 +20,8 @@ import '../../warehouse_log/presentation/warehouse_log_screen.dart';
 import '../../backup/data/backup_service.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../data/reference_data_repository.dart';
+import '../data/supplier_links_service.dart';
+import 'supplier_links_screen.dart';
 import 'product_inventory_screens.dart';
 import 'reference_card_link.dart';
 import 'negative_stock_screen.dart';
@@ -54,6 +56,7 @@ class OtherActionsScreen extends StatelessWidget {
             'Склады и места хранения',
             'Организации и способы оплаты',
             'Поставщики',
+            'Товары и поставщики (Excel)',
             'Резервные копии и экспорт',
             'Журнал склада',
             'Журнал операций',
@@ -100,6 +103,15 @@ class OtherActionsScreen extends StatelessWidget {
               Icons.local_shipping_outlined,
               'Поставщики',
               SuppliersScreen(repository: repository),
+              menuFontSize,
+            ),
+            _entry(
+              c,
+              Icons.import_export_outlined,
+              'Товары и поставщики (Excel)',
+              SupplierLinksScreen(
+                service: SupplierLinksService(repository.database),
+              ),
               menuFontSize,
             ),
             _ActionListTile(

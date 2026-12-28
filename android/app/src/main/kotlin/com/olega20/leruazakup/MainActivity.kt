@@ -165,6 +165,45 @@ class MainActivity : FlutterActivity() {
                         }
                         startActivityForResult(intent, backupFileRequestCode)
                     }
+                    "chooseSupplierLinksFile" -> {
+                        if (backupFileResult != null) {
+                            result.error("picker_busy", "Выбор файла уже открыт", null)
+                        } else {
+                            backupFileResult = result
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivityForResult(intent, backupFileRequestCode)
+                        }
+                    }
+                    "readSupplierLinksFile" -> {
+                        val uri = Uri.parse(call.argument<String>("uri")!!)
+                        Thread {
+                            try {
+                                if (uri.scheme != "content") throw IllegalArgumentException("Некорректный файл")
+                                val input = contentResolver.openInputStream(uri)
+                                    ?: throw IllegalStateException("Не удалось открыть Excel")
+                                val bytes = input.use { source ->
+                                    val output = java.io.ByteArrayOutputStream()
+                                    val buffer = ByteArray(64 * 1024)
+                                    var total = 0
+                                    while (true) {
+                                        val length = source.read(buffer)
+                                        if (length < 0) break
+                                        total += length
+                                        if (total > 10 * 1024 * 1024) throw IllegalArgumentException("Файл больше 10 МБ")
+                                        output.write(buffer, 0, length)
+                                    }
+                                    output.toByteArray()
+                                }
+                                runOnUiThread { result.success(bytes) }
+                            } catch (error: Exception) {
+                                runOnUiThread { result.error("supplier_links_read_failed", error.message, null) }
+                            }
+                        }.start()
+                    }
                     "writeBackupFileFromPath" -> {
                         val folder = call.argument<String>("folderUri")!!
                         val name = call.argument<String>("fileName")!!
