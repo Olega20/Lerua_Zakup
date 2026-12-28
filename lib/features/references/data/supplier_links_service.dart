@@ -5,6 +5,7 @@ import 'package:excel/excel.dart' as xls;
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
+import 'supplier_links_xlsx.dart';
 
 class SupplierLinkChange {
   SupplierLinkChange({
@@ -155,16 +156,10 @@ class SupplierLinksService {
     if (encoded == null || encoded.isEmpty) {
       throw StateError('Не удалось создать Excel.');
     }
-    return encoded;
-  }
-
-  String _text(List<xls.Data?> row, int index) {
-    if (index >= row.length || row[index]?.value == null) return '';
-    final value = row[index]!.value;
-    if (value is! xls.TextCellValue) {
-      throw const FormatException('Разрешён только текст, без формул и чисел.');
-    }
-    return value.toString().trim();
+    return SupplierLinksXlsx.setDimensions(encoded, {
+      sheetName: 'A1:F${products.length + 1}',
+      suppliersSheetName: 'A1:B${suppliers.length + 1}',
+    });
   }
 
   // XLSX is a ZIP. Inspect its central directory before the Excel library
@@ -219,20 +214,13 @@ class SupplierLinksService {
       throw const FormatException('Файл Excel пуст или больше 10 МБ.');
     }
     _validateZipLimits(bytes);
-    final wb = xls.Excel.decodeBytes(bytes);
-    final sheet = wb.tables[sheetName];
-    if (sheet == null ||
-        sheet.maxRows == 0 ||
-        sheet.maxRows > maxRows + 1 ||
-        sheet.maxColumns > headers.length) {
-      throw const FormatException('Нет листа «Связи» или слишком много строк.');
-    }
-    final sheetRows = sheet.rows;
-    if (List.generate(
-          headers.length,
-          (i) => _text(sheetRows.first, i),
-        ).join('|') !=
-        headers.join('|')) {
+    final sheetRows = SupplierLinksXlsx.readRows(
+      bytes,
+      sheetName,
+      maxRows + 1,
+      headers.length,
+    );
+    if (sheetRows.isEmpty || sheetRows.first.join('|') != headers.join('|')) {
       throw const FormatException(
         'Заголовки листа «Связи» не совпадают с шаблоном.',
       );
@@ -244,7 +232,7 @@ class SupplierLinksService {
     for (var i = 1; i < sheetRows.length; i++) {
       final row = sheetRows[i];
       try {
-        final values = List.generate(headers.length, (j) => _text(row, j));
+        final values = row;
         if (values.every((v) => v.isEmpty)) continue;
         if (values[0].isEmpty || values[1].isEmpty) {
           throw const FormatException('Нет ID или названия товара.');

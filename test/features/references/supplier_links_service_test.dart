@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
 
 import 'package:excel/excel.dart' as xls;
 import 'package:flutter_test/flutter_test.dart';
@@ -465,5 +468,34 @@ void main() {
       service.previewWorkbook(workbook.encode()!),
       throwsA(isA<FormatException>()),
     );
+  });
+  test(
+    'standard openpyxl inline-string workbook imports without sharedStrings',
+    () async {
+      final bytes = await File('test/fixtures/supplier_links_inline.xlsx')
+          .readAsBytes();
+      final preview = await service.previewWorkbook(bytes);
+      expect(preview.issues, isEmpty);
+      expect(preview.changes.single.newSupplierName, 'Бета');
+      await service.applyPreview(preview);
+      expect(
+        (await db.query(
+          'product_supplier_assignments',
+          where: 'product_id=1',
+        )).single['supplier_id'],
+        2,
+      );
+    },
+  );
+  test('export declares full dimensions for streaming Excel readers', () async {
+    final archive = ZipDecoder().decodeBytes(await service.exportWorkbook());
+    final main = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.content as List<int>,
+    );
+    final suppliers = utf8.decode(
+      archive.findFile('xl/worksheets/sheet2.xml')!.content as List<int>,
+    );
+    expect(main, contains('dimension ref="A1:F4"'));
+    expect(suppliers, contains('dimension ref="A1:B5"'));
   });
 }

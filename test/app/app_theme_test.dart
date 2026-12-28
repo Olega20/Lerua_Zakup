@@ -70,4 +70,19 @@ void main() {
   test('uses green as the default seed color', () {
     expect(AppTheme.defaultSeedColor, const Color(0xFF2E7D32));
   });
+  test(
+    'system status bar icons stay legible on black inset in both themes',
+    () {
+      for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+        expect(
+          theme.appBarTheme.systemOverlayStyle?.statusBarIconBrightness,
+          Brightness.light,
+        );
+        expect(
+          theme.appBarTheme.systemOverlayStyle?.statusBarColor,
+          Colors.black,
+        );
+      }
+    },
+  );
 }

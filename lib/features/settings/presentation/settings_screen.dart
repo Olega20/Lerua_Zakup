@@ -471,10 +471,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }
       },
       child: Scaffold(
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: const Text('Настройки'),
-        ),
+        appBar: AppBar(title: const Text('Настройки')),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(

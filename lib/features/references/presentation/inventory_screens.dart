@@ -540,9 +540,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
               'Места хранения',
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
-            const Text(
-              'Выберите одно или несколько. По умолчанию выбраны все.',
-            ),
+            const Text('Все места выбраны. Можно изменить.'),
             if (loadingLocations)
               const LinearProgressIndicator()
             else if (locations.isEmpty)

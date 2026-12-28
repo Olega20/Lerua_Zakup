@@ -2169,6 +2169,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   late final List<TextEditingController> quantityControllers;
   late final List<TextEditingController> amountControllers;
   late final List<bool> amountManuallyEdited;
+  late final List<bool> quantityReviewed;
+  late final List<bool> amountReviewed;
   late final List<bool> useBaseUnitModes;
   late final List<GlobalKey> fieldKeys;
   late final List<GlobalKey> cardKeys;
@@ -2176,6 +2178,9 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   int activeIndex = 0;
   bool amountActive = false;
   bool saving = false;
+  bool confirming = false;
+  bool unitSwitching = false;
+  bool get interactionBusy => saving || confirming || unitSwitching;
 
   TextEditingController get activeController => amountActive
       ? amountControllers[activeIndex]
@@ -2225,6 +2230,12 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
           : calculatedAmount;
       return TextEditingController(text: _formatMoney(initialAmount));
     });
+    quantityReviewed = widget.lines
+        .map((line) => line['receipt_quantity'] != null)
+        .toList();
+    amountReviewed = widget.lines
+        .map((line) => line['receipt_amount'] != null)
+        .toList();
     amountManuallyEdited = widget.lines
         .map((line) => line['receipt_amount'] != null)
         .toList();
@@ -2242,6 +2253,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   }
 
   void _selectField(int index, bool selectAmount) {
+    if (interactionBusy) return;
     final previous = activeIndex * 2 + (amountActive ? 1 : 0);
     setState(() {
       activeIndex = index;
@@ -2291,13 +2303,22 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   }
 
   void _moveField(int direction) {
+    if (interactionBusy) return;
+    // Advancing explicitly accepts the currently displayed default value.
+    if (direction > 0) {
+      if (amountActive) {
+        amountReviewed[activeIndex] = true;
+      } else {
+        quantityReviewed[activeIndex] = true;
+      }
+    }
     final current = activeIndex * 2 + (amountActive ? 1 : 0);
     final next = (current + direction).clamp(0, widget.lines.length * 2 - 1);
     _selectField(next ~/ 2, next.isOdd);
   }
 
   Future<void> _toggleUnitMode(int index, bool useBaseUnit) async {
-    if (saving || index < 0 || index >= widget.lines.length) return;
+    if (interactionBusy || index < 0 || index >= widget.lines.length) return;
     final oldMode = useBaseUnitModes[index];
     if (oldMode == useBaseUnit) return;
     final line = widget.lines[index];
@@ -2311,6 +2332,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     final nextFactor = useBaseUnit ? 1.0 : factor;
     final nextQuantity = baseQuantity / nextFactor;
     final lineId = (line['id'] ?? line['line_id']) as int?;
+    setState(() => unitSwitching = true);
     try {
       if (lineId != null) {
         await widget.onUnitModeChanged?.call(
@@ -2331,33 +2353,45 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => unitSwitching = false);
     }
   }
 
   void _onKeyboardChanged() {
+    if (interactionBusy) return;
     if (amountActive) {
       amountManuallyEdited[activeIndex] = true;
-    } else if (!amountManuallyEdited[activeIndex]) {
-      final quantity = double.tryParse(
-        quantityControllers[activeIndex].text.trim().replaceAll(',', '.'),
-      );
-      final line = widget.lines[activeIndex];
-      final factor = useBaseUnitModes[activeIndex]
-          ? 1.0
-          : (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
-      final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
-      if (quantity != null && quantity.isFinite) {
-        amountControllers[activeIndex].text = _formatMoney(
-          quantity * factor * price,
+      amountReviewed[activeIndex] = true;
+    } else {
+      quantityReviewed[activeIndex] = true;
+      if (!amountManuallyEdited[activeIndex]) {
+        amountReviewed[activeIndex] = false;
+        final quantity = double.tryParse(
+          quantityControllers[activeIndex].text.trim().replaceAll(',', '.'),
         );
+        final line = widget.lines[activeIndex];
+        final factor = useBaseUnitModes[activeIndex]
+            ? 1.0
+            : (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+        final price =
+            (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
+        if (quantity != null && quantity.isFinite) {
+          amountControllers[activeIndex].text = _formatMoney(
+            quantity * factor * price,
+          );
+        }
       }
     }
     setState(() {});
   }
 
   Future<void> _confirm() async {
-    if (saving) return;
+    if (interactionBusy) return;
     final items = <Map<String, Object?>>[];
+    final invalid = <int>[];
+    var verified = 0;
+    var total = 0;
     for (var index = 0; index < widget.lines.length; index++) {
       final quantity = double.tryParse(
         quantityControllers[index].text.trim().replaceAll(',', '.'),
@@ -2368,19 +2402,11 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
           quantity <= 0 ||
           amountCents == null ||
           amountCents < 0) {
-        setState(() {
-          activeIndex = index;
-          amountActive = amountCents == null || amountCents < 0;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Проверьте количество и общую сумму: ${widget.lines[index]['product_name_snapshot']}',
-            ),
-          ),
-        );
-        return;
+        invalid.add(index);
+        continue;
       }
+      if (quantityReviewed[index] && amountReviewed[index]) verified++;
+      total += amountCents;
       items.add({
         'line': widget.lines[index],
         'displayQuantity': quantity,
@@ -2388,7 +2414,77 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         'useBaseUnit': useBaseUnitModes[index],
       });
     }
-    setState(() => saving = true);
+    final unchecked = items.length - verified;
+    setState(() => confirming = true);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: const Text('Проверить приёмку'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Проверено: $verified из ${widget.lines.length}'),
+            Text('Заполнено: ${items.length}'),
+            Text('Не проверено: $unchecked'),
+            Text('Не заполнено или ошибка: ${invalid.length}'),
+            const SizedBox(height: 8),
+            Text(
+              'Итого: ${_formatMoney(total / 100)} ₽',
+              style: Theme.of(dialogContext).textTheme.titleLarge,
+            ),
+            if (unchecked > 0 || invalid.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                color: Theme.of(dialogContext).colorScheme.errorContainer,
+                child: Text(
+                  invalid.isNotEmpty
+                      ? 'Есть незаполненные или некорректные позиции. Исправьте их перед приёмкой.'
+                      : 'Некоторые позиции не проверены и могут содержать исходные количества и суммы заказа. Примите запись только после сверки.',
+                  style: TextStyle(
+                    color: Theme.of(dialogContext).colorScheme.onErrorContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (invalid.isNotEmpty)
+                Text(
+                  'Первая ошибка: ${widget.lines[invalid.first]['product_name_snapshot']}',
+                ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Вернуться'),
+          ),
+          FilledButton(
+            onPressed: invalid.isEmpty
+                ? () => Navigator.pop(dialogContext, true)
+                : null,
+            child: const Text('Принять'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (confirmed != true || invalid.isNotEmpty) {
+      setState(() => confirming = false);
+      if (invalid.isNotEmpty) {
+        final index = invalid.first;
+        final amount = _parseMoneyCents(amountControllers[index].text);
+        _selectField(index, amount == null || amount < 0);
+      }
+      return;
+    }
+    setState(() {
+      confirming = false;
+      saving = true;
+    });
     try {
       final result = await widget.onConfirm(items: items);
       if (!mounted) return;
@@ -2513,7 +2609,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                         children: [
                           Expanded(
                             child: InkWell(
-                              onTap: saving
+                              onTap: interactionBusy
                                   ? null
                                   : () => _toggleUnitMode(
                                       index,
@@ -2539,7 +2635,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           Checkbox(
                             key: ValueKey('receiving-base-unit-$index'),
                             value: useBaseUnitModes[index],
-                            onChanged: saving
+                            onChanged: interactionBusy
                                 ? null
                                 : (value) =>
                                       _toggleUnitMode(index, value ?? false),
@@ -2630,7 +2726,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                 ),
                 QuantityKeyboard(
                   controller: activeController,
-                  enabled: !saving,
+                  enabled: !interactionBusy,
                   onChanged: _onKeyboardChanged,
                   onModeChanged: (_) => _scheduleFieldReveal(
                     activeIndex,
@@ -2651,7 +2747,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                             actionConstraints.maxWidth >= 304 &&
                             MediaQuery.textScalerOf(context).scale(14) <= 15.4;
                         final backAction =
-                            saving || (activeIndex == 0 && !amountActive)
+                            interactionBusy ||
+                                (activeIndex == 0 && !amountActive)
                             ? null
                             : () => _moveField(-1);
                         final nextAction =
@@ -2685,11 +2782,39 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                           style: FilledButton.styleFrom(
                             minimumSize: const Size(48, 48),
                           ),
-                          onPressed: saving ? null : _confirm,
+                          onPressed: interactionBusy ? null : _confirm,
                           child: Text(
                             saving ? 'Отправка и проверка…' : 'Принять запись',
                           ),
                         );
+                        if (!inline &&
+                            compactLayout &&
+                            !saving &&
+                            actionConstraints.maxWidth >= 260) {
+                          return Row(
+                            children: [
+                              IconButton(
+                                tooltip: 'Назад',
+                                onPressed: backAction,
+                                icon: const Icon(Icons.chevron_left),
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                ),
+                              ),
+                              const SizedBox(width: AppTheme.compactSpacing),
+                              IconButton(
+                                tooltip: 'Далее',
+                                onPressed: nextAction,
+                                icon: const Icon(Icons.chevron_right),
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                ),
+                              ),
+                              const SizedBox(width: AppTheme.compactSpacing),
+                              Expanded(child: confirm),
+                            ],
+                          );
+                        }
                         if (inline) {
                           return Row(
                             children: [
@@ -3013,6 +3138,24 @@ class _CalendarTotals extends StatelessWidget {
         return a.toLowerCase().compareTo(b.toLowerCase());
       });
     if (groups.isEmpty) return const SizedBox.shrink();
+    // On a narrow, enlarged-text screen, show the estimate immediately
+    // without pushing every supplier card below the viewport.
+    if (groups.length > 1 &&
+        MediaQuery.sizeOf(context).width <= 340 &&
+        MediaQuery.textScalerOf(context).scale(14) > 17) {
+      return Card(
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          title: const Text('По способам оплаты'),
+          subtitle: _totalRow(context, 'Итого', lines),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          children: [
+            for (final name in sortedNames)
+              _totalRow(context, name, groups[name]!),
+          ],
+        ),
+      );
+    }
 
     return Card(
       clipBehavior: Clip.antiAlias,

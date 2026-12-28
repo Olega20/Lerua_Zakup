@@ -544,9 +544,15 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
       },
       child: Column(
         children: [
-          SafeArea(
-            bottom: false,
-            child: AppSqliteActivityBar(database: _appDatabase),
+          AnnotatedRegion<SystemUiOverlayStyle>(
+            value: AppTheme.systemOverlayStyle,
+            child: ColoredBox(
+              color: Colors.black,
+              child: SafeArea(
+                bottom: false,
+                child: AppSqliteActivityBar(database: _appDatabase),
+              ),
+            ),
           ),
           Expanded(
             // The global activity bar already accounts for the top system

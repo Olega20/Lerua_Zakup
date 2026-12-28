@@ -12,6 +12,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.5.3
   excel: ^4.0.6
+  archive: ^3.6.1
+  xml: ^6.6.1
   share_plus: ^10.1.4
   cross_file: ^0.3.4+2
   flutter_secure_storage: ^9.2.4

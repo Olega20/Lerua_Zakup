@@ -53,12 +53,22 @@ class OperationScopePicker {
           title: const Text('Склады и места хранения'),
           content: SizedBox(
             width: 520,
-            height: 480,
+            height:
+                ((90 +
+                            warehouses.length * 82 +
+                            expandedWarehouses.fold<int>(
+                                  0,
+                                  (n, id) =>
+                                      n +
+                                      (locationsByWarehouse[id]?.length ?? 0),
+                                ) *
+                                48) *
+                        (MediaQuery.textScalerOf(context).scale(14) / 14))
+                    .clamp(180.0, 480.0)
+                    .toDouble(),
             child: ListView(
               children: [
-                const Text(
-                  'Все места хранения выбраны по умолчанию. Раскройте склад стрелкой, чтобы изменить выбор.',
-                ),
+                const Text('Все места выбраны. Раскройте склад стрелкой.'),
                 const SizedBox(height: 8),
                 for (final warehouse in warehouses)
                   Builder(

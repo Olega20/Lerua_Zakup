@@ -1,6 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 abstract final class AppTheme {
+  static const systemOverlayStyle = SystemUiOverlayStyle(
+    statusBarColor: Colors.black,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+  );
   static const Color defaultSeedColor = Color(0xFF2E7D32);
   static const double borderOpacity = 0.58;
   static const double surfaceOpacity = 0.10;
@@ -80,6 +86,7 @@ abstract final class AppTheme {
       highlightColor: colors.primary.withOpacity(0.07),
       hoverColor: colors.primary.withOpacity(0.06),
       appBarTheme: AppBarTheme(
+        systemOverlayStyle: systemOverlayStyle,
         backgroundColor: colors.surface,
         foregroundColor: colors.onSurface,
         surfaceTintColor: colors.primary.withOpacity(0.04),

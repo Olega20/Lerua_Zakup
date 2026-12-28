@@ -402,6 +402,8 @@ void main() {
 
       await tester.tap(find.text('Принять запись'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Принять'));
+      await tester.pumpAndSettle();
 
       expect(submitted, hasLength(2));
       expect(submitted!.first['displayQuantity'], 10);
@@ -919,6 +921,71 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('calendar-view-toggle')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('calendar-month-grid')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'narrow enlarged calendar collapses payment breakdown but keeps estimate visible',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (c, child) => MediaQuery(
+            data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: FullCalendarScreen(
+            now: now,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 1,
+                'operation_type': 'order',
+                'calendar_date': '2026-11-19',
+                'supplier_calendar_date': '2026-11-19',
+                'line_id': 1,
+                'receipt_status': 'not_accepted',
+                'product_name_snapshot': 'Мука',
+                'quantity': 2,
+                'calendar_quantity': 2,
+                'conversion_factor_snapshot': 1,
+                'purchase_price_snapshot': 10,
+                'payment_method_name': 'Способ один',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Склад',
+              },
+              {
+                'operation_id': 2,
+                'operation_type': 'order',
+                'calendar_date': '2026-11-19',
+                'supplier_calendar_date': '2026-11-19',
+                'line_id': 2,
+                'receipt_status': 'not_accepted',
+                'product_name_snapshot': 'Сахар',
+                'quantity': 3,
+                'calendar_quantity': 3,
+                'conversion_factor_snapshot': 1,
+                'purchase_price_snapshot': 5,
+                'payment_method_name': 'Способ два',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Склад',
+              },
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('По способам оплаты'), findsOneWidget);
+      expect(find.text('35,00 ₽'), findsOneWidget);
+      expect(find.text('Способ один'), findsNothing);
+      await tester.ensureVisible(find.text('По способам оплаты'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('По способам оплаты'));
+      await tester.pumpAndSettle();
+      expect(find.text('Способ один'), findsOneWidget);
+      expect(find.text('Способ два'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

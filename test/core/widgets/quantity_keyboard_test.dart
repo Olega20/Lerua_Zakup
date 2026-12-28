@@ -113,4 +113,36 @@ void main() {
     expect(controller.text, '195');
     expect(controller.selection.baseOffset, 2);
   });
+  testWidgets(
+    'hide keypad to view full form and restore it without changing input',
+    (tester) async {
+      final controller = TextEditingController(text: '123');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                QuantityKeyboard(controller: controller, onChanged: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      final full = tester.getSize(find.byType(QuantityKeyboard)).height;
+      await tester.tap(find.byTooltip('Скрыть клавиатуру'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(QuantityKeyboard)).height,
+        lessThan(full),
+      );
+      expect(find.widgetWithText(FilledButton, '7'), findsNothing);
+      expect(controller.text, '123');
+      await tester.tap(find.byTooltip('Показать клавиатуру'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(QuantityKeyboard)).height, full);
+      expect(find.widgetWithText(FilledButton, '7'), findsOneWidget);
+      expect(controller.text, '123');
+    },
+  );
 }

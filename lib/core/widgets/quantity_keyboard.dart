@@ -27,6 +27,7 @@ class QuantityKeyboard extends StatefulWidget {
 
 class _QuantityKeyboardState extends State<QuantityKeyboard> {
   bool _calculatorMode = false;
+  bool _hidden = false;
 
   void _write(String value, {int? cursorOffset}) {
     final offset = (cursorOffset ?? value.length)
@@ -133,6 +134,28 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_hidden) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: SizedBox(
+          height: 48,
+          width: double.infinity,
+          child: Tooltip(
+            message: 'Показать клавиатуру',
+            child: OutlinedButton.icon(
+              onPressed: widget.enabled
+                  ? () {
+                      setState(() => _hidden = false);
+                      widget.onModeChanged?.call(_calculatorMode);
+                    }
+                  : null,
+              icon: const Icon(Icons.keyboard_outlined),
+              label: const Text('Показать клавиатуру'),
+            ),
+          ),
+        ),
+      );
+    }
     final colors = Theme.of(context).colorScheme;
     final keys = _calculatorMode
         ? const [
@@ -173,27 +196,51 @@ class _QuantityKeyboardState extends State<QuantityKeyboard> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: 48,
-              height: 48,
-              child: IconButton(
-                tooltip: _calculatorMode
-                    ? 'Обычная клавиатура'
-                    : 'Открыть калькулятор',
-                visualDensity: VisualDensity.standard,
-                style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: widget.enabled
-                    ? () {
-                        setState(() => _calculatorMode = !_calculatorMode);
-                        widget.onModeChanged?.call(_calculatorMode);
-                      }
-                    : null,
-                icon: Icon(
-                  _calculatorMode
-                      ? Icons.keyboard_alt_outlined
-                      : Icons.calculate_outlined,
+            Column(
+              children: [
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    tooltip: _calculatorMode
+                        ? 'Обычная клавиатура'
+                        : 'Открыть калькулятор',
+                    visualDensity: VisualDensity.standard,
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: widget.enabled
+                        ? () {
+                            setState(() => _calculatorMode = !_calculatorMode);
+                            widget.onModeChanged?.call(_calculatorMode);
+                          }
+                        : null,
+                    icon: Icon(
+                      _calculatorMode
+                          ? Icons.keyboard_alt_outlined
+                          : Icons.calculate_outlined,
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    tooltip: 'Скрыть клавиатуру',
+                    onPressed: widget.enabled
+                        ? () {
+                            setState(() => _hidden = true);
+                            widget.onModeChanged?.call(_calculatorMode);
+                          }
+                        : null,
+                    icon: const Icon(Icons.keyboard_hide_outlined),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(width: 4),
             Expanded(
