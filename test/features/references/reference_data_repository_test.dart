@@ -551,6 +551,9 @@ void main() {
             'supplier_id': supplierId,
             'supplier_name_snapshot': 'Поставщик приёмки',
             'conversion_factor_snapshot': index == 0 ? 12.0 : 10.0,
+            'custom_uom_name_snapshot': 'pack',
+            'display_uom_name_snapshot': 'pack',
+            'display_quantity': 2.0 / (index == 0 ? 12.0 : 10.0),
           }),
         );
       }
@@ -582,6 +585,13 @@ void main() {
                   'warehouse_moysklad_id_snapshot': 'w-1',
                   'warehouse_name_snapshot': 'Склад 1',
                   'conversion_factor_snapshot': index == 0 ? 12.0 : 10.0,
+                  'uom_name_snapshot': 'шт',
+                  'custom_uom_name_snapshot': 'pack',
+                  'display_uom_name_snapshot': 'pack',
+                  'display_quantity': 2.0 / (index == 0 ? 12.0 : 10.0),
+                  'quantity': 2.0,
+                  'calendar_uom_name_snapshot': 'pack',
+                  'calendar_quantity': 2.0 / (index == 0 ? 12.0 : 10.0),
                   'product_name_snapshot': 'Товар приёмки $index',
                 },
                 'displayQuantity': index == 0 ? 3.0 : 2.0,

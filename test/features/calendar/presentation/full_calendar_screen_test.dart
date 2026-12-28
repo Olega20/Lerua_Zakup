@@ -148,6 +148,33 @@ class _StatusCalendarRepository extends _LinesCalendarRepository {
   }
 }
 
+class _QuantityCalendarRepository extends _LinesCalendarRepository {
+  _QuantityCalendarRepository(super.rows);
+  int edits = 0;
+  Map<String, Object?>? expected;
+  DateTime? date;
+  bool? acknowledged;
+  bool fail = false;
+
+  Future<void> changeRequestLineQuantity({
+    required Map<String, Object?> expectedLine,
+    required double displayQuantity,
+    required DateTime expectedDate,
+    bool acknowledgeSent = false,
+  }) async {
+    edits++;
+    expected = expectedLine;
+    date = expectedDate;
+    acknowledged = acknowledgeSent;
+    if (fail) throw StateError('Stale quantity');
+    final row = rows.singleWhere(
+      (r) => r['line_id'] == expectedLine['line_id'],
+    );
+    row['calendar_quantity'] = displayQuantity;
+    row['quantity'] = displayQuantity;
+  }
+}
+
 void main() {
   final now = DateTime(2026, 11, 19);
 
@@ -371,6 +398,7 @@ void main() {
                 'organization_name': 'ООО Организация',
                 'supplier_name_snapshot': 'Поставщик',
                 'product_name_snapshot': 'Крепёж',
+                'quantity': 10,
                 'calendar_quantity': 5,
                 'calendar_uom_name_snapshot': 'пак',
                 'uom_name_snapshot': 'кг',
@@ -389,7 +417,9 @@ void main() {
                 'organization_name': 'ООО Организация',
                 'supplier_name_snapshot': 'Поставщик',
                 'product_name_snapshot': 'Саморезы',
+                'quantity': 10,
                 'calendar_quantity': 10,
+                'uom_name_snapshot': 'шт',
                 'calendar_uom_name_snapshot': 'шт',
                 'conversion_factor_snapshot': 1,
                 'purchase_price_snapshot': 4,
@@ -403,6 +433,14 @@ void main() {
         ),
       );
       expect(find.text('Приёмка'), findsOneWidget);
+      expect(
+        find.text('Нельзя определить единицы приёмки'),
+        findsNothing,
+        reason: tester
+            .widgetList<Text>(find.byType(Text))
+            .map((w) => w.data)
+            .join(' | '),
+      );
       expect(find.text('Крепёж'), findsOneWidget);
       expect(find.text('5 пак'), findsOneWidget);
       expect(find.text('100,00 ₽'), findsOneWidget);
@@ -648,7 +686,7 @@ void main() {
 
     expect(find.text('По способам оплаты'), findsOneWidget);
     expect(find.text('Наличные'), findsOneWidget);
-    expect(find.text('40,00 ₽'), findsOneWidget);
+    expect(find.text('20,00 ₽'), findsOneWidget);
     expect(find.text('Карта'), findsOneWidget);
     expect(find.text('15,00 ₽'), findsOneWidget);
   });
@@ -1221,6 +1259,217 @@ void main() {
       await tester.tap(find.text('Вернуть'));
       await tester.pumpAndSettle();
       expect(references.abandons, 1);
+    },
+  );
+  Map<String, Object?> quantityRow({
+    String status = 'not_sent',
+    bool unassigned = false,
+  }) => {
+    'operation_id': 1,
+    'operation_uid': 'op',
+    'operation_type': 'order',
+    'calendar_date': '2026-11-19',
+    'supplier_calendar_date': '2026-11-19',
+    'supplier_card_id': unassigned ? null : 1,
+    'supplier_id': unassigned ? null : 7,
+    'supplier_name_snapshot': unassigned ? null : 'Supplier',
+    'request_status': status,
+    'line_id': 1,
+    'product_name_snapshot': 'Product',
+    'product_moysklad_id_snapshot': 'product',
+    'quantity': 3.0,
+    'calendar_quantity': 3.0,
+    'uom_name_snapshot': 'шт',
+    'calendar_uom_name_snapshot': 'шт',
+    'warehouse_id': 1,
+    'warehouse_name_snapshot': 'Warehouse',
+    'receipt_status': 'not_accepted',
+    'purchase_price_snapshot': 10.0,
+  };
+
+  Future<void> openQuantityMenu(
+    WidgetTester tester, {
+    bool unassigned = false,
+  }) async {
+    final card = find.byKey(
+      PageStorageKey('request-${unassigned ? 'null' : '7'}:2026-11-19'),
+    );
+    final arrow = find
+        .descendant(of: card, matching: find.byIcon(Icons.expand_more))
+        .first;
+    await tester.ensureVisible(arrow);
+    await tester.pumpAndSettle();
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    final warehouse = find.text('Warehouse').last;
+    await tester.ensureVisible(warehouse);
+    await tester.tap(warehouse);
+    await tester.pumpAndSettle();
+    final action = find.byTooltip('Действия с товаром');
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'calendar quantity editor compact, invalid discrete amount and cancellation',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = _QuantityCalendarRepository([quantityRow()]);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (c, child) => MediaQuery(
+            data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: FullCalendarScreen(now: now, repository: repo),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openQuantityMenu(tester);
+      final menu = find.text('Изменить количество');
+      expect(menu, findsOneWidget);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(320, 640);
+      await tester.pumpAndSettle();
+      final editor = find.byKey(const ValueKey('request-quantity-editor'));
+      expect(editor, findsOneWidget);
+      expect(tester.widget<TextField>(editor).controller!.text, '3');
+      expect(tester.takeException(), isNull);
+      await tester.enterText(editor, '1,5');
+      await tester.pumpAndSettle();
+      final save = find.byKey(const ValueKey('request-quantity-save'));
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.tap(find.text('Отмена').last);
+      await tester.pumpAndSettle();
+      expect(repo.edits, 0);
+      expect(repo.rows.single['quantity'], 3);
+    },
+  );
+
+  testWidgets('calendar quantity editor sent warning, save and stale error', (
+    tester,
+  ) async {
+    final repo = _QuantityCalendarRepository([
+      quantityRow(status: 'confirmed'),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullCalendarScreen(now: now, repository: repo),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openQuantityMenu(tester);
+    await tester.tap(find.text('Изменить количество'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('сообщите поставщику'), findsOneWidget);
+    final editor = find.byKey(const ValueKey('request-quantity-editor'));
+    await tester.enterText(editor, '5');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('request-quantity-save')));
+    await tester.pumpAndSettle();
+    expect(repo.edits, 1);
+    expect(repo.acknowledged, isTrue);
+    expect(repo.date, now);
+    expect(repo.rows.single['request_status'], 'confirmed');
+    expect(repo.rows.single['quantity'], 5);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    final action = find.byTooltip('Действия с товаром');
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Изменить количество'));
+    await tester.pumpAndSettle();
+    repo.fail = true;
+    await tester.enterText(editor, '6');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('request-quantity-save')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Stale quantity'), findsOneWidget);
+    expect(repo.rows.single['quantity'], 5);
+  });
+  testWidgets(
+    'calendar quantity editor hidden for receipt draft but available without supplier',
+    (tester) async {
+      final repo = _QuantityCalendarRepository([
+        quantityRow()..['receipt_amount'] = 1.0,
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(now: now, repository: repo),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openQuantityMenu(tester);
+      expect(find.text('Изменить количество'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      final other = _QuantityCalendarRepository([
+        quantityRow(unassigned: true),
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            key: const ValueKey('unassigned'),
+            now: now,
+            repository: other,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openQuantityMenu(tester, unassigned: true);
+      expect(find.text('Изменить количество'), findsOneWidget);
+      await tester.tap(find.text('Изменить количество'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('сообщите поставщику'), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('request-quantity-editor')),
+        '4',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('request-quantity-save')));
+      await tester.pumpAndSettle();
+      expect(other.edits, 1);
+      expect(other.acknowledged, isFalse);
+    },
+  );
+  testWidgets(
+    'calendar planned estimate uses authoritative base quantities and excludes unknown prices',
+    (tester) async {
+      final baseFallback = quantityRow()..['conversion_factor_snapshot'] = 9.0;
+      final custom = quantityRow()
+        ..addAll({
+          'line_id': 2,
+          'quantity': 6.0,
+          'calendar_quantity': 3.0,
+          'calendar_uom_name_snapshot': 'pack',
+          'conversion_factor_snapshot': 2.0,
+          'purchase_price_snapshot': 5.0,
+        });
+      final missing = [null, double.nan, -1.0, double.maxFinite];
+      final rows = [
+        baseFallback,
+        custom,
+        for (var i = 0; i < missing.length; i++)
+          quantityRow()
+            ..addAll({'line_id': 3 + i, 'purchase_price_snapshot': missing[i]}),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            now: now,
+            repository: _QuantityCalendarRepository(rows),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('60,00 ₽ + 4 поз. без цен'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

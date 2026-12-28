@@ -831,6 +831,73 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       line['receipt_task_uid'] == null &&
       line['receipt_moysklad_id'] == null;
 
+  bool _quantityLocked(Map<String, Object?> line) =>
+      !_canEditRequestLine(line) ||
+      line['receipt_status'] != 'not_accepted' ||
+      line['receipt_quantity'] != null ||
+      line['receipt_amount'] != null;
+
+  bool _canEditQuantity(
+    Map<String, Object?> line,
+    List<Map<String, Object?>> visibleLines,
+  ) {
+    if (_quantityLocked(line) || _selectedSupplierCardIds.isNotEmpty)
+      return false;
+    final physicalGroup = physicalInvoiceGroupId(
+      line['operation_uid']?.toString(),
+    );
+    return physicalGroup == null ||
+        !visibleLines.any(
+          (sibling) =>
+              physicalInvoiceGroupId(sibling['operation_uid']?.toString()) ==
+                  physicalGroup &&
+              _quantityLocked(sibling),
+        );
+  }
+
+  Future<void> _editRequestQuantity(Map<String, Object?> line) async {
+    if (_editingLines || _quantityLocked(line)) return;
+    final snapshot = Map<String, Object?>.unmodifiable(line);
+    final date = _selectedDate;
+    final sent =
+        snapshot['request_status'] != null &&
+        snapshot['request_status'] != 'not_sent';
+    setState(() => _editingLines = true);
+    try {
+      final quantity = await showDialog<double>(
+        context: context,
+        builder: (_) => _RequestQuantityDialog(line: snapshot, sent: sent),
+      );
+      if (quantity == null || !mounted) return;
+      await widget.repository.changeRequestLineQuantity(
+        expectedLine: snapshot,
+        displayQuantity: quantity,
+        expectedDate: date,
+        acknowledgeSent: sent,
+      );
+      if (!mounted) return;
+      await _reloadOperations();
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              sent
+                  ? 'Количество сохранено. Сообщите поставщику об изменении вручную.'
+                  : 'Количество сохранено.',
+            ),
+          ),
+        );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось изменить количество: $error')),
+      );
+      await _reloadOperations();
+    } finally {
+      if (mounted) setState(() => _editingLines = false);
+    }
+  }
+
   void _toggleLineSelection(int lineId) => setState(() {
     _selectedSupplierCardIds.clear();
     if (!_selectedLineIds.add(lineId)) _selectedLineIds.remove(lineId);
@@ -1825,12 +1892,31 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                             minWidth: 40,
                                                             minHeight: 40,
                                                           ),
-                                                      onSelected: (value) =>
+                                                      enabled: !_editingLines,
+                                                      onSelected: (value) {
+                                                        if (value ==
+                                                            'quantity') {
+                                                          _editRequestQuantity(
+                                                            line,
+                                                          );
+                                                        } else {
                                                           _editRequestLines({
                                                             line['line_id']
                                                                 as int,
-                                                          }, value),
+                                                          }, value);
+                                                        }
+                                                      },
                                                       itemBuilder: (context) => [
+                                                        if (_canEditQuantity(
+                                                          line,
+                                                          allLines,
+                                                        ))
+                                                          const PopupMenuItem(
+                                                            value: 'quantity',
+                                                            child: Text(
+                                                              'Изменить количество',
+                                                            ),
+                                                          ),
                                                         const PopupMenuItem(
                                                           value: 'date',
                                                           child: Text(
@@ -2506,6 +2592,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   late final List<bool> quantityReviewed;
   late final List<bool> amountReviewed;
   late final List<bool> useBaseUnitModes;
+  late final List<double?> conversionFactors;
+  final List<String> conversionErrors = [];
   late final List<GlobalKey> fieldKeys;
   late final List<GlobalKey> cardKeys;
   final ScrollController receiptScrollController = ScrollController();
@@ -2523,6 +2611,14 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   @override
   void initState() {
     super.initState();
+    conversionFactors = widget.lines.map((line) {
+      try {
+        return supplierInvoiceConversionFactor(line);
+      } catch (error) {
+        conversionErrors.add(error.toString());
+        return null;
+      }
+    }).toList();
     useBaseUnitModes = widget.lines
         .map(
           (line) =>
@@ -2532,31 +2628,28 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         .toList();
     quantityControllers = List.generate(widget.lines.length, (index) {
       final line = widget.lines[index];
-      final factor =
-          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      final factor = conversionFactors[index];
+      if (factor == null) return TextEditingController();
       final saved = (line['receipt_quantity'] as num?)?.toDouble();
-      final customQuantity = saved == null
-          ? ((line['calendar_quantity'] ?? line['quantity']) as num?)
-                    ?.toDouble() ??
-                0
-          : saved / factor;
+      final baseQuantity =
+          saved ??
+          (line['quantity'] as num?)?.toDouble() ??
+          ((line['calendar_quantity'] as num?)?.toDouble() ?? 0) * factor;
       final display = useBaseUnitModes[index]
-          ? (saved ?? customQuantity * factor)
-          : customQuantity;
+          ? baseQuantity
+          : baseQuantity / factor;
       return TextEditingController(text: _formatRequestQuantity(display));
     });
     amountControllers = List.generate(widget.lines.length, (index) {
       final line = widget.lines[index];
       final savedAmount = (line['receipt_amount'] as num?)?.toDouble();
-      final factor =
-          (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+      final factor = conversionFactors[index];
+      if (factor == null) return TextEditingController();
       final savedQuantity = (line['receipt_quantity'] as num?)?.toDouble();
       final baseQuantity =
           savedQuantity ??
-          (((line['calendar_quantity'] ?? line['quantity']) as num?)
-                      ?.toDouble() ??
-                  0) *
-              factor;
+          (line['quantity'] as num?)?.toDouble() ??
+          ((line['calendar_quantity'] as num?)?.toDouble() ?? 0) * factor;
       final price = (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
       final calculatedAmount = baseQuantity * price;
       final initialAmount = savedAmount != null
@@ -2579,7 +2672,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       widget.lines.length * 2,
       (_) => GlobalKey(),
     );
-    if (widget.lines.isNotEmpty) {
+    if (widget.lines.isNotEmpty && conversionErrors.isEmpty) {
       _scheduleFieldReveal(0, false, towardsStart: false, initial: true);
     }
   }
@@ -2654,8 +2747,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     final oldMode = useBaseUnitModes[index];
     if (oldMode == useBaseUnit) return;
     final line = widget.lines[index];
-    final factor =
-        (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+    final factor = conversionFactors[index];
+    if (factor == null || conversionErrors.isNotEmpty) return;
     final oldFactor = oldMode ? 1.0 : factor;
     final raw = quantityControllers[index].text.trim().replaceAll(',', '.');
     final entered = double.tryParse(raw);
@@ -2663,6 +2756,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
     final baseQuantity = entered * oldFactor;
     final nextFactor = useBaseUnit ? 1.0 : factor;
     final nextQuantity = baseQuantity / nextFactor;
+    if (!baseQuantity.isFinite || !nextQuantity.isFinite || nextQuantity <= 0)
+      return;
     final lineId = (line['id'] ?? line['line_id']) as int?;
     setState(() => unitSwitching = true);
     try {
@@ -2691,7 +2786,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   }
 
   void _onKeyboardChanged() {
-    if (interactionBusy) return;
+    if (interactionBusy || conversionErrors.isNotEmpty) return;
     if (amountActive) {
       amountManuallyEdited[activeIndex] = true;
       amountReviewed[activeIndex] = true;
@@ -2705,7 +2800,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         final line = widget.lines[activeIndex];
         final factor = useBaseUnitModes[activeIndex]
             ? 1.0
-            : (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
+            : conversionFactors[activeIndex]!;
         final price =
             (line['purchase_price_snapshot'] as num?)?.toDouble() ?? 0;
         if (quantity != null && quantity.isFinite) {
@@ -2719,7 +2814,7 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
   }
 
   Future<void> _confirm() async {
-    if (interactionBusy) return;
+    if (interactionBusy || conversionErrors.isNotEmpty) return;
     final items = <Map<String, Object?>>[];
     final invalid = <int>[];
     var verified = 0;
@@ -2941,6 +3036,17 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         body: const Center(child: Text('Нет позиций для приёмки')),
       );
     }
+    if (conversionErrors.isNotEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Приёмка')),
+        body: ScreenNotice(
+          icon: Icons.error_outline,
+          title: 'Нельзя определить единицы приёмки',
+          description:
+              '${conversionErrors.join('\n')}\n\nВернитесь в календарь и проверьте единицы. Ничего не отправлено.',
+        ),
+      );
+    }
     final first = widget.lines.first;
     final warehouseCount = widget.lines
         .map((line) => line['warehouse_moysklad_id_snapshot'])
@@ -2999,8 +3105,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                       final unit =
                           (useBaseUnitModes[index]
                                   ? line['uom_name_snapshot']
-                                  : line['custom_uom_name_snapshot'] ??
-                                        line['calendar_uom_name_snapshot'] ??
+                                  : line['calendar_uom_name_snapshot'] ??
+                                        line['custom_uom_name_snapshot'] ??
                                         line['display_uom_name_snapshot'] ??
                                         line['uom_name_snapshot'] ??
                                         '')
@@ -3528,6 +3634,145 @@ class _CalendarDay extends StatelessWidget {
   }
 }
 
+class _RequestQuantityDialog extends StatefulWidget {
+  const _RequestQuantityDialog({required this.line, required this.sent});
+  final Map<String, Object?> line;
+  final bool sent;
+  @override
+  State<_RequestQuantityDialog> createState() => _RequestQuantityDialogState();
+}
+
+class _RequestQuantityDialogState extends State<_RequestQuantityDialog> {
+  late final TextEditingController _controller;
+  bool _submitted = false;
+  Object? get _current =>
+      widget.line['calendar_quantity'] ??
+      widget.line['display_quantity'] ??
+      widget.line['quantity'];
+  String get _unit =>
+      (widget.line['calendar_uom_name_snapshot'] ??
+              widget.line['display_uom_name_snapshot'] ??
+              widget.line['uom_name_snapshot'] ??
+              '')
+          .toString();
+  double? get _value =>
+      double.tryParse(_controller.text.trim().replaceAll(',', '.'));
+  String? get _error {
+    final text = _controller.text.trim();
+    final quantity = _value;
+    if (!RegExp(r'^\d+(?:[.,]\d+)?$').hasMatch(text) ||
+        quantity == null ||
+        !quantity.isFinite ||
+        quantity <= 0)
+      return 'Введите число больше нуля';
+    final baseUnit = widget.line['uom_name_snapshot']
+        ?.toString()
+        .trim()
+        .toLowerCase();
+    final custom = _unit.trim().toLowerCase() != baseUnit;
+    final factor = custom
+        ? (widget.line['conversion_factor_snapshot'] as num?)?.toDouble()
+        : 1.0;
+    if (factor == null || !factor.isFinite || factor <= 0)
+      return 'Не удалось определить единицу';
+    final baseQuantity = quantity * factor;
+    if (!baseQuantity.isFinite || baseQuantity <= 0)
+      return 'Некорректное количество';
+    if (const {
+          'шт',
+          'шт.',
+          'штука',
+          'штук',
+          'штуки',
+          'pcs',
+          'pc',
+          'piece',
+          'pieces',
+          'each',
+          'ед.',
+          'ед',
+        }.contains(baseUnit) &&
+        (baseQuantity.roundToDouble() <= 0 ||
+            (baseQuantity - baseQuantity.roundToDouble()).abs() > 1e-8))
+      return 'Количество в штуках должно быть целым';
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: _quantityLabel(_current, ''));
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_submitted || _error != null) return;
+    _submitted = true;
+    Navigator.pop(context, _value);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    titlePadding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+    contentPadding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+    title: const Text('Изменить количество'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          (widget.line['product_name'] ??
+                  widget.line['product_name_snapshot'] ??
+                  'Товар')
+              .toString(),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 4),
+        Text('Было: ${_quantityLabel(_current, _unit)}'),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('request-quantity-editor'),
+          controller: _controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.done,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _save(),
+          decoration: InputDecoration(
+            labelText: 'Количество, $_unit',
+            errorText: _error,
+            errorMaxLines: 3,
+          ),
+        ),
+        if (widget.sent) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Заявка уже отправлена. После сохранения сообщите поставщику об изменении вручную. Статус останется прежним.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ],
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Отмена'),
+      ),
+      FilledButton(
+        key: const ValueKey('request-quantity-save'),
+        onPressed: _error == null ? _save : null,
+        child: const Text('Сохранить'),
+      ),
+    ],
+  );
+}
+
 class _CalendarTotals extends StatelessWidget {
   const _CalendarTotals({required this.lines});
 
@@ -3634,11 +3879,16 @@ class _CalendarTotals extends StatelessWidget {
       missing++;
       continue;
     }
-    final displayQuantity =
-        (line['calendar_quantity'] ?? line['quantity']) as num?;
-    final factor =
-        (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1;
-    final quantity = (displayQuantity?.toDouble() ?? 0) * factor;
+    final quantity = (line['quantity'] as num?)?.toDouble();
+    if (quantity == null ||
+        !quantity.isFinite ||
+        quantity <= 0 ||
+        price < 0 ||
+        !(quantity * price).isFinite ||
+        !(total + quantity * price).isFinite) {
+      missing++;
+      continue;
+    }
     total += quantity * price;
   }
   return (amount: total, missingPrices: missing);

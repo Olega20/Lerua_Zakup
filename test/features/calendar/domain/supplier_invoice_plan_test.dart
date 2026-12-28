@@ -22,12 +22,83 @@ Map<String, Object?> item(
     'warehouse_moysklad_id_snapshot': store,
     'warehouse_name_snapshot': name,
     'uom_name_snapshot': 'kg',
+    'custom_uom_name_snapshot': 'pack',
+    'calendar_uom_name_snapshot': 'pack',
+    'quantity': factor,
+    'calendar_quantity': 1.0,
     'conversion_factor_snapshot': factor,
   },
   'displayQuantity': quantity,
   'totalAmountCents': cents,
 };
 void main() {
+  test('native legacy zero or missing factor means one only with consistent base labels', () {
+    final source = Map<String, Object?>.from(item(1, 'a', 'A')['line'] as Map);
+    for (final f in [null, 0, 1.0]) {
+      final line = {
+        ...source,
+        'custom_uom_name_snapshot': null,
+        'calendar_uom_name_snapshot': 'kg',
+        'calendar_quantity': 3.0,
+        'quantity': 3.0,
+        'conversion_factor_snapshot': f,
+      };
+      expect(supplierInvoiceConversionFactor(line), 1.0);
+      expect(
+        previewSupplierInvoice([
+          {'line': line, 'displayQuantity': 2, 'totalAmountCents': 100},
+        ]).entries.single.quantity,
+        2,
+      );
+    }
+  });
+  test('dangling custom label or inconsistent base to visible conversion blocks receipt even with base toggle', () {
+    final source = Map<String, Object?>.from(item(1, 'a', 'A')['line'] as Map);
+    final corrupted = [
+      {
+        ...source,
+        'custom_unit_id_snapshot': 99,
+        'custom_uom_name_snapshot': null,
+        'calendar_uom_name_snapshot': 'kg',
+        'calendar_quantity': 3.0,
+        'quantity': 3.0,
+      },
+      {...source, 'calendar_quantity': 3.0, 'quantity': 3.0},
+      {...source, 'conversion_factor_snapshot': 0.0},
+      {
+        ...source,
+        'custom_uom_name_snapshot': null,
+        'calendar_uom_name_snapshot': 'kg',
+        'calendar_quantity': 1.0,
+      },
+    ];
+    for (final line in corrupted) {
+      expect(() => supplierInvoiceConversionFactor(line), throwsStateError);
+      for (final base in [false, true])
+        expect(
+          () => previewSupplierInvoice([
+            {
+              'line': line,
+              'displayQuantity': 2,
+              'totalAmountCents': 100,
+              'useBaseUnit': base,
+            },
+          ]),
+          throwsStateError,
+        );
+    }
+  });
+  test('valid custom snapshot and base toggle preserve actual entered base quantity', () {
+    final custom = item(1, 'a', 'A');
+    expect(previewSupplierInvoice([custom]).entries.single.quantity, 6);
+    expect(
+      previewSupplierInvoice([
+        {...custom, 'useBaseUnit': true},
+      ]).entries.single.quantity,
+      2,
+    );
+  });
+
   test(
     'primary and distinct destinations preserve base quantities and money',
     () {

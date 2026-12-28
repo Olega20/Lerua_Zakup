@@ -157,6 +157,9 @@ void main() {
         'warehouse_id': stores[name],
         'warehouse_name_snapshot': name,
         'conversion_factor_snapshot': 3,
+        'custom_uom_name_snapshot': 'pack',
+        'display_uom_name_snapshot': 'pack',
+        'display_quantity': 1.0,
       });
       items.add({
         'line': {
@@ -171,6 +174,11 @@ void main() {
           'warehouse_name_snapshot': name,
           'conversion_factor_snapshot': 3,
           'uom_name_snapshot': 'kg',
+          'custom_uom_name_snapshot': 'pack',
+          'display_uom_name_snapshot': 'pack',
+          'display_quantity': 1.0,
+          'calendar_uom_name_snapshot': 'pack',
+          'calendar_quantity': 1.0,
         },
         'displayQuantity': (++i).toDouble(),
         'totalAmountCents': 100 + i,
@@ -555,6 +563,38 @@ void main() {
       throwsStateError,
     );
     expect(await sql.query('supplier_invoice_steps'), isEmpty);
+    expect(transport.posts, isEmpty);
+  });
+  test('authoritative unit ambiguity after preview rejects all invoice rows before any queue reservation', () async {
+    final sql = await db.database;
+    final id = (items.last['line'] as Map)['id'];
+    await sql.update(
+      'business_operation_lines',
+      {
+        'custom_uom_name_snapshot': null,
+        'display_uom_name_snapshot': 'kg',
+        'display_quantity': 3.0,
+      },
+      where: 'id=?',
+      whereArgs: [id],
+    );
+    await expectLater(
+      references.createSupplierReceipts(items: items),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('Проверьте единицу товара'),
+        ),
+      ),
+    );
+    expect(await sql.query('api_tasks'), isEmpty);
+    expect(await sql.query('supplier_invoice_steps'), isEmpty);
+    expect(
+      (await sql.query('business_operation_lines'))
+          .every((r) => r['receipt_task_uid'] == null),
+      isTrue,
+    );
     expect(transport.posts, isEmpty);
   });
   test('filtered backup queue loss freezes every unfinished step and never automatically writes', () async {

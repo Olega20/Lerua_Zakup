@@ -2107,10 +2107,10 @@ class ReferenceDataRepository {
           """
  SELECT l.*,s.moysklad_id AS supplier_moysklad_id,w.moysklad_id AS warehouse_moysklad_id_snapshot,p.kind AS product_kind_snapshot,
  COALESCE(o.organization_moysklad_id_snapshot,org.moysklad_id) AS organization_moysklad_id_snapshot,
- o.operation_type,o.business_status,o.operation_uid,c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date FROM business_operation_lines l JOIN business_operations o ON o.id=l.operation_id
+ o.operation_type,o.business_status,o.operation_uid,c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,cu.name AS current_custom_unit_name FROM business_operation_lines l JOIN business_operations o ON o.id=l.operation_id
  JOIN suppliers s ON s.id=l.supplier_id JOIN warehouses w ON w.id=l.warehouse_id
  JOIN products p ON p.id=l.product_id LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
- LEFT JOIN organizations org ON org.id=pm.organization_id LEFT JOIN business_operation_supplier_cards c ON c.operation_id=l.operation_id AND c.supplier_id=l.supplier_id WHERE l.id=?
+ LEFT JOIN organizations org ON org.id=pm.organization_id LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot LEFT JOIN business_operation_supplier_cards c ON c.operation_id=l.operation_id AND c.supplier_id=l.supplier_id WHERE l.id=?
  """,
           [entry.lineId],
         );
@@ -2130,6 +2130,13 @@ class ReferenceDataRepository {
             'Строка уже отправлена или изменилась. Обновите календарь.',
           );
         final original = items[i]['line'] as Map;
+        // Validate raw authoritative unit metadata before comparing the UI
+        // snapshot so corruption produces the same actionable unit error.
+        final dbUnit = supplierInvoiceUnitSnapshot(line);
+        final uiUnit = supplierInvoiceUnitSnapshot(
+          Map<String, Object?>.from(original),
+        );
+
         // Calendar snapshots identify the physical request card as well as
         // the line. An edit/split/date change while confirmation is open
         // must never quietly redirect a stale acceptance.
@@ -2145,6 +2152,9 @@ class ReferenceDataRepository {
           'uom_name_snapshot',
           'custom_uom_name_snapshot',
           'custom_unit_id_snapshot',
+          'display_quantity',
+          'display_uom_name_snapshot',
+          'use_base_unit_snapshot',
           'product_id',
         ]) {
           if (original.containsKey(key) && original[key] != line[key])
@@ -2152,17 +2162,13 @@ class ReferenceDataRepository {
               'Строка или её заявка изменилась после открытия. Обновите календарь.',
             );
         }
-        final dbFactor =
-            (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
-        final uiFactor =
-            (original['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
         if (line['supplier_moysklad_id'] != preview.supplierId ||
             line['organization_moysklad_id_snapshot'] !=
                 preview.organizationId ||
             line['warehouse_moysklad_id_snapshot'] != entry.destinationId ||
             line['product_moysklad_id_snapshot'] != entry.productId ||
             line['product_kind_snapshot'] != entry.kind ||
-            (!entry.useBaseUnit && dbFactor != uiFactor) ||
+            dbUnit != uiUnit ||
             (original['quantity'] is num &&
                 original['quantity'] != line['quantity']))
           throw StateError(

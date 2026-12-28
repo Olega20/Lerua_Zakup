@@ -200,6 +200,8 @@ class CalendarRepository {
              c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date,
              c.request_status,
              l.id AS line_id,l.quantity,l.storage_location_name_snapshot,
+             l.storage_location_id,l.display_quantity,l.display_uom_name_snapshot,l.custom_unit_id_snapshot,l.use_base_unit_snapshot,
+             o.payment_method_id_snapshot,o.payment_method_name_snapshot,
  l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,p.name AS product_name,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
@@ -233,6 +235,8 @@ class CalendarRepository {
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
              l.id AS line_id,l.quantity,l.storage_location_name_snapshot,
+             l.storage_location_id,l.display_quantity,l.display_uom_name_snapshot,l.custom_unit_id_snapshot,l.use_base_unit_snapshot,
+             o.payment_method_id_snapshot,o.payment_method_name_snapshot,
  l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,p.name AS product_name,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
@@ -263,6 +267,8 @@ class CalendarRepository {
              NULL AS supplier_card_id,o.calendar_date AS supplier_calendar_date,
              NULL AS request_status,
              l.id AS line_id,l.quantity,l.storage_location_name_snapshot,
+             l.storage_location_id,l.display_quantity,l.display_uom_name_snapshot,l.custom_unit_id_snapshot,l.use_base_unit_snapshot,
+             o.payment_method_id_snapshot,o.payment_method_name_snapshot,
  l.receipt_status,l.receipt_moysklad_id,l.receipt_quantity,l.receipt_amount,l.receipt_use_base_unit,l.uom_name_snapshot,l.custom_uom_name_snapshot,l.product_id,l.product_moysklad_id_snapshot,
              l.product_name_snapshot,p.name AS product_name,l.conversion_factor_snapshot,l.receipt_task_uid,
              p.kind AS product_kind_snapshot,p.purchase_price AS purchase_price_snapshot,
@@ -1431,6 +1437,255 @@ class CalendarRepository {
 
   Future<void> reassignLineSupplier(int lineId, int supplierId) =>
       changeRequestLines({lineId}, supplierId: supplierId);
+
+  /// Edit only the requested quantity, using the calendar's displayed unit.
+  /// Never reinterpret receipt facts, change its identity, or resend a request.
+  Future<void> changeRequestLineQuantity({
+    required Map<String, Object?> expectedLine,
+    required double displayQuantity,
+    required DateTime expectedDate,
+    bool acknowledgeSent = false,
+  }) {
+    return _guard('Изменение количества заявки', () async {
+      if (!displayQuantity.isFinite || displayQuantity <= 0) {
+        throw ArgumentError('Укажите положительное количество.');
+      }
+      final expected = Map<String, Object?>.of(expectedLine);
+      final lineId = expected['line_id'];
+      if (lineId is! int) throw StateError('Строка заявки не найдена.');
+      final dateKey = _dateKey(expectedDate);
+      // All of these fields belong to the immutable operationsForDate row.
+      // A caller cannot omit identity or unit fields to bypass stale checking.
+      const fields = [
+        'line_id',
+        'operation_id',
+        'operation_uid',
+        'operation_type',
+        'calendar_date',
+        'supplier_card_id',
+        'supplier_calendar_date',
+        'request_status',
+        'supplier_id',
+        'supplier_name_snapshot',
+        'supplier_moysklad_id',
+        'warehouse_id',
+        'warehouse_name_snapshot',
+        'warehouse_moysklad_id_snapshot',
+        'storage_location_id',
+        'storage_location_name_snapshot',
+        'product_id',
+        'product_moysklad_id_snapshot',
+        'product_name_snapshot',
+        'product_kind_snapshot',
+        'organization_moysklad_id_snapshot',
+        'organization_moysklad_id',
+        'organization_name',
+        'payment_method_id_snapshot',
+        'payment_method_name_snapshot',
+        'payment_method_name',
+        'operation_payload_json',
+        'quantity',
+        'display_quantity',
+        'display_uom_name_snapshot',
+        'custom_unit_id_snapshot',
+        'use_base_unit_snapshot',
+        'calendar_quantity',
+        'calendar_uom_name_snapshot',
+        'uom_name_snapshot',
+        'custom_uom_name_snapshot',
+        'conversion_factor_snapshot',
+        'received_at',
+        'receipt_status',
+        'receipt_quantity',
+        'receipt_amount',
+        'receipt_moysklad_id',
+        'receipt_task_uid',
+        'receipt_use_base_unit',
+      ];
+      if (fields.any((field) => !expected.containsKey(field))) {
+        throw StateError('Данные заявки устарели. Обновите календарь.');
+      }
+      final db = await database.database;
+      await database.runTransaction(db, (txn) async {
+        final fresh = (await txn.rawQuery(
+          '''
+          SELECT l.*,l.id AS line_id,o.operation_uid,o.operation_type,o.calendar_date,
+            c.id AS supplier_card_id,COALESCE(c.calendar_date,o.calendar_date) AS supplier_calendar_date,
+            c.request_status,o.organization_moysklad_id_snapshot,o.payment_method_id_snapshot,o.payment_method_name_snapshot,
+            o.payload_json AS operation_payload_json,s.moysklad_id AS supplier_moysklad_id,
+            w.moysklad_id AS warehouse_moysklad_id_snapshot,p.kind AS product_kind_snapshot,
+            pm.name AS payment_method_name,org.moysklad_id AS organization_moysklad_id,
+            CASE WHEN l.supplier_id IS NULL THEN o.organization_name_snapshot ELSE org.name END AS organization_name,
+            $_customName AS resolved_custom_unit, $_calendarAmounts
+          FROM business_operation_lines l JOIN business_operations o ON o.id=l.operation_id
+          LEFT JOIN business_operation_supplier_cards c ON c.operation_id=l.operation_id AND c.supplier_id=l.supplier_id
+          LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot
+          LEFT JOIN products p ON p.id=l.product_id LEFT JOIN warehouses w ON w.id=l.warehouse_id
+          LEFT JOIN suppliers s ON s.id=l.supplier_id LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
+          LEFT JOIN organizations org ON org.id=pm.organization_id
+          WHERE l.id=? AND l.quantity>0 AND o.business_status='completed' AND o.operation_type IN ('order','purchase')
+          ''',
+          [lineId],
+        )).firstOrNull;
+        if (fresh == null ||
+            fresh['supplier_calendar_date'] != dateKey ||
+            (fresh['supplier_id'] != null &&
+                fresh['supplier_card_id'] == null) ||
+            fields.any((field) => expected[field] != fresh[field])) {
+          throw StateError(
+            'Состав или дата заявки изменились. Обновите календарь.',
+          );
+        }
+        bool receiptLocked(Map<String, Object?> row) =>
+            _protectedRequestLine(row) ||
+            row['receipt_quantity'] != null ||
+            row['receipt_amount'] != null;
+        if (receiptLocked(fresh)) {
+          throw StateError(
+            'Количество нельзя изменить: уже есть данные приёмки.',
+          );
+        }
+        final physicalGroup = physicalInvoiceGroupId(
+          fresh['operation_uid']?.toString(),
+        );
+        if (physicalGroup != null) {
+          final siblings = await txn.rawQuery(
+            '''SELECT l.* FROM business_operation_lines l
+            JOIN business_operations o ON o.id=l.operation_id
+            WHERE o.operation_uid LIKE ?''',
+            ['calendar-split-invoice-$physicalGroup-%'],
+          );
+          if (siblings.any(receiptLocked)) {
+            throw StateError(
+              'Количество нельзя изменить: в этой накладной есть данные приёмки.',
+            );
+          }
+        }
+        final status = fresh['request_status'];
+        if (status != null && status != 'not_sent' && !acknowledgeSent) {
+          throw StateError(
+            'Заявка отправлена поставщику. Подтвердите изменение количества.',
+          );
+        }
+        final currentBase = (fresh['quantity'] as num?)?.toDouble();
+        final currentCalendar = (fresh['calendar_quantity'] as num?)
+            ?.toDouble();
+        final storedDisplay = (fresh['display_quantity'] as num?)?.toDouble();
+        String? unit(Object? value) => value?.toString().trim().toLowerCase();
+        final baseUnit = unit(fresh['uom_name_snapshot']);
+        final calendarUnit = unit(fresh['calendar_uom_name_snapshot']);
+        final storedUnit = unit(fresh['display_uom_name_snapshot']);
+        final storedFactor = (fresh['conversion_factor_snapshot'] as num?)
+            ?.toDouble();
+        if (currentBase == null ||
+            currentCalendar == null ||
+            !currentBase.isFinite ||
+            !currentCalendar.isFinite ||
+            currentBase <= 0 ||
+            currentCalendar <= 0 ||
+            baseUnit == null ||
+            baseUnit.isEmpty ||
+            baseUnit == 'не указано' ||
+            calendarUnit == null ||
+            calendarUnit.isEmpty ||
+            !{0, 1}.contains(fresh['use_base_unit_snapshot']) ||
+            (fresh['custom_unit_id_snapshot'] != null &&
+                fresh['resolved_custom_unit'] == null) ||
+            (storedDisplay != null &&
+                (!storedDisplay.isFinite || storedDisplay <= 0))) {
+          throw StateError(
+            'Не удалось однозначно пересчитать количество в основные единицы.',
+          );
+        }
+        final custom = calendarUnit != baseUnit;
+        final baseMode =
+            fresh['use_base_unit_snapshot'] == 1 ||
+            (fresh['custom_unit_id_snapshot'] != null &&
+                storedUnit == baseUnit);
+        final double factor;
+        if (custom) {
+          if (storedFactor == null ||
+              !storedFactor.isFinite ||
+              storedFactor <= 0 ||
+              !_sameQuantity(currentCalendar * storedFactor, currentBase) ||
+              (storedUnit != null &&
+                  storedUnit != (baseMode ? baseUnit : calendarUnit)) ||
+              (storedDisplay != null &&
+                  !_sameQuantity(
+                    storedDisplay,
+                    baseMode ? currentBase : currentCalendar,
+                  ))) {
+            throw StateError(
+              'Не удалось однозначно пересчитать количество в основные единицы.',
+            );
+          }
+          factor = storedFactor;
+        } else {
+          // A dangling custom unit or inconsistent explicit factor is not
+          // safe to infer even when the displayed label happens to be base.
+          if (fresh['custom_unit_id_snapshot'] != null &&
+                  (storedFactor == null || !_sameQuantity(storedFactor, 1)) ||
+              (storedFactor != null &&
+                  (!storedFactor.isFinite ||
+                      !_sameQuantity(storedFactor, 1))) ||
+              !_sameQuantity(currentBase, currentCalendar) ||
+              (storedUnit != null &&
+                  storedUnit.isNotEmpty &&
+                  storedUnit != baseUnit) ||
+              (storedDisplay != null &&
+                  !_sameQuantity(storedDisplay, currentBase))) {
+            throw StateError(
+              'Не удалось однозначно пересчитать количество в основные единицы.',
+            );
+          }
+          factor = 1;
+        }
+        var newBase = displayQuantity * factor;
+        if (!newBase.isFinite || newBase <= 0) {
+          throw ArgumentError('Некорректное количество в основных единицах.');
+        }
+        const discrete = {
+          'шт',
+          'шт.',
+          'штука',
+          'штук',
+          'штуки',
+          'pcs',
+          'pc',
+          'piece',
+          'pieces',
+          'each',
+          'ед.',
+          'ед',
+        };
+        if (discrete.contains(baseUnit)) {
+          final whole = newBase.roundToDouble();
+          if (whole <= 0 || (newBase - whole).abs() > 1e-8) {
+            throw ArgumentError('Количество в штуках должно быть целым.');
+          }
+          newBase = whole;
+        }
+        // Preserve null legacy fields and the storage base/custom mode. The
+        // calendar derives display quantity from the same unit snapshots.
+        final normalizedDisplay = newBase / factor;
+        if (!normalizedDisplay.isFinite || normalizedDisplay <= 0) {
+          throw ArgumentError('Некорректное количество в выбранных единицах.');
+        }
+        final newStoredDisplay = storedDisplay == null
+            ? null
+            : (baseMode ? newBase : normalizedDisplay);
+        final changed = await txn.update(
+          'business_operation_lines',
+          {'quantity': newBase, 'display_quantity': newStoredDisplay},
+          where:
+              'id=? AND $_unprotectedLine AND receipt_quantity IS NULL AND receipt_amount IS NULL',
+          whereArgs: [lineId],
+        );
+        if (changed != 1)
+          throw StateError('Состояние заявки изменилось. Обновите календарь.');
+      }, component: 'Calendar: change requested quantity');
+    });
+  }
 
   Future<void> changeRequestLines(
     Set<int> lineIds, {

@@ -123,6 +123,102 @@ int? invoiceAmountCents(Map<String, Object?> item) {
   return whole * 100 + (fraction.isEmpty ? 0 : int.parse(fraction));
 }
 
+/// Validate the original request snapshot before converting the newly
+/// entered receipt quantity. The accepted quantity may differ from the
+/// requested quantity, but its unit must still be unambiguous.
+/// Calendar rows provide their derived visible label/amount; raw DB rows
+/// can provide the stored label or the current custom-unit lookup name.
+double supplierInvoiceConversionFactor(Map<String, Object?> line) =>
+    supplierInvoiceUnitSnapshot(line).factor;
+
+({double factor, String visibleUnit}) supplierInvoiceUnitSnapshot(
+  Map<String, Object?> line,
+) {
+  Never invalid() => throw StateError(
+    'Не удалось однозначно пересчитать количество «${line['product_name_snapshot'] ?? ''}». Проверьте единицу товара.',
+  );
+  String? unit(Object? value) {
+    final normalized = value?.toString().trim().toLowerCase();
+    return normalized == null || normalized.isEmpty ? null : normalized;
+  }
+
+  String? customName(Object? value) {
+    final n = unit(value);
+    return n == 'шт' || n == 'шт.' ? null : n;
+  }
+
+  bool near(double a, double b) =>
+      a.isFinite &&
+      b.isFinite &&
+      (a - b).abs() <= 1e-10 * (a.abs() > b.abs() ? a.abs() : b.abs());
+  double? amount(Object? value) {
+    if (value == null) return null;
+    if (value is! num || !value.isFinite || value <= 0) invalid();
+    return value.toDouble();
+  }
+
+  final base = unit(line['uom_name_snapshot']);
+  if (base == null || base == 'не указано') invalid();
+  final rawFactor = line['conversion_factor_snapshot'];
+  if (rawFactor != null &&
+      (rawFactor is! num || !rawFactor.isFinite || rawFactor < 0))
+    invalid();
+  final factor = (rawFactor as num?)?.toDouble();
+  final storedUnit = unit(line['display_uom_name_snapshot']);
+  final explicitCustom =
+      customName(line['custom_uom_name_snapshot']) ??
+      customName(line['current_custom_unit_name']) ??
+      (storedUnit != base ? customName(storedUnit) : null);
+  final shownUnit = unit(line['calendar_uom_name_snapshot']);
+  final hasVisible = line.containsKey('calendar_uom_name_snapshot');
+  if (hasVisible && shownUnit == null) invalid();
+  if (explicitCustom != null &&
+      shownUnit != null &&
+      explicitCustom != shownUnit)
+    invalid();
+  final visible = shownUnit ?? explicitCustom ?? base;
+  final isCustom = visible != base;
+  final customId = line['custom_unit_id_snapshot'];
+  final currentBase = amount(line['quantity']);
+  final calendarQty = amount(line['calendar_quantity']);
+  final storedQty = amount(line['display_quantity']);
+  if (!isCustom) {
+    // Native legacy rows had no explicit conversion. Zero is also a legacy
+    // default, not evidence that a known custom unit converts to zero.
+    if ((customId != null &&
+            (explicitCustom != base || factor == null || !near(factor, 1))) ||
+        explicitCustom != null && explicitCustom != base ||
+        factor != null && factor != 0 && !near(factor, 1) ||
+        storedUnit != null && storedUnit != base)
+      invalid();
+    if (currentBase != null &&
+            calendarQty != null &&
+            !near(currentBase, calendarQty) ||
+        currentBase != null &&
+            storedQty != null &&
+            !near(currentBase, storedQty))
+      invalid();
+    return (factor: 1.0, visibleUnit: visible);
+  }
+  if (factor == null || factor <= 0 || currentBase == null) invalid();
+  // Bare visible custom labels are accepted only in the actual calendar
+  // snapshot. The authoritative DB will independently derive this label
+  // from stored metadata or the custom-unit join before reserving rows.
+  if (explicitCustom == null && shownUnit == null) invalid();
+  final baseStorage =
+      line['use_base_unit_snapshot'] == 1 ||
+      line['use_base_unit_snapshot'] == true ||
+      (customId != null && storedUnit == base);
+  if (storedUnit != null && storedUnit != (baseStorage ? base : visible))
+    invalid();
+  if (calendarQty != null && !near(calendarQty * factor, currentBase))
+    invalid();
+  if (storedQty != null &&
+      !near(baseStorage ? storedQty : storedQty * factor, currentBase))
+    invalid();
+  return (factor: factor, visibleUnit: visible);
+}
+
 SupplierInvoicePreview previewSupplierInvoice(
   List<Map<String, Object?>> items,
 ) {
@@ -169,9 +265,8 @@ SupplierInvoicePreview previewSupplierInvoice(
       throw StateError('Противоречивое название склада. Обновите календарь.');
     names[destination] = name;
     final base = item['useBaseUnit'] == true;
-    final factor = base
-        ? 1.0
-        : ((line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0);
+    final conversion = supplierInvoiceConversionFactor(line);
+    final factor = base ? 1.0 : conversion;
     final shown = (item['displayQuantity'] as num?)?.toDouble();
     final qty = (shown ?? 0) * factor;
     final cents = invoiceAmountCents(item);

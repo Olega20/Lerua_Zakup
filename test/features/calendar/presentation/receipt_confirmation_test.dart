@@ -195,6 +195,7 @@ void main() {
             lines: [
               {
                 ...lines.first,
+                'quantity': 6,
                 'calendar_uom_name_snapshot': 'упаковка',
                 'conversion_factor_snapshot': 2,
                 'calendar_quantity': 3,
@@ -328,6 +329,91 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Проверено: 0 из 1'), findsOneWidget);
       expect(find.textContaining('42,00'), findsWidgets);
+    },
+  );
+  testWidgets(
+    'ambiguous legacy receipt conversion blocks all calculation and submission',
+    (tester) async {
+      var confirms = 0;
+      var toggles = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReceiveGoodsScreen(
+            lines: [
+              {
+                ...lines.first,
+                'quantity': 3.0,
+                'calendar_quantity': 3.0,
+                'calendar_uom_name_snapshot': 'упаковка',
+                'conversion_factor_snapshot': 2.0,
+              },
+            ],
+            onUnitModeChanged: ({required lineId, required useBaseUnit}) async {
+              toggles++;
+            },
+            onConfirm: ({required items}) async {
+              confirms++;
+              return {'status': 'accepted'};
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Нельзя определить единицы приёмки'), findsOneWidget);
+      expect(
+        find.textContaining(lines.first['product_name_snapshot'].toString()),
+        findsOneWidget,
+      );
+      expect(find.byType(QuantityKeyboard), findsNothing);
+      expect(find.byType(Checkbox), findsNothing);
+      expect(find.text('Принять запись'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(confirms, 0);
+      expect(toggles, 0);
+    },
+  );
+
+  testWidgets(
+    'native legacy zero factor uses authoritative base quantity and amount',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReceiveGoodsScreen(
+            lines: [
+              {
+                ...lines.first,
+                'quantity': 3.0,
+                'calendar_quantity': 3.0,
+                'calendar_uom_name_snapshot': lines.first['uom_name_snapshot'],
+                'conversion_factor_snapshot': 0.0,
+                'receipt_use_base_unit': 1,
+              },
+            ],
+            onConfirm: ({required items}) async => {'status': 'accepted'},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(QuantityKeyboard), findsOneWidget);
+      expect(
+        tester
+            .widget<QuantityKeyboard>(find.byType(QuantityKeyboard))
+            .controller
+            .text,
+        '3',
+      );
+      expect(find.text('30,00 ₽'), findsOneWidget);
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<QuantityKeyboard>(find.byType(QuantityKeyboard))
+            .controller
+            .text,
+        '3',
+      );
+      expect(find.text('30,00 ₽'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }
