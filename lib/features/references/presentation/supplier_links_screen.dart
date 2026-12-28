@@ -211,7 +211,7 @@ class _SupplierLinksScreenState extends State<SupplierLinksScreen> {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         _notice(
-          'Изменения товаров: ${changes.length}\nБез изменений: ${preview.unchangedCount}\nСтрок заявок к изменению: ${preview.eligibleLineCount}\nПропущено строк: ${preview.blockedLineCount}\nОшибки: ${issues.length}',
+          'Изменения товаров: ${changes.length}\nБез изменений: ${preview.unchangedCount}${preview.alreadyAssignedCount > 0 ? ' (уже назначено: ${preview.alreadyAssignedCount})' : ''}\nСтрок заявок к изменению: ${preview.eligibleLineCount}\nПропущено строк: ${preview.blockedLineCount}\nОшибки: ${issues.length}',
         ),
         if (issues.isNotEmpty)
           _notice(

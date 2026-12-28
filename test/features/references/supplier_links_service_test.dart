@@ -498,4 +498,102 @@ void main() {
     expect(main, contains('dimension ref="A1:F4"'));
     expect(suppliers, contains('dimension ref="A1:B5"'));
   });
+  test('physical invoice rows stay untouched by supplier import despite a pending sibling', () async {
+    final physicalA = await op('completed');
+    final physicalB = await op('completed');
+    for (final (source, suffix) in [(physicalA, 1), (physicalB, 2)]) {
+      await db.update(
+        'business_operations',
+        {'operation_uid': 'calendar-split-invoice-123456-$suffix'},
+        where: 'id=?',
+        whereArgs: [source],
+      );
+      await card(source, 1, 'not_sent');
+    }
+    final untouched = await line(physicalA, 1, 1);
+    final pending = await line(physicalB, 2, 1);
+    await db.update(
+      'business_operation_lines',
+      {'receipt_task_uid': 'physical-invoice-pending'},
+      where: 'id=?',
+      whereArgs: [pending],
+    );
+    final before = await row(untouched);
+    final pendingBefore = await row(pending);
+    final preview = await service.previewWorkbook(
+      await edit({'p1': ('s2', '')}),
+    );
+    expect(preview.issues, isEmpty);
+    expect(preview.changes.single.eligibleLineCount, 0);
+    expect(preview.changes.single.blockedLineCount, 1);
+    expect(
+      preview.changes.single.blockedReasons.single,
+      contains('Отдельная накладная — измените её товары вручную'),
+    );
+    final result = await service.applyPreview(preview);
+    expect(result.changedProducts, 1);
+    expect(result.changedLines, 0);
+    expect(
+      (await db.query(
+        'product_supplier_assignments',
+        where: 'product_id=1',
+      )).single['supplier_id'],
+      2,
+    );
+    expect(await row(untouched), before);
+    expect(await row(pending), pendingBefore);
+  });
+  test('already assigned target in stale workbook is no-op without editing calendar', () async {
+    final pending = await op('completed');
+    await card(pending, 1, 'not_sent');
+    final untouched = await line(pending, 1, 1);
+    final before = await row(untouched);
+    final bytes = await edit({'p1': ('s2', ''), 'p2': ('s2', '')});
+    await db.update('product_supplier_assignments', {
+      'supplier_id': 2,
+    }, where: 'product_id=1');
+    final preview = await service.previewWorkbook(bytes);
+    expect(preview.issues, isEmpty);
+    expect(preview.changes, hasLength(1));
+    expect(preview.eligibleLineCount, 0);
+    expect(preview.unchangedCount, 2);
+    expect(preview.alreadyAssignedCount, 1);
+    final applied = await service.applyPreview(preview);
+    expect(applied.changedProducts, 1);
+    expect(applied.changedLines, 0);
+    expect(await row(untouched), before);
+    final repeated = await service.previewWorkbook(bytes);
+    expect(repeated.issues, isEmpty);
+    expect(repeated.changes, isEmpty);
+    expect(repeated.unchangedCount, 3);
+    expect(repeated.alreadyAssignedCount, 2);
+    expect(await row(untouched), before);
+  });
+
+  test('stale conflicting supplier names product and actual supplier, and invalid target still blocks', () async {
+    final bytes = await edit({'p1': ('s2', ''), 'p2': ('s2', '')});
+    final badTarget = await edit({'p1': ('s3', 'INVALID TARGET')});
+    await db.update('product_supplier_assignments', {
+      'supplier_id': 3,
+    }, where: 'product_id=1');
+    final actualName =
+        (await db.query('suppliers', where: 'id=3')).single['name'] as String;
+    final productName =
+        (await db.query('products', where: 'id=1')).single['name'] as String;
+    final preview = await service.previewWorkbook(bytes);
+    expect(preview.issues.single, contains(actualName));
+    expect(preview.issues.single, contains(productName));
+    expect(preview.canApply, isFalse);
+    await expectLater(service.applyPreview(preview), throwsStateError);
+    expect(
+      (await db.query(
+        'product_supplier_assignments',
+        where: 'product_id=2',
+      )).single['supplier_id'],
+      1,
+    );
+    final invalid = await service.previewWorkbook(badTarget);
+    expect(invalid.issues, hasLength(1));
+    expect(invalid.canApply, isFalse);
+  });
 }

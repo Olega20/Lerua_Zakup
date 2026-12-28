@@ -142,10 +142,13 @@ void main() {
         columns: ['version'],
         orderBy: 'version',
       )).map((row) => row['version']).toList();
-      expect(versions, List<int>.generate(18, (index) => index + 1));
+      expect(
+        versions,
+        List<int>.generate(AppDatabase.schemaVersion, (index) => index + 1),
+      );
 
       final userVersion = await db.rawQuery('PRAGMA user_version');
-      expect(userVersion.single.values.single, 18);
+      expect(userVersion.single.values.single, AppDatabase.schemaVersion);
       expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
       expect(
         (await db.rawQuery('PRAGMA integrity_check')).single.values.single,

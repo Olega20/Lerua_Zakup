@@ -35,6 +35,25 @@ const _calendarAmounts =
   COALESCE($_customName, l.uom_name_snapshot) AS calendar_uom_name_snapshot
 ''';
 
+/// Stable identity shared by source-operation clones in one paper invoice.
+String? physicalInvoiceGroupId(String? operationUid) => operationUid == null
+    ? null
+    : RegExp(r'^calendar-split-invoice-(\d+)-\d+$')
+          .firstMatch(operationUid)
+          ?.group(1);
+
+const _unprotectedLine =
+    "received_at IS NULL AND receipt_status='not_accepted' AND receipt_task_uid IS NULL AND receipt_moysklad_id IS NULL";
+
+bool _protectedRequestLine(Map<String, Object?> line) =>
+    line['received_at'] != null ||
+    line['receipt_status'] != 'not_accepted' ||
+    line['receipt_task_uid'] != null ||
+    line['receipt_moysklad_id'] != null;
+
+bool _sameQuantity(double a, double b) =>
+    (a - b).abs() <= 1e-10 * (a.abs() > b.abs() ? a.abs() : b.abs());
+
 bool _isSqliteBusy(Object error) {
   final message = error.toString().toUpperCase();
   return message.contains('SQLITE_BUSY') ||
@@ -127,16 +146,51 @@ class CalendarRepository {
           whereArgs: [todayKey],
           limit: 1,
         )).isNotEmpty) {
-          await database.runTransaction(
-            db,
-            (txn) => txn.update(
-              'business_operation_supplier_cards',
-              {'calendar_date': todayKey},
-              where: overdue,
-              whereArgs: [todayKey],
-            ),
-            component: 'Calendar: move pending cards',
-          );
+          await database.runTransaction(db, (txn) async {
+            final candidates = await txn.rawQuery(
+              '''SELECT c.*,o.operation_uid FROM business_operation_supplier_cards c
+              JOIN business_operations o ON o.id=c.operation_id WHERE c.calendar_date<? AND EXISTS (
+              SELECT 1 FROM business_operation_lines l WHERE l.operation_id=c.operation_id AND l.supplier_id=c.supplier_id AND l.quantity>0 AND l.received_at IS NULL)''',
+              [todayKey],
+            );
+            final visited = <int>{};
+            for (final candidate in candidates) {
+              if (visited.contains(candidate['id'])) continue;
+              final physical =
+                  physicalInvoiceGroupId(
+                    candidate['operation_uid']?.toString(),
+                  ) !=
+                  null;
+              final group = physical
+                  ? await _cardsForGroup(txn, candidate)
+                  : [candidate];
+              visited.addAll(group.map((c) => c['id'] as int));
+              var blocked = false;
+              for (final card in group) {
+                final locked = await txn.query(
+                  'business_operation_lines',
+                  columns: ['id'],
+                  where:
+                      "operation_id=? AND supplier_id=? AND ${physical ? '' : 'received_at IS NULL AND '}(receipt_task_uid IS NOT NULL OR receipt_moysklad_id IS NOT NULL OR receipt_status!='not_accepted'${physical ? ' OR received_at IS NOT NULL' : ''})",
+                  whereArgs: [card['operation_id'], card['supplier_id']],
+                  limit: 1,
+                );
+                if (locked.isNotEmpty) {
+                  blocked = true;
+                  break;
+                }
+              }
+              if (blocked) continue;
+              for (final card in group) {
+                await txn.update(
+                  'business_operation_supplier_cards',
+                  {'calendar_date': todayKey},
+                  where: 'id=? AND calendar_date<?',
+                  whereArgs: [card['id'], todayKey],
+                );
+              }
+            }
+          }, component: 'Calendar: move pending cards');
         }
       }
       await _ensureSupplierCards(db, dateKey);
@@ -245,9 +299,15 @@ class CalendarRepository {
   Future<List<Map<String, Object?>>> linesForSupplierCard(int cardId) {
     return _guard('Загрузка строк календарной операции', () async {
       final db = await database.database;
+      final selectedUid = (await db.rawQuery(
+        '''SELECT o.operation_uid FROM business_operation_supplier_cards c
+        JOIN business_operations o ON o.id=c.operation_id WHERE c.id=?''',
+        [cardId],
+      )).firstOrNull?['operation_uid']?.toString();
+      final physicalGroup = physicalInvoiceGroupId(selectedUid);
       return await db.rawQuery(
         '''
-      SELECT l.*,o.operation_type,selected.calendar_date,selected.request_status,
+      SELECT l.*,o.operation_type,c.calendar_date,c.request_status,
              p.purchase_price AS purchase_price_snapshot,
              $_calendarAmounts,
              s.phone AS supplier_phone,s.preferred_contact_method,
@@ -277,20 +337,21 @@ class CalendarRepository {
           OR (
             selected_operation.operation_uid NOT LIKE 'calendar-split-%'
             AND c_operation.operation_uid NOT LIKE 'calendar-split-%'
-            AND (
-              c_operation.updated_at=selected_operation.updated_at
-              OR c_operation.operation_type!=selected_operation.operation_type
-            )
           )
           OR (
-            selected_operation.operation_uid LIKE 'calendar-split-%'
-            AND c_operation.operation_uid LIKE 'calendar-split-%'
-            AND c_operation.updated_at=selected_operation.updated_at
+            selected_operation.operation_uid LIKE 'calendar-split-invoice-%'
+            AND c_operation.operation_uid LIKE ?
           )
+
         )
       ORDER BY l.warehouse_name_snapshot COLLATE NOCASE,l.product_name_snapshot COLLATE NOCASE
     ''',
-        [cardId],
+        [
+          cardId,
+          physicalGroup == null
+              ? ''
+              : 'calendar-split-invoice-$physicalGroup-%',
+        ],
       );
     });
   }
@@ -457,6 +518,456 @@ class CalendarRepository {
     });
   }
 
+  /// Detach selected quantities into a distinct, persistent paper-invoice
+  /// group. Original source-operation metadata remains on separate clones.
+  /// All IDs in [groupLineIds] must still constitute the visible group.
+  Future<int> splitSupplierInvoice({
+    required int supplierId,
+    required DateTime date,
+    required List<int> groupLineIds,
+    required Map<int, double> selectedDisplayQuantities,
+    Map<int, double>? expectedDisplayQuantities,
+    List<Map<String, Object?>>? expectedLines,
+  }) {
+    return _guard('Разделение накладной', () async {
+      final ids = groupLineIds.toSet();
+      final expectedRows = <int, Map<String, Object?>>{
+        for (final row in expectedLines ?? const <Map<String, Object?>>[])
+          if ((row['line_id'] ?? row['id']) is int)
+            (row['line_id'] ?? row['id']) as int: row,
+      };
+      if (ids.isEmpty ||
+          (expectedLines != null &&
+              (expectedLines.length != ids.length ||
+                  expectedRows.length != ids.length ||
+                  !expectedRows.keys.toSet().containsAll(ids))) ||
+          ids.length != groupLineIds.length ||
+          selectedDisplayQuantities.isEmpty ||
+          !ids.containsAll(selectedDisplayQuantities.keys) ||
+          (expectedDisplayQuantities != null &&
+              (expectedDisplayQuantities.length != ids.length ||
+                  !ids.containsAll(expectedDisplayQuantities.keys)))) {
+        throw StateError('Состав заявки изменился. Обновите календарь.');
+      }
+      final dateKey = _dateKey(date);
+      final db = await database.database;
+      return database.runTransaction(db, (txn) async {
+        final seed = (await txn.rawQuery(
+          '''
+          SELECT c.*,o.operation_uid
+          FROM business_operation_lines l JOIN business_operations o ON o.id=l.operation_id
+          JOIN business_operation_supplier_cards c ON c.operation_id=l.operation_id AND c.supplier_id=l.supplier_id
+          WHERE l.id=? AND c.supplier_id=? AND c.calendar_date=?
+          AND o.business_status='completed' AND o.operation_type IN ('order','purchase')
+          ''',
+          [groupLineIds.first, supplierId, dateKey],
+        )).firstOrNull;
+        if (seed == null) throw StateError('Заявка не найдена.');
+        final cards = await _cardsForGroup(txn, seed);
+        final rows = <Map<String, Object?>>[];
+        final operations = <int, Map<String, Object?>>{};
+        final sourceCards = <int, Map<String, Object?>>{};
+        for (final card in cards) {
+          final operationId = card['operation_id'] as int;
+          final operation = (await txn.query(
+            'business_operations',
+            where: 'id=?',
+            whereArgs: [operationId],
+          )).single;
+          if (operation['business_status'] != 'completed' ||
+              !{'order', 'purchase'}.contains(operation['operation_type'])) {
+            throw StateError(
+              'Заявка не является завершённым заказом или закупкой.',
+            );
+          }
+          operations[operationId] = operation;
+          sourceCards[operationId] = card;
+          final sourceRows = await txn.rawQuery(
+            '''
+              SELECT l.*,$_calendarAmounts,w.moysklad_id AS warehouse_moysklad_id_snapshot
+              FROM business_operation_lines l
+              LEFT JOIN custom_units cu ON cu.id=l.custom_unit_id_snapshot
+              LEFT JOIN warehouses w ON w.id=l.warehouse_id
+              WHERE l.operation_id=? AND l.supplier_id=? AND l.quantity>0
+              ''',
+            [operationId, supplierId],
+          );
+          // Historical siblings or unresolved receipt chains may not be split.
+          if (sourceRows.any(_protectedRequestLine))
+            throw StateError('Сначала проверьте результат приёмки.');
+          rows.addAll(sourceRows);
+        }
+        final currentIds = rows.map((row) => row['id'] as int).toSet();
+        if (currentIds.length != ids.length || !currentIds.containsAll(ids)) {
+          throw StateError('Состав заявки изменился. Обновите календарь.');
+        }
+        final selected = <int, Map<String, Object?>>{};
+        var hasRemainder = false;
+        final organizations = <String?>{};
+        final fallbackOrganization = (await txn.rawQuery(
+          '''
+          SELECT org.moysklad_id FROM suppliers s
+          LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
+          LEFT JOIN organizations org ON org.id=pm.organization_id WHERE s.id=?
+          ''',
+          [supplierId],
+        )).firstOrNull?['moysklad_id']?.toString();
+        for (final row in rows) {
+          final id = row['id'] as int;
+          if (expectedLines != null) {
+            final op = operations[row['operation_id']]!;
+            final card = sourceCards[row['operation_id']]!;
+            final fresh = <String, Object?>{
+              ...row,
+              'operation_uid': op['operation_uid'],
+              'operation_type': op['operation_type'],
+              'operation_payload_json': op['payload_json'],
+              'supplier_card_id': card['id'],
+              'supplier_calendar_date': card['calendar_date'],
+              'request_status': card['request_status'],
+              'organization_moysklad_id_snapshot':
+                  op['organization_moysklad_id_snapshot'],
+              'organization_moysklad_id': fallbackOrganization,
+            };
+            final expected = expectedRows[id]!;
+            for (final field in [
+              'operation_id',
+              'operation_uid',
+              'operation_type',
+              'operation_payload_json',
+              'supplier_card_id',
+              'supplier_calendar_date',
+              'request_status',
+              'product_id',
+              'product_moysklad_id_snapshot',
+              'product_name_snapshot',
+              'supplier_id',
+              'warehouse_id',
+              'warehouse_name_snapshot',
+              'warehouse_moysklad_id_snapshot',
+              'storage_location_name_snapshot',
+              'quantity',
+              'calendar_quantity',
+              'calendar_uom_name_snapshot',
+              'conversion_factor_snapshot',
+              'uom_name_snapshot',
+              'custom_uom_name_snapshot',
+              'organization_moysklad_id_snapshot',
+              'organization_moysklad_id',
+              'receipt_task_uid',
+              'receipt_moysklad_id',
+              'received_at',
+              'receipt_status',
+              'receipt_amount',
+              'receipt_quantity',
+              'receipt_use_base_unit',
+            ]) {
+              if (expected.containsKey(field) &&
+                  expected[field] != fresh[field]) {
+                throw StateError(
+                  'Состав заявки изменился. Обновите календарь.',
+                );
+              }
+            }
+          }
+          final totalDisplay = (row['calendar_quantity'] as num?)?.toDouble();
+          final totalBase = (row['quantity'] as num?)?.toDouble();
+          if (totalDisplay == null ||
+              !totalDisplay.isFinite ||
+              totalDisplay <= 0 ||
+              totalBase == null ||
+              !totalBase.isFinite ||
+              totalBase <= 0) {
+            throw StateError('Некорректное количество в заявке.');
+          }
+          if (expectedDisplayQuantities != null) {
+            final expected = expectedDisplayQuantities[id]!;
+            if (!expected.isFinite || !_sameQuantity(expected, totalDisplay))
+              throw StateError('Количество изменилось. Обновите календарь.');
+          }
+          final quantity = selectedDisplayQuantities[id];
+          if (quantity == null) {
+            hasRemainder = true;
+            continue;
+          }
+          if (!quantity.isFinite ||
+              quantity <= 0 ||
+              quantity > totalDisplay &&
+                  !_sameQuantity(quantity, totalDisplay)) {
+            throw ArgumentError('Некорректное количество для разделения.');
+          }
+          final complete = _sameQuantity(quantity, totalDisplay);
+          if (!complete) hasRemainder = true;
+          final ratio = complete ? 1.0 : quantity / totalDisplay;
+          final org =
+              operations[row['operation_id']]!['organization_moysklad_id_snapshot']
+                  ?.toString()
+                  .trim();
+          organizations.add(
+            org == null || org.isEmpty ? fallbackOrganization : org,
+          );
+          final moved = Map<String, Object?>.of(row)
+            ..remove('calendar_quantity')
+            ..remove('calendar_uom_name_snapshot')
+            ..remove('warehouse_moysklad_id_snapshot');
+          final remaining = <String, Object?>{};
+          if (!complete) {
+            final baseUnit = row['uom_name_snapshot']
+                ?.toString()
+                .trim()
+                .toLowerCase();
+            final displayUnit = row['calendar_uom_name_snapshot']
+                ?.toString()
+                .trim()
+                .toLowerCase();
+            if (displayUnit != baseUnit) {
+              final factor = (row['conversion_factor_snapshot'] as num?)
+                  ?.toDouble();
+              if (factor == null ||
+                  !factor.isFinite ||
+                  factor <= 0 ||
+                  !_sameQuantity(totalDisplay * factor, totalBase)) {
+                throw StateError(
+                  'Не удалось однозначно пересчитать количество в основные единицы.',
+                );
+              }
+            } else if (!_sameQuantity(totalDisplay, totalBase)) {
+              throw StateError(
+                'Не удалось однозначно пересчитать количество в основные единицы.',
+              );
+            }
+            final discrete = {
+              'шт',
+              'шт.',
+              'штука',
+              'штук',
+              'штуки',
+              'pcs',
+              'pc',
+              'piece',
+              'pieces',
+              'each',
+              'ед.',
+              'ед',
+            }.contains(baseUnit);
+            final integral = _sameQuantity(
+              totalBase,
+              totalBase.roundToDouble(),
+            );
+            final movedBase = totalBase * ratio;
+            if (discrete &&
+                integral &&
+                !_sameQuantity(movedBase, movedBase.roundToDouble())) {
+              throw StateError('Количество в штуках должно быть целым.');
+            }
+            // Preserve totals by subtracting the partition from originals,
+            // including actual receipt drafts and cent precision.
+            for (final field in [
+              'quantity',
+              'display_quantity',
+              'receipt_quantity',
+              'receipt_amount',
+            ]) {
+              final original = row[field];
+              if (original == null) continue;
+              final value = (original as num).toDouble();
+              if (!value.isFinite || value < 0)
+                throw StateError('Некорректный объём или сумма.');
+              double part;
+              double rest;
+              if (field == 'receipt_amount') {
+                final cents = (value * 100).round();
+                if (!_sameQuantity(cents / 100, value))
+                  throw StateError(
+                    'Сумма должна быть указана с точностью до копейки.',
+                  );
+                final partCents = (cents * ratio).round();
+                part = partCents / 100;
+                rest = (cents - partCents) / 100;
+              } else {
+                part = value * ratio;
+                if (discrete &&
+                    (field == 'quantity' || field == 'receipt_quantity') &&
+                    _sameQuantity(value, value.roundToDouble())) {
+                  if (!_sameQuantity(part, part.roundToDouble()))
+                    throw StateError('Количество в штуках должно быть целым.');
+                  part = part.roundToDouble();
+                }
+                rest = value - part;
+              }
+              if (field == 'quantity' && !(part > 0 && rest > 0))
+                throw StateError('Количество слишком мало для разделения.');
+              moved[field] = part;
+              remaining[field] = rest;
+            }
+          }
+          selected[id] = {
+            'full': complete,
+            'moved': moved,
+            'remaining': remaining,
+          };
+        }
+        if (!hasRemainder)
+          throw StateError(
+            'Оставьте хотя бы одну позицию или часть количества в исходной заявке.',
+          );
+        if (organizations.length != 1)
+          throw StateError(
+            'Позиции разных организаций нельзя объединять в одну накладную.',
+          );
+        final groupId = await _newPhysicalGroupId(txn);
+        Future<int> cloneFor(
+          String group,
+          int sourceId,
+          Map<int, int> destinations,
+        ) async {
+          final previous = destinations[sourceId];
+          if (previous != null) return previous;
+          final template = Map<String, Object?>.of(operations[sourceId]!)
+            ..remove('id');
+          final destination = await txn.insert('business_operations', {
+            ...template,
+            'operation_uid': 'calendar-split-invoice-$group-$sourceId',
+            'supplier_id': supplierId,
+            'calendar_date': dateKey,
+          });
+          destinations[sourceId] = destination;
+          await txn.insert('business_operation_supplier_cards', {
+            'operation_id': destination,
+            'supplier_id': supplierId,
+            'calendar_date': dateKey,
+            'request_status': sourceCards[sourceId]!['request_status'],
+          });
+          return destination;
+        }
+
+        final destinations = <int, int>{};
+        for (final entry in selected.entries) {
+          final row = entry.value['moved'] as Map<String, Object?>;
+          final sourceId = row['operation_id'] as int;
+          final destination = await cloneFor(groupId, sourceId, destinations);
+          final lineId = entry.key;
+          final full = entry.value['full'] as bool;
+          final changed = await txn.update(
+            'business_operation_lines',
+            full
+                ? {'operation_id': destination}
+                : entry.value['remaining'] as Map<String, Object?>,
+            where:
+                'id=? AND operation_id=? AND supplier_id=? AND $_unprotectedLine',
+            whereArgs: [lineId, sourceId, supplierId],
+          );
+          if (changed != 1)
+            throw StateError('Состав заявки изменился. Обновите календарь.');
+          if (!full) {
+            row.remove('id');
+            await txn.insert('business_operation_lines', {
+              ...row,
+              'operation_id': destination,
+            });
+          }
+        }
+        // An ordinary request after a first split must not absorb new same-day
+        // supplier orders. Keep the existing group ID on an already isolated
+        // invoice, otherwise isolate every residual row in a second group.
+        if (physicalInvoiceGroupId(seed['operation_uid']?.toString()) == null) {
+          final remainderGroup = await _newPhysicalGroupId(txn);
+          final remainderDestinations = <int, int>{};
+          for (final sourceRow in rows) {
+            final id = sourceRow['id'] as int;
+            if (selected[id]?['full'] == true) continue;
+            final sourceId = sourceRow['operation_id'] as int;
+            final destination = await cloneFor(
+              remainderGroup,
+              sourceId,
+              remainderDestinations,
+            );
+            final changed = await txn.update(
+              'business_operation_lines',
+              {'operation_id': destination},
+              where:
+                  'id=? AND operation_id=? AND supplier_id=? AND $_unprotectedLine',
+              whereArgs: [id, sourceId, supplierId],
+            );
+            if (changed != 1)
+              throw StateError('Состав заявки изменился. Обновите календарь.');
+          }
+        }
+        // Source operations and journal metadata remain intact. Remove only
+        // emptied supplier cards, never accepted history.
+        for (final sourceId in operations.keys) {
+          await txn.delete(
+            'business_operation_supplier_cards',
+            where: '''operation_id=? AND supplier_id=? AND NOT EXISTS (
+              SELECT 1 FROM business_operation_lines l WHERE l.operation_id=business_operation_supplier_cards.operation_id
+              AND l.supplier_id=business_operation_supplier_cards.supplier_id AND (l.quantity>0 OR l.received_at IS NOT NULL))''',
+            whereArgs: [sourceId, supplierId],
+          );
+        }
+        return destinations.values.first;
+      });
+    });
+  }
+
+  Future<String> _newPhysicalGroupId(Transaction txn, {int? initial}) async {
+    var groupId = initial ?? DateTime.now().microsecondsSinceEpoch;
+    while ((await txn.query(
+      'business_operations',
+      columns: ['id'],
+      where: 'operation_uid LIKE ?',
+      whereArgs: ['calendar-split-invoice-$groupId-%'],
+      limit: 1,
+    )).isNotEmpty) {
+      groupId++;
+    }
+    return groupId.toString();
+  }
+
+  Future<List<Map<String, Object?>>> _cardsForGroup(
+    Transaction txn,
+    Map<String, Object?> card,
+  ) {
+    final uid = card['operation_uid']?.toString();
+    final group = physicalInvoiceGroupId(uid);
+    if (group != null) {
+      return txn.rawQuery(
+        '''SELECT c.* FROM business_operation_supplier_cards c
+        JOIN business_operations o ON o.id=c.operation_id
+        WHERE c.supplier_id=? AND c.calendar_date=? AND o.operation_uid LIKE ?''',
+        [
+          card['supplier_id'],
+          card['calendar_date'],
+          'calendar-split-invoice-$group-%',
+        ],
+      );
+    }
+    if (uid?.startsWith('calendar-split-') == true) return Future.value([card]);
+    return txn.query(
+      'business_operation_supplier_cards',
+      where: _ordinaryGroup,
+      whereArgs: [card['supplier_id'], card['calendar_date']],
+    );
+  }
+
+  Future<void> _ensureNoPendingReceipt(
+    Transaction txn,
+    List<Map<String, Object?>> cards, {
+    bool includeReceived = false,
+  }) async {
+    for (final card in cards) {
+      final protected = await txn.query(
+        'business_operation_lines',
+        columns: ['id'],
+        where:
+            "operation_id=? AND supplier_id=? AND ${includeReceived ? '' : 'received_at IS NULL AND '}(receipt_task_uid IS NOT NULL OR receipt_moysklad_id IS NOT NULL OR receipt_status!='not_accepted'${includeReceived ? ' OR received_at IS NOT NULL' : ''})",
+        whereArgs: [card['operation_id'], card['supplier_id']],
+        limit: 1,
+      );
+      if (protected.isNotEmpty)
+        throw StateError('Сначала проверьте результат приёмки.');
+    }
+  }
+
   Future<int> splitSupplierRequestsByWarehouse({
     required int supplierId,
     required DateTime date,
@@ -471,6 +982,7 @@ class CalendarRepository {
           whereArgs: [supplierId, dateKey],
         );
         if (cards.isEmpty) throw StateError('Заявка не найдена.');
+        await _ensureNoPendingReceipt(txn, cards);
 
         final operationIds = cards
             .map((card) => card['operation_id'] as int)
@@ -658,14 +1170,13 @@ class CalendarRepository {
         if (selected.isEmpty) return;
         final card = selected.first;
         final supplierId = card['supplier_id'] as int;
-        final operationUid = card['operation_uid'] as String? ?? '';
-        final cards = operationUid.startsWith('calendar-split-')
-            ? [card]
-            : await txn.query(
-                'business_operation_supplier_cards',
-                where: _ordinaryGroup,
-                whereArgs: [supplierId, card['calendar_date']],
-              );
+        final cards = await _cardsForGroup(txn, card);
+        await _ensureNoPendingReceipt(
+          txn,
+          cards,
+          includeReceived:
+              physicalInvoiceGroupId(card['operation_uid']?.toString()) != null,
+        );
         final operationIds = cards
             .map((row) => row['operation_id'] as int)
             .toSet();
@@ -748,7 +1259,7 @@ class CalendarRepository {
         final placeholders = List.filled(uniqueIds.length, '?').join(',');
         final cards = await txn.rawQuery('''
           SELECT c.id,c.operation_id,c.supplier_id,c.calendar_date,
-                 o.operation_type,o.organization_moysklad_id_snapshot,
+                 o.operation_type,o.operation_uid,o.organization_moysklad_id_snapshot,
                  o.payment_method_id_snapshot
           FROM business_operation_supplier_cards c
           JOIN business_operations o ON o.id=c.operation_id
@@ -756,6 +1267,23 @@ class CalendarRepository {
           ''', uniqueIds);
         if (cards.length != uniqueIds.length) {
           throw StateError('Одна или несколько записей больше не существуют.');
+        }
+        if (cards.any(
+          (card) =>
+              physicalInvoiceGroupId(card['operation_uid']?.toString()) != null,
+        ))
+          throw StateError(
+            'Физические накладные нельзя объединять автоматически.',
+          );
+        for (final card in cards) {
+          final locked = await txn.query(
+            'business_operation_lines',
+            where: "operation_id=? AND supplier_id=? AND (receipt_task_uid IS NOT NULL OR receipt_moysklad_id IS NOT NULL OR received_at IS NOT NULL OR receipt_status!='not_accepted')",
+            whereArgs: [card['operation_id'], card['supplier_id']],
+            limit: 1,
+          );
+          if (locked.isNotEmpty)
+            throw StateError('Сначала проверьте результат приёмки.');
         }
         final supplierIds = cards.map((row) => row['supplier_id']).toSet();
         final dates = cards.map((row) => row['calendar_date']).toSet();
@@ -833,7 +1361,7 @@ class CalendarRepository {
       await database.runTransaction(db, (txn) async {
         final selected = await txn.rawQuery(
           '''
-        SELECT c.id,c.supplier_id,c.calendar_date,o.operation_uid
+        SELECT c.id,c.operation_id,c.supplier_id,c.calendar_date,o.operation_uid
         FROM business_operation_supplier_cards c
         JOIN business_operations o ON o.id=c.operation_id
         WHERE c.id=?
@@ -844,21 +1372,19 @@ class CalendarRepository {
         if (selected.isEmpty) return;
         final card = selected.first;
         final dateKey = _dateKey(date);
-        if ((card['operation_uid'] as String? ?? '').startsWith(
-          'calendar-split-',
-        )) {
+        final cards = await _cardsForGroup(txn, card);
+        await _ensureNoPendingReceipt(
+          txn,
+          cards,
+          includeReceived:
+              physicalInvoiceGroupId(card['operation_uid']?.toString()) != null,
+        );
+        for (final groupCard in cards) {
           await txn.update(
             'business_operation_supplier_cards',
             {'calendar_date': dateKey},
             where: 'id=?',
-            whereArgs: [cardId],
-          );
-        } else {
-          await txn.update(
-            'business_operation_supplier_cards',
-            {'calendar_date': dateKey},
-            where: _ordinaryGroup,
-            whereArgs: [card['supplier_id'], card['calendar_date']],
+            whereArgs: [groupCard['id']],
           );
         }
       });
@@ -874,7 +1400,7 @@ class CalendarRepository {
       await database.runTransaction(db, (txn) async {
         final selected = await txn.rawQuery(
           '''
-        SELECT c.id,c.supplier_id,c.calendar_date,o.operation_uid
+        SELECT c.id,c.operation_id,c.supplier_id,c.calendar_date,o.operation_uid
         FROM business_operation_supplier_cards c
         JOIN business_operations o ON o.id=c.operation_id
         WHERE c.id=?
@@ -884,21 +1410,19 @@ class CalendarRepository {
         );
         if (selected.isEmpty) return;
         final card = selected.first;
-        if ((card['operation_uid'] as String? ?? '').startsWith(
-          'calendar-split-',
-        )) {
+        final cards = await _cardsForGroup(txn, card);
+        await _ensureNoPendingReceipt(
+          txn,
+          cards,
+          includeReceived:
+              physicalInvoiceGroupId(card['operation_uid']?.toString()) != null,
+        );
+        for (final groupCard in cards) {
           await txn.update(
             'business_operation_supplier_cards',
             {'request_status': status},
             where: 'id=?',
-            whereArgs: [cardId],
-          );
-        } else {
-          await txn.update(
-            'business_operation_supplier_cards',
-            {'request_status': status},
-            where: _ordinaryGroup,
-            whereArgs: [card['supplier_id'], card['calendar_date']],
+            whereArgs: [groupCard['id']],
           );
         }
       });
@@ -926,7 +1450,7 @@ class CalendarRepository {
         final placeholders = List.filled(lineIds.length, '?').join(',');
         final rows = await txn.rawQuery('''
           SELECT l.id,l.operation_id,l.supplier_id,l.received_at,l.receipt_status,
-                 l.receipt_task_uid,c.id AS card_id,
+                 l.receipt_task_uid,l.receipt_moysklad_id,c.id AS card_id,
                  COALESCE(c.calendar_date,o.calendar_date) AS request_date,
                  c.request_status,o.operation_uid
           FROM business_operation_lines l
@@ -942,6 +1466,7 @@ class CalendarRepository {
               (row) =>
                   row['received_at'] != null ||
                   row['receipt_task_uid'] != null ||
+                  row['receipt_moysklad_id'] != null ||
                   row['receipt_status'] == 'accepted' ||
                   row['receipt_status'] == 'uncertain' ||
                   (sourceDate != null && row['request_date'] != sourceDate),
@@ -949,6 +1474,55 @@ class CalendarRepository {
           throw StateError(
             'Состав заявки или состояние приёмки изменились. Обновите календарь.',
           );
+        }
+        // An intentional subset edit must remain a new invoice group even
+        // if its date/supplier later reconverges with the original invoice.
+        final physicalTargets = <(String, int?, String?), String>{};
+        final reservedGroups = <String>{};
+        for (final row in rows) {
+          final group = physicalInvoiceGroupId(
+            row['operation_uid']?.toString(),
+          );
+          if (group == null) continue;
+          final key = (
+            group,
+            row['supplier_id'] as int?,
+            row['request_date'] as String?,
+          );
+          if (physicalTargets.containsKey(key)) continue;
+          final cards = await _cardsForGroup(txn, {
+            'id': row['card_id'],
+            'operation_id': row['operation_id'],
+            'supplier_id': row['supplier_id'],
+            'calendar_date': row['request_date'],
+            'operation_uid': row['operation_uid'],
+          });
+          if (cards.isEmpty)
+            throw StateError('Состав накладной изменился. Обновите календарь.');
+          final invoiceLines = <Map<String, Object?>>[];
+          for (final card in cards) {
+            invoiceLines.addAll(
+              await txn.query(
+                'business_operation_lines',
+                where: 'operation_id=? AND supplier_id=? AND quantity>0',
+                whereArgs: [card['operation_id'], card['supplier_id']],
+              ),
+            );
+          }
+          if (invoiceLines.any(_protectedRequestLine))
+            throw StateError('Сначала проверьте результат приёмки.');
+          var targetGroup = group;
+          if ((targetDate != null || supplierId != null) &&
+              invoiceLines.any((l) => !lineIds.contains(l['id']))) {
+            var candidate = DateTime.now().microsecondsSinceEpoch;
+            targetGroup = await _newPhysicalGroupId(txn, initial: candidate);
+            while (reservedGroups.contains(targetGroup)) {
+              candidate = int.parse(targetGroup) + 1;
+              targetGroup = await _newPhysicalGroupId(txn, initial: candidate);
+            }
+            reservedGroups.add(targetGroup);
+          }
+          physicalTargets[key] = targetGroup;
         }
         if (targetDate == null && supplierId == null) {
           final operationIds = rows
@@ -1016,7 +1590,20 @@ class CalendarRepository {
               )).firstOrNull;
             }
             final supplierChanged = supplierId != null;
-            if (!supplierChanged) {
+            final sourcePhysicalGroup = physicalInvoiceGroupId(
+              source['operation_uid']?.toString(),
+            );
+            final destinationPhysicalGroup = sourcePhysicalGroup == null
+                ? null
+                : physicalTargets[(
+                    sourcePhysicalGroup,
+                    oldSupplierId,
+                    oldDate,
+                  )];
+            final detachedPhysical =
+                sourcePhysicalGroup != null &&
+                destinationPhysicalGroup != sourcePhysicalGroup;
+            if (!supplierChanged && !detachedPhysical) {
               final total = await txn.rawQuery(
                 'SELECT COUNT(*) AS n FROM business_operation_lines '
                 'WHERE operation_id=?'
@@ -1044,7 +1631,8 @@ class CalendarRepository {
                 }
               }
             }
-            if (!supplierChanged ||
+            if (sourcePhysicalGroup != null ||
+                !supplierChanged ||
                 (destinationCard != null &&
                     (destinationCard['calendar_date'] != nextDate ||
                         destinationCard['request_status'] != 'not_sent'))) {
@@ -1059,8 +1647,9 @@ class CalendarRepository {
               );
               destinationOperationId = await txn.insert('business_operations', {
                 ...template,
-                'operation_uid':
-                    'calendar-${split ? 'split-' : ''}edit-$timestamp-$groupIndex',
+                'operation_uid': destinationPhysicalGroup != null
+                    ? 'calendar-split-invoice-$destinationPhysicalGroup-$timestamp$groupIndex'
+                    : 'calendar-${split ? 'split-' : ''}edit-$timestamp-$groupIndex',
                 'supplier_id': nextSupplierId,
                 'calendar_date': nextDate,
               });
@@ -1137,7 +1726,7 @@ class CalendarRepository {
           'receipt_amount': null,
           'receipt_use_base_unit': 0,
         },
-        where: 'id=? AND received_at IS NOT NULL',
+        where: "id=? AND received_at IS NOT NULL AND COALESCE(receipt_task_uid,'') NOT LIKE 'physical-invoice-%'",
         whereArgs: [lineId],
       );
       if (changed == 0)
@@ -1156,7 +1745,7 @@ class CalendarRepository {
       if (!{'not_accepted', 'uncertain', 'accepted'}.contains(status))
         throw ArgumentError.value(status);
       final db = await database.database;
-      await db.update(
+      final changed = await db.update(
         'business_operation_lines',
         {
           'receipt_status': status,
@@ -1167,9 +1756,13 @@ class CalendarRepository {
               ? DateTime.now().millisecondsSinceEpoch
               : null,
         },
-        where: 'id=?',
+        where: "id=? AND COALESCE(receipt_task_uid,'') NOT LIKE 'physical-invoice-%'",
         whereArgs: [lineId],
       );
+      if (changed != 1)
+        throw StateError(
+          'Строка не найдена или связана с физической накладной.',
+        );
     });
   }
 
@@ -1182,7 +1775,7 @@ class CalendarRepository {
       return await db.update(
         'business_operation_lines',
         {'received_at': (receivedAt ?? DateTime.now()).millisecondsSinceEpoch},
-        where: 'id IN ($placeholders) AND received_at IS NULL',
+        where: 'id IN ($placeholders) AND $_unprotectedLine',
         whereArgs: uniqueIds,
       );
     });
@@ -1194,7 +1787,7 @@ class CalendarRepository {
         'Calendar: delete line',
         (txn) => txn.delete(
           'business_operation_lines',
-          where: 'id=? AND received_at IS NULL AND receipt_task_uid IS NULL',
+          where: 'id=? AND $_unprotectedLine',
           whereArgs: [lineId],
         ),
       );

@@ -662,7 +662,7 @@ class MainActivity : FlutterActivity() {
             "warehouse_journal_entries", "warehouse_journal_events", "api_tasks",
             "api_task_attempts", "api_task_events", "api_queue_state",
             "journal_api_task_links", "warehouse_log"
-        )
+        ) + if (expectedSchemaVersion >= 19) listOf("supplier_invoice_steps") else emptyList()
         val missing = requiredTables.filter { table ->
             database.rawQuery(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",

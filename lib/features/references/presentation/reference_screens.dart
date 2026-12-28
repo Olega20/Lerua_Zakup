@@ -12,6 +12,8 @@ import '../../../core/formatting/display_format.dart';
 import '../../../core/widgets/app_menu_item.dart';
 
 import '../../connectivity/data/api_task_dispatcher.dart';
+import '../../connectivity/data/api_task_repository.dart'
+    show isPhysicalInvoiceTask;
 import '../../connectivity/domain/api_task.dart';
 import '../../warehouse_journal/data/warehouse_journal_repository.dart';
 import '../../warehouse_journal/presentation/warehouse_journal_screen.dart';
@@ -2366,12 +2368,22 @@ class _ApiTasksScreenState extends State<ApiTasksScreen> {
                             value: 'details',
                             child: Text('Детали и история'),
                           ),
-                          if (t.status == ApiTaskStatus.failed)
+                          if (t.status == ApiTaskStatus.failed &&
+                              !isPhysicalInvoiceTask(t.type))
                             const PopupMenuItem(
                               value: 'retry',
                               child: Text('Повторить вручную'),
                             ),
-                          if (t.status == ApiTaskStatus.uncertain) ...[
+                          if (isPhysicalInvoiceTask(t.type) &&
+                              (t.status == ApiTaskStatus.uncertain ||
+                                  t.status == ApiTaskStatus.failed ||
+                                  t.status == ApiTaskStatus.cancelled))
+                            const PopupMenuItem(
+                              enabled: false,
+                              child: Text('Проверить накладную в календаре'),
+                            ),
+                          if (t.status == ApiTaskStatus.uncertain &&
+                              !isPhysicalInvoiceTask(t.type)) ...[
                             const PopupMenuItem(
                               value: 'success',
                               child: Text('Подтвердить выполнение'),

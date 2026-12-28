@@ -29,6 +29,7 @@ class SupplierLinksPreview {
     List<SupplierLinkChange> changes,
     List<String> issues,
     this.unchangedCount,
+    this.alreadyAssignedCount,
     this._requests,
     this._fingerprint,
     this._plans,
@@ -37,6 +38,10 @@ class SupplierLinksPreview {
   final List<SupplierLinkChange> changes;
   final List<String> issues;
   final int unchangedCount;
+
+  /// Explicitly requested, resolved supplier already matches the master entry.
+  /// This is a subset of [unchangedCount]; no calendar lines are reassigned.
+  final int alreadyAssignedCount;
   int get eligibleLineCount =>
       changes.fold(0, (n, c) => n + c.eligibleLineCount);
   int get blockedLineCount => changes.fold(0, (n, c) => n + c.blockedLineCount);
@@ -317,6 +322,7 @@ class SupplierLinksService {
       }
     }
     final issues = [...initialIssues];
+    var alreadyAssigned = 0;
     final changes = <SupplierLinkChange>[];
     final plans = <_Plan>[];
     final fingerprints = <Object?>[];
@@ -334,12 +340,6 @@ class SupplierLinksService {
         if (p == null || p['name'] != r.productName) {
           throw const FormatException(
             'Не найден товар с указанными ID и названием.',
-          );
-        }
-        if ((p['old_id'] ?? '') != r.oldId ||
-            (p['old_name'] ?? '') != r.oldName) {
-          throw const FormatException(
-            'Текущий поставщик изменился после выгрузки. Выгрузите заново.',
           );
         }
         Map<String, Object?>? target;
@@ -368,6 +368,20 @@ class SupplierLinksService {
           }
           target = matches.single;
         }
+        // Resolve the requested supplier before accepting idempotent imports.
+        // Never reassign calendar rows for a product already at that exact supplier.
+        if (target != null && p['supplier_id'] == target['id']) {
+          unchanged++;
+          alreadyAssigned++;
+          continue;
+        }
+        if ((p['old_id'] ?? '') != r.oldId ||
+            (p['old_name'] ?? '') != r.oldName) {
+          final actual = p['old_name'] ?? 'Без поставщика';
+          throw FormatException(
+            'Товар «${p['name']}»: текущий поставщик «$actual» изменился после выгрузки. Выгрузите заново.',
+          );
+        }
         if (p['supplier_id'] == target?['id']) {
           unchanged++;
           continue;
@@ -379,7 +393,11 @@ class SupplierLinksService {
         for (final l
             in linesByProduct[p['id'] as int] ?? <Map<String, Object?>>[]) {
           String? reason;
-          if (l['received_at'] != null ||
+          if (l['operation_uid'].toString().startsWith(
+            'calendar-split-invoice-',
+          )) {
+            reason = 'Отдельная накладная — измените её товары вручную';
+          } else if (l['received_at'] != null ||
               l['receipt_status'] != 'not_accepted' ||
               l['receipt_task_uid'] != null ||
               l['receipt_moysklad_id'] != null) {
@@ -477,6 +495,7 @@ class SupplierLinksService {
       changes,
       issues,
       unchanged,
+      alreadyAssigned,
       List.unmodifiable(requests),
       jsonEncode([_today, fingerprints, issues]),
       plans,

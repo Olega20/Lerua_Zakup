@@ -1273,7 +1273,7 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
   test(
-    'sharing a split supplier card includes products from every warehouse',
+    'sharing a legacy split supplier card is isolated by its operation',
     () async {
       final database = AppDatabase(
         databaseFactory: databaseFactoryFfi,
@@ -1330,11 +1330,8 @@ void main() {
 
         final lines = await CalendarRepository(database: database)
             .linesForSupplierCard(cardIds.first);
-        expect(lines, hasLength(2));
-        expect(lines.map((line) => line['warehouse_name_snapshot']).toSet(), {
-          'Первый склад',
-          'Второй склад',
-        });
+        expect(lines, hasLength(1));
+        expect(lines.single['warehouse_id'], firstWarehouse);
       } finally {
         await database.close();
       }
@@ -1342,65 +1339,63 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
-  test(
-    'supplier request lines are limited to the selected calendar card',
-    () async {
-      final database = AppDatabase(
-        databaseFactory: databaseFactoryFfi,
-        databasePath: inMemoryDatabasePath,
-      );
-      try {
-        final db = await database.database;
-        final supplierId = await db.insert('suppliers', {
-          'moysklad_id': 'card-isolation-supplier',
-          'name': 'Card isolation supplier',
+  test('ordinary supplier card shares all same-supplier same-date requests regardless of timestamp', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      final supplierId = await db.insert('suppliers', {
+        'moysklad_id': 'card-isolation-supplier',
+        'name': 'Card isolation supplier',
+      });
+      final cardIds = <int>[];
+      for (var index = 0; index < 2; index++) {
+        final operationId = await db.insert('business_operations', {
+          'operation_uid': 'card-isolation-operation-$index',
+          'operation_type': 'purchase',
+          'business_status': 'completed',
+          'payload_json': '{}',
+          'calendar_date': '2026-12-18',
+          'created_at': index + 1,
+          'updated_at': index + 1,
         });
-        final cardIds = <int>[];
-        for (var index = 0; index < 2; index++) {
-          final operationId = await db.insert('business_operations', {
-            'operation_uid': 'card-isolation-operation-$index',
-            'operation_type': 'purchase',
-            'business_status': 'completed',
-            'payload_json': '{}',
-            'calendar_date': '2026-12-18',
-            'created_at': index + 1,
-            'updated_at': index + 1,
-          });
-          cardIds.add(
-            await db.insert('business_operation_supplier_cards', {
-              'operation_id': operationId,
-              'supplier_id': supplierId,
-              'calendar_date': '2026-12-18',
-              'request_status': 'not_sent',
-            }),
-          );
-          await db.insert('business_operation_lines', {
+        cardIds.add(
+          await db.insert('business_operation_supplier_cards', {
             'operation_id': operationId,
-            'product_moysklad_id_snapshot': 'card-isolation-product-$index',
-            'product_name_snapshot': 'Product $index',
-            'quantity': index + 1,
-            'uom_name_snapshot': 'pcs',
             'supplier_id': supplierId,
-            'supplier_name_snapshot': 'Card isolation supplier',
-          });
-        }
-
-        final repository = CalendarRepository(database: database);
-        final selectedLines = await repository.linesForSupplierCard(
-          cardIds.first,
+            'calendar_date': '2026-12-18',
+            'request_status': 'not_sent',
+          }),
         );
-        expect(selectedLines, hasLength(1));
-        expect(
-          selectedLines.single['product_moysklad_id_snapshot'],
-          'card-isolation-product-0',
-        );
-        expect(selectedLines.single['product_name_snapshot'], 'Product 0');
-      } finally {
-        await database.close();
+        await db.insert('business_operation_lines', {
+          'operation_id': operationId,
+          'product_moysklad_id_snapshot': 'card-isolation-product-$index',
+          'product_name_snapshot': 'Product $index',
+          'quantity': index + 1,
+          'uom_name_snapshot': 'pcs',
+          'supplier_id': supplierId,
+          'supplier_name_snapshot': 'Card isolation supplier',
+        });
       }
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+
+      final repository = CalendarRepository(database: database);
+      final selectedLines = await repository.linesForSupplierCard(
+        cardIds.first,
+      );
+      expect(selectedLines, hasLength(2));
+      expect(
+        selectedLines.map((l) => l['product_moysklad_id_snapshot']),
+        unorderedEquals([
+          'card-isolation-product-0',
+          'card-isolation-product-1',
+        ]),
+      );
+    } finally {
+      await database.close();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   test('splitting combines compatible source rows by warehouse, not storage location', () async {
     final database = AppDatabase(

@@ -10,6 +10,10 @@ void main() {
   final lines = [
     <String, Object?>{
       'id': 1,
+      'organization_moysklad_id_snapshot': 'org',
+      'supplier_moysklad_id': 'supplier',
+      'product_moysklad_id_snapshot': 'product1',
+      'warehouse_moysklad_id_snapshot': 'warehouse-b',
       'product_name_snapshot': 'Мука',
       'quantity': 3,
       'uom_name_snapshot': 'кг',
@@ -19,6 +23,10 @@ void main() {
     },
     <String, Object?>{
       'id': 2,
+      'organization_moysklad_id_snapshot': 'org',
+      'supplier_moysklad_id': 'supplier',
+      'product_moysklad_id_snapshot': 'product2',
+      'warehouse_moysklad_id_snapshot': 'warehouse-b',
       'product_name_snapshot': 'Сахар',
       'quantity': 4,
       'uom_name_snapshot': 'кг',
@@ -219,6 +227,107 @@ void main() {
             .onPressed,
         isNotNull,
       );
+    },
+  );
+
+  testWidgets(
+    'physical invoice previews primary and destination before confirming',
+    (tester) async {
+      List<Map<String, Object?>>? actual;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReceiveGoodsScreen(
+            lines: [
+              lines.first,
+              {
+                ...lines.last,
+                'warehouse_name_snapshot': 'Альфа',
+                'warehouse_moysklad_id_snapshot': 'warehouse-a',
+              },
+            ],
+            onConfirm: ({required items}) async {
+              actual = items;
+              return {'status': 'accepted'};
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Принять запись'));
+      await tester.pumpAndSettle();
+      expect(find.text('Приёмка: Альфа'), findsOneWidget);
+      expect(find.textContaining('Перемещение: Склад'), findsOneWidget);
+      expect(actual, isNull);
+      await tester.tap(find.text('Вернуться'));
+      await tester.pumpAndSettle();
+      expect(actual, isNull);
+      await tester.tap(find.text('Принять запись'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Принять'));
+      await tester.pumpAndSettle();
+      expect(
+        (actual!.first['line'] as Map)['warehouse_moysklad_id_snapshot'],
+        'warehouse-b',
+      );
+      expect(
+        (actual!.last['line'] as Map)['warehouse_moysklad_id_snapshot'],
+        'warehouse-a',
+      );
+    },
+  );
+  testWidgets(
+    'physical invoice rejects mixed organizations before any submission',
+    (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReceiveGoodsScreen(
+            lines: [
+              lines.first,
+              {...lines.last, 'organization_moysklad_id_snapshot': 'other'},
+            ],
+            onConfirm: ({required items}) async {
+              calls++;
+              return {'status': 'accepted'};
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Принять запись'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Принять'))
+            .onPressed,
+        isNull,
+      );
+      expect(calls, 0);
+    },
+  );
+
+  testWidgets(
+    'reopened rejected receipt preserves draft values but requires review again',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReceiveGoodsScreen(
+            lines: [
+              {...lines.first, 'receipt_quantity': 2.5, 'receipt_amount': 42.0},
+            ],
+            onConfirm: ({required items}) async => {'status': 'accepted'},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final keypad = tester.widget<QuantityKeyboard>(
+        find.byType(QuantityKeyboard),
+      );
+      expect(keypad.controller.text, '2.5');
+      await tester.tap(find.text('Принять запись'));
+      await tester.pumpAndSettle();
+      expect(find.text('Проверено: 0 из 1'), findsOneWidget);
+      expect(find.textContaining('42,00'), findsWidgets);
     },
   );
 }

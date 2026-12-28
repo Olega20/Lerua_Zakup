@@ -419,6 +419,7 @@ void main() {
       ]) {
         await old.execute('DROP INDEX ' + index);
       }
+      await old.execute('DROP TABLE supplier_invoice_steps');
       await old.execute('DELETE FROM schema_migrations');
       await old.insert('schema_migrations', {'version': 17, 'applied_at': 1});
       await old.execute('PRAGMA user_version=17');
@@ -439,14 +440,14 @@ void main() {
       final restored = await database.database;
       expect(
         (await restored.rawQuery('PRAGMA user_version')).single.values.single,
-        18,
+        AppDatabase.schemaVersion,
       );
       expect(
         (await restored.query(
           'schema_migrations',
           orderBy: 'version',
         )).map((row) => row['version']),
-        [17, 18],
+        [17, AppDatabase.schemaVersion],
       );
       expect(await restored.query('api_tasks'), isEmpty);
       expect(
@@ -463,6 +464,101 @@ void main() {
       expect(await restored.rawQuery('PRAGMA foreign_key_check'), isEmpty);
     },
   );
+
+  test(
+    'v18 backup restores to schema 19 with empty physical invoice journal',
+    () async {
+      final db = await database.database;
+      await seed(db);
+      await service.createBackup();
+      final uri = copies.keys.single;
+      final path = directory.path + '/v18.db';
+      await File(path).writeAsBytes(copies[uri]!);
+      final old = await databaseFactoryFfi.openDatabase(path);
+      await old.execute('DROP TABLE supplier_invoice_steps');
+      await old.execute('DELETE FROM schema_migrations');
+      await old.insert('schema_migrations', {'version': 18, 'applied_at': 1});
+      await old.execute('PRAGMA user_version=18');
+      await old.close();
+      copies[uri] = await File(path).readAsBytes();
+      selectedUri = uri;
+      await service.restoreSelectedBackup();
+      final restored = await database.database;
+      expect(
+        (await restored.rawQuery('PRAGMA user_version')).single.values.single,
+        19,
+      );
+      expect(await restored.query('supplier_invoice_steps'), isEmpty);
+      expect(await restored.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+    },
+  );
+  test(
+    'older snapshot cannot erase a known physical invoice document',
+    () async {
+      final db = await database.database;
+      await seed(db);
+      await service.createBackup();
+      selectedUri = copies.keys.single;
+      await db.insert('supplier_invoice_steps', {
+        'batch_uid': 'physical-invoice-known',
+        'step_index': 0,
+        'step_uid': 'physical-invoice-known',
+        'kind': 'supply',
+        'destination': 'A',
+        'external_code': 'LZ-SUP-known',
+        'request_json': '{}',
+        'state': 'succeeded',
+        'remote_id': 'remote-id',
+        'created_at': 1,
+        'updated_at': 2,
+      });
+      await expectLater(service.restoreSelectedBackup(), throwsStateError);
+      expect(
+        (await (await database.database).query('supplier_invoice_steps'))
+            .single['remote_id'],
+        'remote-id',
+      );
+    },
+  );
+  test('filtered backup preserves invoice journal but never executes outstanding planned steps', () async {
+    final db = await database.database;
+    await seed(db);
+    final batch = 'physical-invoice-restore';
+    for (var i = 0; i < 3; i++) {
+      await db.insert('supplier_invoice_steps', {
+        'batch_uid': batch,
+        'step_index': i,
+        'step_uid': i == 0 ? batch : '$batch-$i',
+        'kind': i == 0 ? 'supply' : 'move',
+        'destination': 'A$i',
+        'external_code': 'LZ-$i',
+        'request_json': '{}',
+        'state': i == 0
+            ? 'succeeded'
+            : i == 1
+            ? 'pending'
+            : 'planned',
+        'remote_id': i == 0 ? 'receipt-id' : null,
+        'created_at': 1,
+        'updated_at': 2,
+      });
+    }
+    await service.createBackup();
+    selectedUri = copies.keys.single;
+    await service.restoreSelectedBackup();
+    final restored = await database.database;
+    expect(await restored.query('api_tasks'), isEmpty);
+    expect((await restored.query('supplier_invoice_steps')).length, 3);
+    final queue = ApiTaskRepository(database: database);
+    await queue.recoverAfterProcessRestart();
+    final steps = await queue.invoiceSteps(batch);
+    expect(steps.map((s) => s['state']), [
+      'succeeded',
+      'uncertain',
+      'uncertain',
+    ]);
+    expect(await queue.claimNext(), isNull);
+  });
 
   test('cancelling picker leaves database and maintenance untouched', () async {
     final db = await database.database;

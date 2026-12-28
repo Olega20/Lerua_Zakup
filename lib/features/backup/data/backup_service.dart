@@ -301,7 +301,7 @@ class BackupService {
   Future<String> _createFilteredBackupSnapshot({
     String? inputPath,
     String? outputPath,
-    bool migrateV17 = false,
+    int? migrateFromVersion,
   }) async {
     // ATTACH reads the live database through SQLite's WAL snapshot semantics.
     // A forced FULL checkpoint here would contend with active writers.
@@ -331,7 +331,10 @@ class BackupService {
         final targetNames = (await txn.rawQuery(
           "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
         )).map((row) => row['name'] as String).toSet();
-        if (!setEquals(sourceNames, targetNames)) {
+        final expectedSourceNames = Set<String>.from(targetNames);
+        if (migrateFromVersion != null && migrateFromVersion < 19)
+          expectedSourceNames.remove('supplier_invoice_steps');
+        if (!setEquals(sourceNames, expectedSourceNames)) {
           throw const FormatException(
             'Набор таблиц резервной копии не совпадает с текущей схемой',
           );
@@ -346,7 +349,7 @@ class BackupService {
           );
         }
         await _preserveSequences(txn, sourceNames);
-        await _compareAttached(txn, migrateV17: migrateV17);
+        await _compareAttached(txn, migrateFromVersion: migrateFromVersion);
         await txn.execute('RELEASE copy_snapshot');
       } catch (_) {
         await txn.execute('ROLLBACK TO copy_snapshot');
@@ -728,7 +731,7 @@ class BackupService {
           .single
           .values
           .single;
-      if ((schemaVersion != 17 && schemaVersion != AppDatabase.schemaVersion) ||
+      if ((![17, 18, AppDatabase.schemaVersion].contains(schemaVersion)) ||
           migrationCount == 0 ||
           schemaVersion != userVersion) {
         throw FormatException(
@@ -736,6 +739,8 @@ class BackupService {
         );
       }
 
+      if (schemaVersion == 19 && !tableNames.contains('supplier_invoice_steps'))
+        throw const FormatException('Нет журнала физических накладных.');
       final unsupported = await check.rawQuery(
         "SELECT name FROM sqlite_master WHERE type IN ('view','trigger') "
         "OR (type='table' AND upper(sql) LIKE 'CREATE VIRTUAL TABLE%')",
@@ -756,6 +761,34 @@ class BackupService {
       return schemaVersion!;
     } finally {
       await check.close();
+    }
+  }
+
+  // Older backups must never erase known remote document identity or allow a
+  // receipt that this installation already sent to be generated again.
+  Future<void> _protectKnownInvoiceHistory(String stagingPath) async {
+    final live = await database.database;
+    final known = await live.query('supplier_invoice_steps');
+    if (known.isEmpty) return;
+    final staging = await _openValidationDatabase(stagingPath);
+    try {
+      final copied = await staging.query('supplier_invoice_steps');
+      final byUid = {for (final row in copied) row['step_uid']: row};
+      for (final row in known) {
+        final saved = byUid[row['step_uid']];
+        if (saved == null ||
+            saved['request_json'] != row['request_json'] ||
+            saved['external_code'] != row['external_code'] ||
+            (row['state'] == 'abandoned' && saved['state'] != 'abandoned') ||
+            (row['state'] == 'succeeded' &&
+                (saved['state'] != 'succeeded' ||
+                    saved['remote_id'] != row['remote_id'])))
+          throw StateError(
+            'Резервная копия старее известных приёмок. Восстановление заблокировано во избежание дублей.',
+          );
+      }
+    } finally {
+      await staging.close();
     }
   }
 
@@ -842,7 +875,7 @@ class BackupService {
 
   Future<void> _compareAttached(
     Database check, {
-    required bool migrateV17,
+    required int? migrateFromVersion,
   }) async {
     final names = (await check.rawQuery(
       "SELECT name FROM source.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata' ORDER BY name",
@@ -869,8 +902,9 @@ class BackupService {
             return 'typeof($col), $col COLLATE BINARY';
           })
           .join(',');
-      final targetFilter = migrateV17 && table == 'schema_migrations'
-          ? ' WHERE version <= 17'
+      final targetFilter =
+          migrateFromVersion != null && table == 'schema_migrations'
+          ? ' WHERE version <= $migrateFromVersion'
           : '';
       final sourceRows = 'SELECT $select FROM source.$quoted';
       final targetRows = 'SELECT $select FROM main.$quoted$targetFilter';
@@ -963,12 +997,15 @@ class BackupService {
       await _createFilteredBackupSnapshot(
         inputPath: temp.path,
         outputPath: stagingPath,
-        migrateV17: version == 17,
+        migrateFromVersion: version < AppDatabase.schemaVersion
+            ? version
+            : null,
       );
       var maintenanceStarted = false;
       try {
         await beforeRestore?.call();
         maintenanceStarted = beforeRestore != null;
+        await _protectKnownInvoiceHistory(stagingPath);
         // SAF folder grants are specific to this installation/device.
         await _preserveLocalBackupSettings(stagingPath);
         await database.replaceWithSnapshot(stagingPath);

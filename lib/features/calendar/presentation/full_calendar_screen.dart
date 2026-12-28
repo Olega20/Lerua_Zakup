@@ -20,6 +20,8 @@ import '../../../core/widgets/screen_notice.dart';
 
 import '../domain/calendar_date.dart';
 import '../domain/supplier_request_lines.dart';
+import '../domain/supplier_invoice_plan.dart';
+import 'supplier_invoice_split_dialog.dart';
 import '../data/calendar_repository.dart';
 
 class FullCalendarScreen extends StatefulWidget {
@@ -491,87 +493,308 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     }
   }
 
-  Future<void> _splitSupplierCard(Map<String, Object?> card) async {
+  Future<void> _splitSupplierCard(
+    Map<String, Object?> card,
+    List<Map<String, Object?>> lines,
+  ) async {
     final supplierId = card['supplier_id'] as int?;
     final date = DateTime.tryParse(
       card['supplier_calendar_date']?.toString() ?? '',
     );
-    if (supplierId == null || date == null) return;
-    final warehouseCount = card['warehouse_count'] as int? ?? 0;
-    if (warehouseCount < 2) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('В заявке должен быть минимум два склада.'),
-        ),
-      );
+    if (supplierId == null ||
+        date == null ||
+        lines.isEmpty ||
+        !lines.every(_canEditRequestLine))
       return;
-    }
-    final confirmed = await showDialog<bool>(
+    final selected = await showDialog<Map<int, double>>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Разбить заявку по складам?'),
-        content: Text(
-          'Товары будут распределены по складам. Тип операции, организация, исходные документы и статусы каждой части сохранятся.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Разбить'),
-          ),
-        ],
-      ),
+      builder: (_) => SupplierInvoiceSplitDialog(lines: lines),
     );
-    if (confirmed != true || !mounted) return;
+    if (selected == null || !mounted) return;
     try {
-      final count = await widget.repository.splitSupplierRequestsByWarehouse(
+      await widget.repository.splitSupplierInvoice(
         supplierId: supplierId,
         date: date,
+        groupLineIds: lines.map((l) => l['line_id'] as int).toList(),
+        selectedDisplayQuantities: selected,
+        expectedDisplayQuantities: {
+          for (final line in lines)
+            line['line_id'] as int: SupplierInvoiceSplitDialog.displayQuantity(
+              line,
+            ),
+        },
+        expectedLines: lines,
       );
+      if (!mounted) return;
+      setState(() {
+        _selectedLineIds.clear();
+        _selectedSupplierCardIds.clear();
+      });
       await _reloadOperations();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Создано отдельных заявок: $count')),
-      );
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Созданы две отдельные заявки для накладных. Ничего не отправлено.',
+            ),
+          ),
+        );
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось разбить заявку: $error')),
-      );
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось разделить заявку: $error')),
+        );
+    }
+  }
+
+  bool _isPhysicalInvoiceUid(Object? value) =>
+      value?.toString().startsWith('physical-invoice-') == true;
+  bool _isReceiptLocked(Map<String, Object?> line) =>
+      line['receipt_task_uid'] != null ||
+      line['receipt_status'] == 'uncertain' ||
+      line['receipt_status'] == 'accepted' ||
+      line['receipt_moysklad_id'] != null;
+  final Set<String> _invoiceActionRunning = {};
+
+  Future<void> _openInvoiceStatus(String uid) async {
+    final references = widget.referenceRepository;
+    if (references == null || !_invoiceActionRunning.add(uid)) return;
+    try {
+      while (mounted) {
+        final snapshot = await references.supplierInvoiceStatus(uid);
+        if (!mounted) return;
+        if (snapshot == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('План накладной не найден. Проверьте очередь API.'),
+            ),
+          );
+          return;
+        }
+        final steps = (snapshot['steps'] as List? ?? const [])
+            .whereType<Map>()
+            .toList();
+        final next = steps
+            .where((step) => step['state'] != 'succeeded')
+            .firstOrNull;
+        final state = next?['state']?.toString();
+        final action = await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            scrollable: true,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 16,
+            ),
+            title: const Text('Статус накладной'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Документы: ${snapshot['accepted_documents']} из ${snapshot['total_documents']}',
+                ),
+                const SizedBox(height: 8),
+                for (final step in steps) ...[
+                  Text(
+                    '${step['kind'] == 'supply' ? 'Приёмка' : 'Перемещение'}: ${step['destination'] ?? ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(switch (step['state']) {
+                    'succeeded' => 'Подтверждён',
+                    'failed' => 'Отклонён',
+                    'cancelled' => 'Не отправлен',
+                    'abandoned' => 'Отменён до создания',
+                    'uncertain' => 'Нужна сверка',
+                    'running' => 'Отправляется',
+                    'pending' => 'В очереди',
+                    _ => 'Ожидает предыдущий шаг',
+                  }),
+                  if (step['error_message'] != null ||
+                      step['error_code'] != null)
+                    Text(
+                      (step['error_message'] ?? step['error_code']).toString(),
+                      style: TextStyle(
+                        color: Theme.of(dialogContext).colorScheme.error,
+                        fontSize: 13,
+                      ),
+                    ),
+                  if (step['external_code']?.toString().isNotEmpty == true)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SelectableText(
+                            'Внешний код: ${step['external_code']}',
+                            style: Theme.of(dialogContext).textTheme.bodySmall,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Копировать внешний код',
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(
+                                text: step['external_code'].toString(),
+                              ),
+                            );
+                            if (dialogContext.mounted)
+                              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Внешний код скопирован'),
+                                ),
+                              );
+                          },
+                          icon: const Icon(Icons.copy, size: 18),
+                        ),
+                      ],
+                    ),
+                  if (step['remote_id'] != null)
+                    Text(
+                      'ID: ${step['remote_id']}',
+                      style: Theme.of(dialogContext).textTheme.bodySmall,
+                    ),
+                  const Divider(),
+                ],
+                if (state == 'uncertain')
+                  const Text(
+                    'Проверьте точный внешний код. Повторная отправка неопределённого документа запрещена.',
+                  ),
+                if (state == 'failed' || state == 'cancelled')
+                  const Text(
+                    'Созданные документы не будут повторяться. Можно повторить только этот неуспешный шаг.',
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, 'close'),
+                child: const Text('Закрыть'),
+              ),
+              if (state == 'pending' ||
+                  state == 'running' ||
+                  state == 'planned')
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(dialogContext, 'refresh'),
+                  child: const Text('Обновить статус'),
+                ),
+              if (state == 'uncertain')
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, 'reconcile'),
+                  child: const Text('Сверить в МС'),
+                ),
+              if (snapshot['can_abandon'] == true)
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(dialogContext, 'abandon'),
+                  child: const Text('Вернуть к редактированию'),
+                ),
+              if (state == 'failed' || state == 'cancelled')
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, 'retry'),
+                  child: const Text('Повторить шаг'),
+                ),
+            ],
+          ),
+        );
+        if (!mounted || action == null || action == 'close') break;
+        if (action == 'abandon') {
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: const Text('Вернуть накладную к редактированию?'),
+              content: const Text(
+                'По подтверждённым данным ни один документ не создан. Текущий план будет отменён, исходные позиции снова доступны для проверки.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('Отмена'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('Вернуть'),
+                ),
+              ],
+            ),
+          );
+          if (confirmed != true || !mounted) continue;
+          await references.abandonSupplierInvoice(uid);
+          if (mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Накладная возвращена к редактированию'),
+              ),
+            );
+          break;
+        } else if (action == 'retry') {
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: const Text('Повторить только этот шаг?'),
+              content: const Text(
+                'Приёмка и остальные подтверждённые документы не будут созданы повторно.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('Отмена'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('Повторить'),
+                ),
+              ],
+            ),
+          );
+          if (confirmed != true || !mounted) continue;
+          await references.retrySupplierInvoiceStep(uid);
+        } else if (action == 'reconcile') {
+          final result = await references.reconcileSupplierInvoiceStep(uid);
+          final message =
+              result['reconciliation_message'] ?? result['reconcile_message'];
+          if (message != null && mounted)
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(message.toString())));
+        }
+        if (!mounted) return;
+        await _reloadOperations();
+      }
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось проверить накладную: $error')),
+        );
+    } finally {
+      _invoiceActionRunning.remove(uid);
+      if (mounted) await _reloadOperations();
     }
   }
 
   Future<void> _openReceivingScreen(List<Map<String, Object?>> lines) async {
     final references = widget.referenceRepository;
     if (references == null || lines.isEmpty) return;
-    final eligible = useFirstAlphabeticalWarehouseForReceipt(
-      lines
-          .where(
-            (line) =>
-                (line['operation_type'] == 'purchase' ||
-                    line['operation_type'] == 'order') &&
-                line['receipt_status'] != 'accepted' &&
-                line['receipt_status'] != 'uncertain',
-          )
-          .map((line) => {...line, 'id': line['line_id']})
-          .toList(),
-    );
-    if (eligible.isEmpty) return;
-    if (eligible.any(
-      (line) => line['receipt_task_uid']?.toString().isNotEmpty == true,
-    )) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'По этой записи уже отправлялась приёмка. Сначала проверьте её результат в МойСклад.',
+    if (lines.any(_isReceiptLocked)) {
+      final uid = lines
+          .map((l) => l['receipt_task_uid'])
+          .where(_isPhysicalInvoiceUid)
+          .firstOrNull;
+      if (uid != null) {
+        await _openInvoiceStatus(uid.toString());
+        return;
+      }
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'По этой записи уже отправлялась приёмка. Проверьте её результат в очереди API.',
+            ),
           ),
-        ),
-      );
+        );
       return;
     }
+    final eligible = lines
+        .where(_canEditRequestLine)
+        .map((line) => {...line, 'id': line['line_id']})
+        .toList();
+    if (eligible.isEmpty) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReceiveGoodsScreen(
@@ -605,7 +828,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       line['received_at'] == null &&
       line['receipt_status'] != 'accepted' &&
       line['receipt_status'] != 'uncertain' &&
-      line['receipt_task_uid'] == null;
+      line['receipt_task_uid'] == null &&
+      line['receipt_moysklad_id'] == null;
 
   void _toggleLineSelection(int lineId) => setState(() {
     _selectedSupplierCardIds.clear();
@@ -863,8 +1087,12 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                     } else {
                       final operationUid =
                           line['operation_uid']?.toString() ?? '';
-                      final splitCardKey =
-                          operationUid.startsWith('calendar-split-')
+                      final physicalGroupId = physicalInvoiceGroupId(
+                        operationUid,
+                      );
+                      final splitCardKey = physicalGroupId != null
+                          ? ':invoice-$physicalGroupId'
+                          : operationUid.startsWith('calendar-split-')
                           ? ':${line['operation_id']}'
                           : '';
                       final cardKey =
@@ -1103,9 +1331,22 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       '',
                                 ) ??
                                 _selectedDate;
+                            final receiptLocked = supplierLines.any(
+                              _isReceiptLocked,
+                            );
+                            final physicalGroup = physicalInvoiceGroupId(
+                              card['operation_uid']?.toString(),
+                            );
+
+                            final physicalUids = supplierLines
+                                .map((l) => l['receipt_task_uid'])
+                                .where(_isPhysicalInvoiceUid)
+                                .map((v) => v.toString())
+                                .toSet();
                             final canReceive =
                                 hasSupplierCard &&
-                                supplierLines.any(_canEditRequestLine);
+                                !receiptLocked &&
+                                supplierLines.every(_canEditRequestLine);
                             final phone = card['supplier_phone']?.toString();
                             final canCall =
                                 phone != null && phone.trim().isNotEmpty;
@@ -1143,7 +1384,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   'not_confirmed' => Colors.amber,
                                   _ => Colors.red,
                                 };
-                            final statusControl = hasSupplierCard
+                            final statusControl =
+                                hasSupplierCard && !receiptLocked
                                 ? PopupMenuButton<String>(
                                     tooltip: 'Изменить статус заявки',
                                     onSelected: (value) =>
@@ -1224,11 +1466,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                           if (action == 'supplier')
                                             _openCalendarSupplier(card);
                                           if (action == 'split') {
-                                            _splitSupplierCard({
-                                              ...card,
-                                              'warehouse_count':
-                                                  warehouses.length,
-                                            });
+                                            _splitSupplierCard(
+                                              card,
+                                              supplierLines,
+                                            );
                                           }
                                           if (action == 'delete')
                                             _deleteSupplierCard(
@@ -1248,10 +1489,11 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                 'Позвонить поставщику',
                                               ),
                                             ),
-                                          const PopupMenuItem(
-                                            value: 'share',
-                                            child: Text('Поделиться заявкой'),
-                                          ),
+                                          if (!receiptLocked)
+                                            const PopupMenuItem(
+                                              value: 'share',
+                                              child: Text('Поделиться заявкой'),
+                                            ),
                                           if (canOpenSupplier)
                                             const PopupMenuItem(
                                               value: 'supplier',
@@ -1259,33 +1501,36 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                 'Карточка поставщика',
                                               ),
                                             ),
-                                          const PopupMenuItem(
-                                            value: 'select',
-                                            child: Text(
-                                              'Выбрать для объединения',
-                                            ),
-                                          ),
-                                          if (canReceive &&
-                                              warehouses.length > 1)
+                                          if (!receiptLocked &&
+                                              physicalGroup == null)
                                             const PopupMenuItem(
-                                              value: 'split',
+                                              value: 'select',
                                               child: Text(
-                                                'Разбить заявку по складам',
+                                                'Выбрать для объединения',
                                               ),
                                             ),
-                                          const PopupMenuItem(
-                                            value: 'delete',
-                                            child: Text(
-                                              'Удалить запись поставщика',
+                                          if (canReceive)
+                                            const PopupMenuItem(
+                                              value: 'split',
+                                              child: Text('Разделить заявку'),
                                             ),
-                                          ),
+                                          if (!receiptLocked)
+                                            const PopupMenuItem(
+                                              value: 'delete',
+                                              child: Text(
+                                                'Удалить запись поставщика',
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     const Icon(Icons.expand_more),
                                   ],
                                 ),
                                 title: GestureDetector(
-                                  onLongPress: hasSupplierCard
+                                  onLongPress:
+                                      hasSupplierCard &&
+                                          !receiptLocked &&
+                                          physicalGroup == null
                                       ? () => _toggleSupplierCardSelection(
                                           card['supplier_card_id'] as int,
                                         )
@@ -1293,6 +1538,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   child: Row(
                                     children: [
                                       if (hasSupplierCard &&
+                                          !receiptLocked &&
+                                          physicalGroup == null &&
                                           _selectedSupplierCardIds.isNotEmpty)
                                         Checkbox(
                                           value: _selectedSupplierCardIds
@@ -1344,6 +1591,30 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         ),
                                       ],
                                     ),
+                                    if (physicalGroup != null)
+                                      const Text(
+                                        'Отдельная накладная',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    if (receiptLocked)
+                                      Text(
+                                        physicalUids.isNotEmpty &&
+                                                supplierLines.any(
+                                                  (line) =>
+                                                      line['receipt_moysklad_id'] !=
+                                                      null,
+                                                )
+                                            ? 'Приёмка создана · перемещения не завершены'
+                                            : 'Приёмка в очереди или на сверке',
+                                        style: TextStyle(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .error,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                     if (statusControl != null) statusControl,
                                   ],
                                 ),
@@ -1363,6 +1634,34 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         ),
                                       ),
                                     ),
+                                  if (receiptLocked)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        0,
+                                        12,
+                                        8,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          for (final uid in physicalUids)
+                                            OutlinedButton.icon(
+                                              onPressed:
+                                                  widget.referenceRepository ==
+                                                      null
+                                                  ? null
+                                                  : () =>
+                                                        _openInvoiceStatus(uid),
+                                              icon: const Icon(Icons.sync),
+                                              label: const Text(
+                                                'Статус накладной',
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
                                       12,
@@ -1378,7 +1677,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                             key: ValueKey(
                                               'request-date-${card['supplier_card_id']}',
                                             ),
-                                            onPressed: hasSupplierCard
+                                            onPressed:
+                                                hasSupplierCard &&
+                                                    !receiptLocked
                                                 ? () => _changeSupplierCardDate(
                                                     card['supplier_card_id']
                                                         as int,
@@ -1452,7 +1753,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                                 line,
                                                               )
                                                         : null)
-                                                  : (_canEditRequestLine(
+                                                  : (!receiptLocked &&
+                                                            _canEditRequestLine(
                                                               line,
                                                             ) &&
                                                             !_editingLines
@@ -1463,7 +1765,10 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                               )
                                                         : null),
                                               onLongPress:
-                                                  _canEditRequestLine(line) &&
+                                                  !receiptLocked &&
+                                                      _canEditRequestLine(
+                                                        line,
+                                                      ) &&
                                                       !_editingLines
                                                   ? () => _toggleLineSelection(
                                                       line['line_id'] as int,
@@ -1509,6 +1814,7 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                                   ),
                                                   if (_selectedLineIds
                                                           .isEmpty &&
+                                                      !receiptLocked &&
                                                       _canEditRequestLine(line))
                                                     PopupMenuButton<String>(
                                                       tooltip:
@@ -1622,6 +1928,28 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 '${receivedGroup.value.length} принятых товаров',
                               ),
                               children: [
+                                if (_isPhysicalInvoiceUid(
+                                      receivedGroup
+                                          .value
+                                          .first['receipt_task_uid'],
+                                    ) &&
+                                    widget.referenceRepository != null)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 4,
+                                    ),
+                                    child: OutlinedButton.icon(
+                                      onPressed: () => _openInvoiceStatus(
+                                        receivedGroup
+                                            .value
+                                            .first['receipt_task_uid']
+                                            .toString(),
+                                      ),
+                                      icon: const Icon(Icons.receipt_long),
+                                      label: const Text('Статус накладной'),
+                                    ),
+                                  ),
                                 for (final line in receivedGroup.value)
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 8),
@@ -1643,13 +1971,19 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                       subtitle: Text(
                                         '${_operationLabel(line['operation_type'])} • ${_quantityLabel(line['calendar_quantity'] ?? line['display_quantity'] ?? line['quantity'], line['calendar_uom_name_snapshot'] ?? line['display_uom_name_snapshot'] ?? line['uom_name_snapshot'])}',
                                       ),
-                                      trailing: IconButton(
-                                        tooltip: 'Вернуть в непринятые',
-                                        icon: const Icon(Icons.undo),
-                                        onPressed: () => _restoreAcceptedLine(
-                                          line['line_id'] as int,
-                                        ),
-                                      ),
+                                      trailing:
+                                          _isPhysicalInvoiceUid(
+                                            line['receipt_task_uid'],
+                                          )
+                                          ? null
+                                          : IconButton(
+                                              tooltip: 'Вернуть в непринятые',
+                                              icon: const Icon(Icons.undo),
+                                              onPressed: () =>
+                                                  _restoreAcceptedLine(
+                                                    line['line_id'] as int,
+                                                  ),
+                                            ),
                                     ),
                                   ),
                               ],
@@ -2230,12 +2564,10 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
           : calculatedAmount;
       return TextEditingController(text: _formatMoney(initialAmount));
     });
-    quantityReviewed = widget.lines
-        .map((line) => line['receipt_quantity'] != null)
-        .toList();
-    amountReviewed = widget.lines
-        .map((line) => line['receipt_amount'] != null)
-        .toList();
+    // Saved values can be a previously rejected draft. Preserve the values,
+    // but require a new explicit review before any new physical invoice plan.
+    quantityReviewed = List.filled(widget.lines.length, false);
+    amountReviewed = List.filled(widget.lines.length, false);
     amountManuallyEdited = widget.lines
         .map((line) => line['receipt_amount'] != null)
         .toList();
@@ -2415,6 +2747,15 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       });
     }
     final unchecked = items.length - verified;
+    SupplierInvoicePreview? invoicePreview;
+    String? routeError;
+    if (invalid.isEmpty) {
+      try {
+        invoicePreview = previewSupplierInvoice(items);
+      } catch (error) {
+        routeError = error.toString();
+      }
+    }
     setState(() => confirming = true);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2435,13 +2776,19 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (unchecked > 0 || invalid.isNotEmpty) ...[
+              if (unchecked > 0 ||
+                  invalid.isNotEmpty ||
+                  routeError != null) ...[
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(8),
                   color: Theme.of(dialogContext).colorScheme.errorContainer,
                   child: Text(
-                    invalid.isNotEmpty ? 'Есть ошибки. Исправьте до приёмки.' : 'Есть непроверенные позиции. Сверьте количество и сумму.',
+                    routeError != null
+                        ? 'Нельзя создать накладную: $routeError'
+                        : invalid.isNotEmpty
+                        ? 'Есть ошибки. Исправьте до приёмки.'
+                        : 'Есть непроверенные позиции. Сверьте количество и сумму.',
                     style: TextStyle(
                       color: Theme.of(dialogContext)
                           .colorScheme
@@ -2460,6 +2807,45 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              if (invoicePreview != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Приёмка: ${invoicePreview.primaryWarehouseName}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                if (invoicePreview.movements.isNotEmpty) ...[
+                  Text(
+                    'Перемещения после приёмки: ${invoicePreview.movements.length}',
+                  ),
+                  for (final movement in invoicePreview.movements) ...[
+                    Text(
+                      'Перемещение: ${movement.destinationName} (${movement.lineCount} поз.)',
+                    ),
+                  ],
+                  ExpansionTile(
+                    dense: true,
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('Состав перемещений'),
+                    children: [
+                      for (final movement in invoicePreview.movements) ...[
+                        Text(
+                          movement.destinationName,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        for (final entry in movement.entries)
+                          ListTile(
+                            dense: true,
+                            title: Text(entry.productName),
+                            subtitle: Text(
+                              '${entry.quantity} ${entry.unit}',
+                              softWrap: true,
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
               const SizedBox(height: 4),
               Text('Проверено: $verified из ${widget.lines.length}'),
               Text('Заполнено: ${items.length}'),
@@ -2478,7 +2864,8 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
             child: const Text('Вернуться'),
           ),
           FilledButton(
-            onPressed: invalid.isEmpty
+            onPressed:
+                invalid.isEmpty && routeError == null && invoicePreview != null
                 ? () => Navigator.pop(dialogContext, true)
                 : null,
             child: const Text('Принять'),
@@ -2487,7 +2874,10 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
       ),
     );
     if (!mounted) return;
-    if (confirmed != true || invalid.isNotEmpty) {
+    if (confirmed != true ||
+        invalid.isNotEmpty ||
+        routeError != null ||
+        invoicePreview == null) {
       setState(() => confirming = false);
       if (invalid.isNotEmpty) {
         final index = invalid.first;
@@ -2508,14 +2898,15 @@ class _ReceiveGoodsScreenState extends State<ReceiveGoodsScreen> {
         'accepted' =>
           'Приёмка всей записи успешно создана в МойСклад (${result['accepted_documents']} документа/документов)',
         'uncertain' => 'Результат приёмки не определён. Проверьте МойСклад, повторно не отправляйте',
-        'partial' =>
-          'Приёмка выполнена частично. Проверьте документы и журнал склада',
+        'partial' => 'Приёмка создана, но не все перемещения подтверждены. Откройте статус накладной',
         'pending' => 'Запросы ещё обрабатываются. Повторно не отправляйте',
         _ => 'МойСклад отклонил создание приёмки. Проверьте журнал склада',
       };
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
-      if (status == 'accepted' || status == 'partial') {
+      if (result['batch_uid'] != null ||
+          status == 'accepted' ||
+          status == 'partial') {
         Navigator.pop(context);
       } else {
         setState(() => saving = false);
@@ -2938,8 +3329,12 @@ Map<String, List<Map<String, Object?>>> _groupReceivedLines(
 ) {
   final groups = <String, List<Map<String, Object?>>>{};
   for (final line in lines) {
+    final uid = line['receipt_task_uid']?.toString() ?? '';
+    final physical = uid.startsWith('physical-invoice-')
+        ? uid
+        : physicalInvoiceGroupId(line['operation_uid']?.toString());
     final key =
-        '${line['supplier_id'] ?? 'none'}:${line['supplier_name_snapshot'] ?? 'Без контрагента'}';
+        '${line['supplier_id'] ?? 'none'}:${line['supplier_name_snapshot'] ?? 'Без контрагента'}:${physical ?? ''}';
     groups.putIfAbsent(key, () => []).add(line);
   }
   return groups;

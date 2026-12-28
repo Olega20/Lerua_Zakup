@@ -4,6 +4,10 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 
 import '../../../core/storage/app_database.dart';
 import '../domain/api_task.dart';
+import '../../calendar/domain/supplier_invoice_plan.dart';
+
+bool isPhysicalInvoiceTask(Object? type) =>
+    type == 'physicalInvoiceSupply' || type == 'physicalInvoiceMove';
 
 /// Durable task storage for one global FIFO dispatcher and multiple logical queues.
 /// Credentials and Authorization headers must never be included in request data.
@@ -90,7 +94,8 @@ class ApiTaskRepository {
         '''
         SELECT t.* FROM api_tasks t
         WHERE t.status IN ('pending', 'retry_wait')
-          AND t.attempts_count < ?
+          AND (t.attempts_count < ? OR t.task_type IN ('physicalInvoiceSupply','physicalInvoiceMove'))
+          AND (t.task_type NOT IN ('physicalInvoiceSupply','physicalInvoiceMove') OR EXISTS(SELECT 1 FROM supplier_invoice_steps i WHERE i.step_uid=t.task_uid AND i.state='pending' AND NOT EXISTS(SELECT 1 FROM supplier_invoice_steps prior WHERE prior.batch_uid=i.batch_uid AND prior.step_index<i.step_index AND prior.state NOT IN ('succeeded','abandoned'))))
           AND (t.next_attempt_at IS NULL OR t.next_attempt_at <= ?)
           AND NOT EXISTS (
             SELECT 1 FROM api_queue_state q
@@ -134,6 +139,14 @@ class ApiTaskRepository {
         'message': 'Начата попытка $attempt',
         'created_at': now,
       });
+      if (isPhysicalInvoiceTask(row['task_type'])) {
+        await txn.update(
+          'supplier_invoice_steps',
+          {'state': 'running', 'updated_at': now},
+          where: 'step_uid=?',
+          whereArgs: [row['task_uid']],
+        );
+      }
       final claimed = (await txn.query(
         'api_tasks',
         where: 'id = ?',
@@ -154,6 +167,7 @@ class ApiTaskRepository {
     String? safeErrorMessage,
     DateTime? nextAttemptAt,
     DateTime Function()? clock,
+    Future<bool> Function()? stillAuthorized,
   }) async {
     if (status == ApiTaskStatus.running || status == ApiTaskStatus.pending) {
       throw ArgumentError.value(
@@ -184,6 +198,8 @@ class ApiTaskRepository {
           rows.single['attempts_count'] != attemptNumber) {
         throw StateError('API task attempt is no longer active');
       }
+      if (stillAuthorized != null && !await stillAuthorized())
+        throw StateError('Token changed before invoice result commit');
       final stored = ApiTask.storeStatus(effectiveStatus);
       await _applyReceipt(
         txn,
@@ -261,17 +277,29 @@ class ApiTaskRepository {
         });
         await _trimWarehouseLog(txn);
       }
+      if (stillAuthorized != null && !await stillAuthorized())
+        throw StateError('Token changed during invoice result commit');
     });
   }
 
   // Calendar state and task outcome must commit together, even with no UI waiter.
-  static Future<void> _applyReceipt(
+  Future<void> _applyReceipt(
     sqflite.Transaction txn,
     Map<String, Object?> task,
     String state,
     int now, {
     String? documentId,
   }) async {
+    if (isPhysicalInvoiceTask(task['task_type'])) {
+      await _applyInvoiceStep(
+        txn,
+        task['task_uid'].toString(),
+        state,
+        now,
+        documentId: documentId,
+      );
+      return;
+    }
     if (task['task_type'] != 'supplyReceipt') return;
     final accepted = state == 'succeeded';
     final release = state == 'failed' || state == 'cancelled';
@@ -296,11 +324,11 @@ class ApiTaskRepository {
 
   // Backups deliberately omit executable requests. Recreate only a non-runnable
   // reconciliation record for each unresolved receipt, including legacy backups.
-  static Future<void> _recoverReceipts(sqflite.Transaction txn, int now) async {
+  Future<void> _recoverReceipts(sqflite.Transaction txn, int now) async {
     final pending = await txn.rawQuery("""
  SELECT DISTINCT l.receipt_task_uid AS uid,t.status AS state
  FROM business_operation_lines l LEFT JOIN api_tasks t ON t.task_uid=l.receipt_task_uid
- WHERE l.received_at IS NULL AND l.receipt_task_uid IS NOT NULL
+ WHERE l.received_at IS NULL AND l.receipt_task_uid IS NOT NULL AND l.receipt_task_uid NOT LIKE 'physical-invoice-%'
  """);
     for (final row in pending) {
       final uid = row['uid'];
@@ -323,6 +351,447 @@ class ApiTaskRepository {
         now,
       );
     }
+  }
+
+  Future<void> enqueueSupplierInvoicePlan({
+    required sqflite.Transaction txn,
+    required String batchUid,
+    required List<SupplierInvoiceStep> steps,
+    required List<SupplierInvoiceEntry> entries,
+    required int now,
+  }) async {
+    if (steps.isEmpty || steps.first.uid != batchUid)
+      throw ArgumentError('Invalid physical invoice plan');
+    for (var i = 0; i < steps.length; i++) {
+      final step = steps[i];
+      await txn.insert('supplier_invoice_steps', {
+        'batch_uid': batchUid,
+        'step_index': i,
+        'step_uid': step.uid,
+        'kind': step.kind,
+        'destination': step.destination,
+        'external_code': step.externalCode,
+        'request_json': jsonEncode({
+          'method': 'POST',
+          'path': step.path,
+          'body': step.body,
+          if (i == 0)
+            'invoice_lines': [
+              for (final e in entries)
+                {
+                  'line_id': e.lineId,
+                  'product_id': e.productId,
+                  'product_name': e.productName,
+                  'destination_id': e.destinationId,
+                  'destination_name': e.destinationName,
+                  'quantity': e.quantity,
+                  'unit': e.unit,
+                  'amount_cents': e.amountCents,
+                  'use_base_unit': e.useBaseUnit,
+                },
+            ],
+        }),
+        'state': i == 0 ? 'pending' : 'planned',
+        'created_at': now,
+        'updated_at': now,
+      });
+    }
+    await _queueInvoiceStep(
+      txn,
+      (await txn.query(
+        'supplier_invoice_steps',
+        where: 'step_uid=?',
+        whereArgs: [batchUid],
+      )).single,
+      now,
+    );
+  }
+
+  Future<void> _queueInvoiceStep(
+    sqflite.Transaction txn,
+    Map<String, Object?> step,
+    int now,
+  ) async {
+    final uid = step['step_uid'] as String;
+    await enqueue(
+      uid: uid,
+      type: step['kind'] == 'supply'
+          ? 'physicalInvoiceSupply'
+          : 'physicalInvoiceMove',
+      logicalQueue: 'documents:physicalInvoice',
+      request: Map<String, Object?>.from(
+        jsonDecode(step['request_json'] as String) as Map,
+      ),
+      transaction: txn,
+      clock: () => DateTime.fromMillisecondsSinceEpoch(now),
+    );
+    await txn.update(
+      'supplier_invoice_steps',
+      {'state': 'pending', 'updated_at': now},
+      where: 'step_uid=?',
+      whereArgs: [uid],
+    );
+  }
+
+  Future<void> _applyInvoiceStep(
+    sqflite.Transaction txn,
+    String uid,
+    String state,
+    int now, {
+    String? documentId,
+  }) async {
+    final rows = await txn.query(
+      'supplier_invoice_steps',
+      where: 'step_uid=?',
+      whereArgs: [uid],
+    );
+    if (rows.isEmpty) throw StateError('Invoice step missing');
+    final step = rows.single;
+    final batch = step['batch_uid'] as String;
+    if (step['state'] == 'succeeded' || step['state'] == 'abandoned') return;
+    if (state == 'succeeded' && (documentId == null || documentId.isEmpty))
+      state = 'uncertain';
+    await txn.update(
+      'supplier_invoice_steps',
+      {
+        'state': state,
+        'updated_at': now,
+        if (state == 'succeeded') 'remote_id': documentId,
+      },
+      where: 'step_uid=?',
+      whereArgs: [uid],
+    );
+    if (state == 'succeeded') {
+      if (step['kind'] == 'supply')
+        await txn.update(
+          'business_operation_lines',
+          {'receipt_moysklad_id': documentId},
+          where: 'receipt_task_uid=? AND received_at IS NULL',
+          whereArgs: [batch],
+        );
+      final remaining = await txn.query(
+        'supplier_invoice_steps',
+        where: "batch_uid=? AND state NOT IN ('succeeded','abandoned')",
+        whereArgs: [batch],
+        orderBy: 'step_index',
+      );
+      if (remaining.isEmpty) {
+        await txn.update(
+          'business_operation_lines',
+          {'receipt_status': 'accepted', 'received_at': now},
+          where: 'receipt_task_uid=? AND received_at IS NULL',
+          whereArgs: [batch],
+        );
+      } else if (remaining.first['state'] == 'planned') {
+        await _queueInvoiceStep(txn, remaining.first, now);
+        await txn.update(
+          'business_operation_lines',
+          {'receipt_status': 'not_accepted'},
+          where: 'receipt_task_uid=? AND received_at IS NULL',
+          whereArgs: [batch],
+        );
+      }
+    } else if (state == 'uncertain' ||
+        state == 'failed' ||
+        state == 'cancelled') {
+      await txn.update(
+        'business_operation_lines',
+        {'receipt_status': 'uncertain'},
+        where: 'receipt_task_uid=? AND received_at IS NULL',
+        whereArgs: [batch],
+      );
+    }
+  }
+
+  Future<void> _recoverInvoiceSteps(sqflite.Transaction txn, int now) async {
+    final batches = await txn.rawQuery(
+      "SELECT DISTINCT batch_uid FROM supplier_invoice_steps WHERE state NOT IN ('succeeded','abandoned')",
+    );
+    for (final batch in batches) {
+      final step = (await txn.query(
+        'supplier_invoice_steps',
+        where: "batch_uid=? AND state NOT IN ('succeeded','abandoned')",
+        whereArgs: [batch['batch_uid']],
+        orderBy: 'step_index',
+        limit: 1,
+      )).single;
+      final task = (await txn.query(
+        'api_tasks',
+        where: 'task_uid=?',
+        whereArgs: [step['step_uid']],
+        limit: 1,
+      )).firstOrNull;
+      // A filtered backup intentionally has no tasks. Nothing may be replayed
+      // merely because an old plan described it as not yet sent.
+      if (task == null) {
+        // Missing executable queue means backup/cleanup. Every subsequent
+        // unconfirmed step may also have executed after the snapshot.
+        await txn.update(
+          'supplier_invoice_steps',
+          {'state': 'uncertain', 'updated_at': now},
+          where: "batch_uid=? AND state NOT IN ('succeeded','abandoned')",
+          whereArgs: [batch['batch_uid']],
+        );
+        await txn.update(
+          'business_operation_lines',
+          {'receipt_status': 'uncertain'},
+          where: 'receipt_task_uid=? AND received_at IS NULL',
+          whereArgs: [batch['batch_uid']],
+        );
+      } else if (task['status'] == 'uncertain' ||
+          step['state'] == 'running' ||
+          step['state'] == 'planned' ||
+          task['status'] == 'succeeded') {
+        await _applyInvoiceStep(
+          txn,
+          step['step_uid'] as String,
+          'uncertain',
+          now,
+        );
+      }
+    }
+  }
+
+  Future<List<Map<String, Object?>>> invoiceSteps(String batchUid) async =>
+      await (await _db).query(
+        'supplier_invoice_steps',
+        where: 'batch_uid=?',
+        whereArgs: [batchUid],
+        orderBy: 'step_index',
+      );
+  Future<Map<String, Object?>?> supplierInvoiceStatus(String batchUid) async {
+    final db = await _db;
+    final steps = await invoiceSteps(batchUid);
+    if (steps.isEmpty) return null;
+    final done = steps.where((s) => s['state'] == 'succeeded').length;
+    final current = steps
+        .where((s) => s['state'] != 'succeeded' && s['state'] != 'abandoned')
+        .firstOrNull;
+    final state = current?['state'];
+    final status = steps.every((s) => s['state'] == 'abandoned')
+        ? 'abandoned'
+        : current == null
+        ? 'accepted'
+        : state == 'uncertain'
+        ? 'uncertain'
+        : state == 'failed' || state == 'cancelled'
+        ? (done > 0 ? 'partial' : 'failed')
+        : 'pending';
+    final errors = await db.rawQuery(
+      '''SELECT t.task_uid,a.safe_error_code,a.safe_error_message FROM api_tasks t JOIN api_task_attempts a ON a.task_id=t.id AND a.attempt_number=t.attempts_count WHERE t.task_uid IN (SELECT step_uid FROM supplier_invoice_steps WHERE batch_uid=?)''',
+      [batchUid],
+    );
+    final errorByUid = {for (final row in errors) row['task_uid']: row};
+    final canAbandon = await _canAbandonInvoice(db, batchUid, steps);
+    final lines = await db.rawQuery(
+      'SELECT COUNT(*) AS n FROM business_operation_lines WHERE receipt_task_uid=?',
+      [batchUid],
+    );
+    return {
+      'status': status,
+      'batch_uid': batchUid,
+      'can_abandon': canAbandon,
+      'accepted_documents': done,
+      'total_documents': steps.length,
+      'line_count': lines.single['n'],
+      'steps': [
+        for (final s in steps)
+          {
+            'uid': s['step_uid'],
+            'kind': s['kind'],
+            'destination': s['destination'],
+            'state': s['state'],
+            'external_code': s['external_code'],
+            'remote_id': s['remote_id'],
+            'error_code': errorByUid[s['step_uid']]?['safe_error_code'],
+            'error_message': errorByUid[s['step_uid']]?['safe_error_message'],
+          },
+      ],
+    };
+  }
+
+  Future<bool> _canAbandonInvoice(
+    sqflite.DatabaseExecutor db,
+    String batchUid,
+    List<Map<String, Object?>> steps,
+  ) async {
+    if (steps.isEmpty ||
+        steps.first['step_index'] != 0 ||
+        steps.first['kind'] != 'supply' ||
+        steps.first['step_uid'] != batchUid ||
+        !['failed', 'cancelled'].contains(steps.first['state']) ||
+        steps.any((s) => s['remote_id'] != null) ||
+        steps.skip(1).any((s) => s['state'] != 'planned'))
+      return false;
+    final tasks = await db.rawQuery(
+      'SELECT * FROM api_tasks WHERE task_uid IN (SELECT step_uid FROM supplier_invoice_steps WHERE batch_uid=?)',
+      [batchUid],
+    );
+    if (tasks.length != 1 ||
+        tasks.single['task_uid'] != batchUid ||
+        tasks.single['task_type'] != 'physicalInvoiceSupply' ||
+        tasks.single['status'] != steps.first['state'])
+      return false;
+    final task = tasks.single;
+    final attempts = await db.query(
+      'api_task_attempts',
+      where: 'task_id=?',
+      whereArgs: [task['id']],
+    );
+    if (attempts.length != task['attempts_count'] ||
+        (task['status'] == 'failed' && attempts.isEmpty) ||
+        attempts.any(
+          (a) =>
+              a['outcome'] != 'failed' ||
+              (![400, 401, 403, 404, 422].contains(a['http_status_code']) &&
+                  ![
+                    'UNSUPPORTED_REQUEST',
+                    'TOKEN_CHANGED_BEFORE_IO',
+                  ].contains(a['safe_error_code'])),
+        ))
+      return false;
+    final lines = await db.query(
+      'business_operation_lines',
+      where: 'receipt_task_uid=?',
+      whereArgs: [batchUid],
+    );
+    return lines.isNotEmpty &&
+        !lines.any(
+          (l) =>
+              l['received_at'] != null ||
+              l['receipt_moysklad_id'] != null ||
+              l['receipt_status'] == 'accepted',
+        );
+  }
+
+  Future<void> abandonSupplierInvoice(String batchUid) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _database.runTransaction(await _db, (txn) async {
+      final steps = await txn.query(
+        'supplier_invoice_steps',
+        where: 'batch_uid=?',
+        whereArgs: [batchUid],
+        orderBy: 'step_index',
+      );
+      if (!await _canAbandonInvoice(txn, batchUid, steps))
+        throw StateError(
+          'Отказ возможен только после точно не созданной приёмки.',
+        );
+      await txn.update(
+        'supplier_invoice_steps',
+        {'state': 'abandoned', 'updated_at': now},
+        where: 'batch_uid=?',
+        whereArgs: [batchUid],
+      );
+      await txn.update(
+        'business_operation_lines',
+        {'receipt_task_uid': null, 'receipt_status': 'not_accepted'},
+        where: 'receipt_task_uid=? AND received_at IS NULL AND receipt_moysklad_id IS NULL',
+        whereArgs: [batchUid],
+      );
+      final task = (await txn.query(
+        'api_tasks',
+        where: 'task_uid=?',
+        whereArgs: [batchUid],
+      )).single;
+      await txn.insert('api_task_events', {
+        'task_id': task['id'],
+        'event_type': 'invoice_abandoned',
+        'to_state': task['status'],
+        'message': 'Подтверждённое отсутствие приёмки: накладная отменена, строки разблокированы.',
+        'created_at': now,
+      });
+    });
+  }
+
+  Future<void> retrySupplierInvoiceStep(String batchUid) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _database.runTransaction(await _db, (txn) async {
+      final current = (await txn.query(
+        'supplier_invoice_steps',
+        where: "batch_uid=? AND state NOT IN ('succeeded','abandoned')",
+        whereArgs: [batchUid],
+        orderBy: 'step_index',
+        limit: 1,
+      )).firstOrNull;
+      if (current == null ||
+          !['failed', 'cancelled'].contains(current['state']))
+        throw StateError(
+          'Повтор возможен только для точно не выполненного шага.',
+        );
+      final task = (await txn.query(
+        'api_tasks',
+        where: "task_uid=? AND status IN ('failed','cancelled')",
+        whereArgs: [current['step_uid']],
+      )).firstOrNull;
+      if (task == null)
+        throw StateError(
+          'Нет подтверждённого результата задачи. Сначала сверка.',
+        );
+      await txn.update(
+        'api_tasks',
+        {
+          'status': 'pending',
+          'next_attempt_at': null,
+          'finished_at': null,
+          'updated_at': now,
+        },
+        where: 'id=?',
+        whereArgs: [task['id']],
+      );
+      await txn.update(
+        'supplier_invoice_steps',
+        {'state': 'pending', 'updated_at': now},
+        where: 'step_uid=?',
+        whereArgs: [current['step_uid']],
+      );
+      await txn.update(
+        'business_operation_lines',
+        {'receipt_status': 'not_accepted'},
+        where: 'receipt_task_uid=? AND received_at IS NULL',
+        whereArgs: [batchUid],
+      );
+    });
+  }
+
+  Future<void> confirmReconciledInvoiceStep(
+    String batchUid,
+    String uid,
+    String documentId, {
+    Future<bool> Function()? stillAuthorized,
+  }) async {
+    if (documentId.isEmpty) throw ArgumentError('Missing remote id');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _database.runTransaction(await _db, (txn) async {
+      final current = (await txn.query(
+        'supplier_invoice_steps',
+        where: "batch_uid=? AND state NOT IN ('succeeded','abandoned')",
+        whereArgs: [batchUid],
+        orderBy: 'step_index',
+        limit: 1,
+      )).firstOrNull;
+      if (current == null ||
+          current['step_uid'] != uid ||
+          current['state'] != 'uncertain')
+        throw StateError('Шаг изменился во время сверки.');
+      if (stillAuthorized != null && !await stillAuthorized())
+        throw StateError('Access Token изменён во время сверки.');
+      await _applyInvoiceStep(
+        txn,
+        uid,
+        'succeeded',
+        now,
+        documentId: documentId,
+      );
+      await txn.update(
+        'api_tasks',
+        {'status': 'succeeded', 'finished_at': now, 'updated_at': now},
+        where: "task_uid=? AND status='uncertain'",
+        whereArgs: [uid],
+      );
+      if (stillAuthorized != null && !await stillAuthorized())
+        throw StateError('Access Token изменён во время сверки.');
+    });
   }
 
   Future<void> pauseQueue(
@@ -530,6 +999,7 @@ class ApiTaskRepository {
         await _trimWarehouseLog(txn);
       }
       await _recoverReceipts(txn, now);
+      await _recoverInvoiceSteps(txn, now);
       if (activeTasks.isNotEmpty) {
         await txn.insert('api_queue_state', {
           'logical_queue': '__all__',
@@ -719,7 +1189,8 @@ class ApiTaskRepository {
         );
       }
       final old = rows.single;
-      if (old['task_type'] == 'supplyReceipt')
+      if (old['task_type'] == 'supplyReceipt' ||
+          isPhysicalInvoiceTask(old['task_type']))
         throw StateError('Повторная приёмка доступна только через календарь.');
       final uid = '${old['task_uid']}:manual:$now';
       final sequenceRows = await txn.rawQuery(
@@ -784,6 +1255,10 @@ class ApiTaskRepository {
       if (rows.isEmpty) {
         throw StateError('Задача не находится в неопределённом состоянии');
       }
+      if (isPhysicalInvoiceTask(rows.single['task_type']))
+        throw StateError(
+          'Для накладной используйте точную сверку по внешнему коду.',
+        );
       final next = confirmedSucceeded ? 'succeeded' : 'failed';
       await _applyReceipt(txn, rows.single, next, now);
       await txn.update(
@@ -851,6 +1326,10 @@ class ApiTaskRepository {
         throw StateError(
           'Сначала завершите приёмки или подтвердите их результат в менеджере API.',
         );
+      if ((await txn.rawQuery(
+        "SELECT 1 FROM supplier_invoice_steps WHERE state NOT IN ('succeeded','abandoned') LIMIT 1",
+      )).isNotEmpty)
+        throw StateError('Нельзя удалить очередь незавершённой накладной.');
       final countRows = await txn.rawQuery(
         'SELECT COUNT(*) AS count FROM api_tasks',
       );

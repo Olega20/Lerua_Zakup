@@ -17,7 +17,7 @@ class SqliteActivitySnapshot {
 }
 
 class AppDatabase {
-  static const schemaVersion = 18;
+  static const schemaVersion = 19;
   AppDatabase({this.databaseFactory, this.databasePath});
   final sqflite.DatabaseFactory? databaseFactory;
   final String? databasePath;
@@ -484,6 +484,15 @@ class AppDatabase {
               'applied_at': DateTime.now().millisecondsSinceEpoch,
             });
           }
+          if (oldVersion < 19) {
+            await db.execute(
+              '''CREATE TABLE supplier_invoice_steps(batch_uid TEXT NOT NULL,step_index INTEGER NOT NULL CHECK(step_index>=0),step_uid TEXT NOT NULL UNIQUE,kind TEXT NOT NULL CHECK(kind IN ('supply','move')),destination TEXT NOT NULL,external_code TEXT NOT NULL UNIQUE,request_json TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('planned','pending','running','succeeded','failed','uncertain','cancelled','abandoned')),remote_id TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(batch_uid,step_index))''',
+            );
+            await db.insert('schema_migrations', {
+              'version': 19,
+              'applied_at': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
         },
       ),
     );
@@ -735,6 +744,7 @@ class AppDatabase {
     '''CREATE TABLE warehouse_journal_events(id INTEGER PRIMARY KEY AUTOINCREMENT, journal_entry_id INTEGER NOT NULL REFERENCES warehouse_journal_entries(id) ON DELETE CASCADE, event_type TEXT NOT NULL, from_state TEXT, to_state TEXT, level TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL, details_json TEXT, created_at INTEGER NOT NULL)''',
     '''CREATE TABLE api_tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, task_uid TEXT NOT NULL UNIQUE, task_type TEXT NOT NULL, logical_queue TEXT NOT NULL, status TEXT NOT NULL, fifo_sequence INTEGER NOT NULL, request_json TEXT, response_json TEXT, attempts_count INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER, started_at INTEGER, finished_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)''',
     'CREATE INDEX api_tasks_dispatch_idx ON api_tasks(status,fifo_sequence)',
+    '''CREATE TABLE supplier_invoice_steps(batch_uid TEXT NOT NULL,step_index INTEGER NOT NULL CHECK(step_index>=0),step_uid TEXT NOT NULL UNIQUE,kind TEXT NOT NULL CHECK(kind IN ('supply','move')),destination TEXT NOT NULL,external_code TEXT NOT NULL UNIQUE,request_json TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('planned','pending','running','succeeded','failed','uncertain','cancelled','abandoned')),remote_id TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(batch_uid,step_index))''',
     '''CREATE TABLE api_task_attempts(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES api_tasks(id) ON DELETE CASCADE, attempt_number INTEGER NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, http_status_code INTEGER, outcome TEXT NOT NULL, safe_error_code TEXT, safe_error_message TEXT, response_excerpt TEXT, UNIQUE(task_id,attempt_number))''',
     '''CREATE TABLE api_task_events(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES api_tasks(id) ON DELETE CASCADE, event_type TEXT NOT NULL, from_state TEXT, to_state TEXT, message TEXT NOT NULL, created_at INTEGER NOT NULL)''',
     '''CREATE TABLE api_queue_state(logical_queue TEXT PRIMARY KEY, is_paused INTEGER NOT NULL DEFAULT 0, pause_reason TEXT, requires_resume_confirmation INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)''',

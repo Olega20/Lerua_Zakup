@@ -44,12 +44,12 @@ void main() {
       expect(foreignKeyViolations, isEmpty);
 
       final schemaVersion = await db.rawQuery('PRAGMA user_version');
-      expect(schemaVersion.single.values.single, 18);
+      expect(schemaVersion.single.values.single, AppDatabase.schemaVersion);
 
       final migration = await db.query(
         'schema_migrations',
         where: 'version = ?',
-        whereArgs: [18],
+        whereArgs: [AppDatabase.schemaVersion],
       );
       expect(migration, hasLength(1));
     },

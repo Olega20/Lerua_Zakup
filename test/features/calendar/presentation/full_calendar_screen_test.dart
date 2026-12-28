@@ -27,6 +27,56 @@ class _QuickReferences extends Fake implements ReferenceDataRepository {
   ];
 }
 
+class _InvoiceReferences extends Fake implements ReferenceDataRepository {
+  _InvoiceReferences({this.canAbandon = false});
+  final bool canAbandon;
+  var reconciles = 0;
+  var abandons = 0;
+  @override
+  Future<void> abandonSupplierInvoice(String batchUid) async {
+    abandons++;
+  }
+
+  Map<String, Object?> get snapshot => {
+    'status': canAbandon ? 'failed' : 'partial',
+    'can_abandon': canAbandon,
+    'accepted_documents': canAbandon ? 0 : 1,
+    'total_documents': 2,
+    'steps': [
+      {
+        'uid': 'physical-invoice-test',
+        'kind': 'supply',
+        'destination': 'Альфа',
+        'state': canAbandon ? 'failed' : 'succeeded',
+        if (!canAbandon) 'remote_id': 'receipt-id',
+        'external_code': 'LZ-SUP-test',
+        if (canAbandon) 'error_message': 'Недопустимое количество',
+      },
+      {
+        'uid': 'physical-invoice-test-move-1',
+        'kind': 'move',
+        'destination': 'Бета',
+        'state': canAbandon ? 'planned' : 'uncertain',
+        'external_code': 'LZ-MOVE-test',
+      },
+    ],
+  };
+  @override
+  Future<Map<String, Object?>?> supplierInvoiceStatus(String batchUid) async =>
+      snapshot;
+  @override
+  Future<Map<String, Object?>> reconcileSupplierInvoiceStep(
+    String batchUid,
+  ) async {
+    reconciles++;
+    return {
+      ...snapshot,
+      'reconcile_message':
+          'Документ пока не найден; повторная отправка запрещена.',
+    };
+  }
+}
+
 class _QuickCalendar extends _EmptyCalendarRepository {
   List<Map<String, Object?>>? saved;
 
@@ -315,6 +365,9 @@ void main() {
             lines: [
               {
                 'id': 42,
+                'organization_moysklad_id_snapshot': 'org',
+                'supplier_moysklad_id': 'supplier',
+                'product_moysklad_id_snapshot': 'product-42',
                 'organization_name': 'ООО Организация',
                 'supplier_name_snapshot': 'Поставщик',
                 'product_name_snapshot': 'Крепёж',
@@ -330,6 +383,9 @@ void main() {
               },
               {
                 'id': 43,
+                'organization_moysklad_id_snapshot': 'org',
+                'supplier_moysklad_id': 'supplier',
+                'product_moysklad_id_snapshot': 'product-43',
                 'organization_name': 'ООО Организация',
                 'supplier_name_snapshot': 'Поставщик',
                 'product_name_snapshot': 'Саморезы',
@@ -987,6 +1043,184 @@ void main() {
       expect(find.text('Способ один'), findsOneWidget);
       expect(find.text('Способ два'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'physical invoice clones share one visible card, separate physical groups stay separate',
+    (tester) async {
+      Map<String, Object?> row(int id, String uid, String product) => {
+        'operation_id': id,
+        'operation_uid': uid,
+        'operation_type': 'order',
+        'calendar_date': '2026-11-19',
+        'supplier_card_id': id,
+        'supplier_calendar_date': '2026-11-19',
+        'request_status': 'confirmed',
+        'line_id': id,
+        'receipt_status': 'not_accepted',
+        'product_name_snapshot': product,
+        'product_moysklad_id_snapshot': 'p$id',
+        'quantity': 3,
+        'calendar_quantity': 3,
+        'uom_name_snapshot': 'кг',
+        'calendar_uom_name_snapshot': 'кг',
+        'supplier_id': 7,
+        'supplier_name_snapshot': 'Поставщик',
+        'warehouse_id': 1,
+        'warehouse_name_snapshot': 'Склад',
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            now: now,
+            repository: _LinesCalendarRepository([
+              row(1, 'calendar-split-invoice-111-1', 'Мука'),
+              row(2, 'calendar-split-invoice-111-2', 'Сахар'),
+              row(3, 'calendar-split-invoice-222-3', 'Масло'),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Поставщик'), findsNWidgets(2));
+      expect(find.text('Отдельная накладная'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'partially completed invoice shows recovery and no new acceptance or split action',
+    (tester) async {
+      final references = _InvoiceReferences();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            now: now,
+            referenceRepository: references,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 1,
+                'operation_uid': 'op',
+                'operation_type': 'order',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 1,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'confirmed',
+                'line_id': 1,
+                'receipt_status': 'uncertain',
+                'receipt_task_uid': 'physical-invoice-test',
+                'receipt_moysklad_id': 'receipt-id',
+                'product_name_snapshot': 'Мука',
+                'product_moysklad_id_snapshot': 'flour',
+                'quantity': 3,
+                'calendar_quantity': 3,
+                'uom_name_snapshot': 'кг',
+                'calendar_uom_name_snapshot': 'кг',
+                'supplier_id': 7,
+                'supplier_name_snapshot': 'Поставщик',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Склад',
+              },
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Приёмка создана · перемещения не завершены'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Действия с записью'));
+      await tester.pumpAndSettle();
+      expect(find.text('Разделить заявку'), findsNothing);
+      expect(find.text('Удалить запись поставщика'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      final tile = find.byKey(const PageStorageKey('request-7:2026-11-19'));
+      await tester.ensureVisible(tile);
+      await tester.tap(
+        find
+            .descendant(of: tile, matching: find.byIcon(Icons.expand_more))
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Принять запись'), findsNothing);
+      await tester.ensureVisible(find.text('Статус накладной'));
+      await tester.tap(find.text('Статус накладной'));
+      await tester.pumpAndSettle();
+      expect(find.text('Приёмка: Альфа'), findsOneWidget);
+      expect(find.text('Перемещение: Бета'), findsOneWidget);
+      expect(find.text('Повторить шаг'), findsNothing);
+      expect(find.text('Сверить в МС'), findsOneWidget);
+      expect(find.byTooltip('Копировать внешний код'), findsNWidgets(2));
+      expect(find.text('Вернуть к редактированию'), findsNothing);
+    },
+  );
+  testWidgets(
+    'definitely rejected first supply can return to editing only after explicit confirmation',
+    (tester) async {
+      final references = _InvoiceReferences(canAbandon: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            now: now,
+            referenceRepository: references,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 1,
+                'operation_uid': 'op',
+                'operation_type': 'order',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 1,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'confirmed',
+                'line_id': 1,
+                'receipt_status': 'uncertain',
+                'receipt_task_uid': 'physical-invoice-test',
+                'product_name_snapshot': 'Мука',
+                'product_moysklad_id_snapshot': 'flour',
+                'quantity': 3,
+                'calendar_quantity': 3,
+                'uom_name_snapshot': 'кг',
+                'calendar_uom_name_snapshot': 'кг',
+                'supplier_id': 7,
+                'supplier_name_snapshot': 'Поставщик',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Склад',
+              },
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Приёмка в очереди или на сверке'), findsOneWidget);
+      await tester.tap(find.byTooltip('Действия с записью'));
+      await tester.pumpAndSettle();
+      expect(find.text('Разделить заявку'), findsNothing);
+      expect(find.text('Удалить запись поставщика'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      final tile = find.byKey(const PageStorageKey('request-7:2026-11-19'));
+      await tester.ensureVisible(tile);
+      await tester.tap(
+        find
+            .descendant(of: tile, matching: find.byIcon(Icons.expand_more))
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Принять запись'), findsNothing);
+      await tester.ensureVisible(find.text('Статус накладной'));
+      await tester.tap(find.text('Статус накладной'));
+      await tester.pumpAndSettle();
+      expect(find.text('Недопустимое количество'), findsOneWidget);
+      expect(find.text('Вернуть к редактированию'), findsOneWidget);
+      await tester.ensureVisible(find.text('Вернуть к редактированию'));
+      await tester.tap(find.text('Вернуть к редактированию'));
+      await tester.pumpAndSettle();
+      expect(references.abandons, 0);
+      await tester.tap(find.text('Вернуть'));
+      await tester.pumpAndSettle();
+      expect(references.abandons, 1);
     },
   );
 }

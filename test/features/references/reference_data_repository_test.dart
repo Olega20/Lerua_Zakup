@@ -27,6 +27,14 @@ class _TokenStore implements SecureTokenStore {
 class _ReceiptTransport
     implements MoySkladHttpTransport, MoySkladHttpWriteTransport {
   final List<Map<String, Object?>> bodies = [];
+  final List<Map<String, Object?>> documents = [];
+  final List<String> paths = [];
+  int? failPost;
+  int failureStatus = 400;
+  bool storeFailedDocument = false;
+  bool omitReadback = false;
+  bool duplicateReadback = false;
+  bool mismatchReadback = false;
 
   @override
   Future<MoySkladHttpResponse> get(
@@ -34,10 +42,25 @@ class _ReceiptTransport
     required Map<String, String> headers,
     required Duration connectionTimeout,
     required Duration responseTimeout,
-  }) async => const MoySkladHttpResponse(
-    statusCode: 200,
-    body: '{"rows":[],"meta":{"size":0}}',
-  );
+  }) async {
+    final filter = uri.queryParameters['filter'];
+    final rows = omitReadback
+        ? <Map<String, Object?>>[]
+        : documents
+              .where((d) => filter == 'externalCode=${d['externalCode']}')
+              .toList();
+    if (duplicateReadback && rows.isNotEmpty)
+      rows.add({...rows.first, 'id': 'duplicate'});
+    if (mismatchReadback && rows.isNotEmpty)
+      rows[0] = {...rows[0], 'applicable': false};
+    return MoySkladHttpResponse(
+      statusCode: 200,
+      body: jsonEncode({
+        'rows': rows,
+        'meta': {'size': rows.length},
+      }),
+    );
+  }
 
   @override
   Future<MoySkladHttpResponse> post(
@@ -48,6 +71,13 @@ class _ReceiptTransport
     required Duration responseTimeout,
   }) async {
     bodies.add(Map<String, Object?>.from(body as Map));
+    paths.add(uri.path);
+    final doc = {...bodies.last, 'id': 'supply-${bodies.length}'};
+    if (failPost == bodies.length) {
+      if (storeFailedDocument) documents.add(doc);
+      return MoySkladHttpResponse(statusCode: failureStatus, body: '{}');
+    }
+    documents.add(doc);
     return MoySkladHttpResponse(
       statusCode: 201,
       body: jsonEncode({
@@ -520,7 +550,7 @@ void main() {
             'warehouse_name_snapshot': 'Склад 1',
             'supplier_id': supplierId,
             'supplier_name_snapshot': 'Поставщик приёмки',
-            'conversion_factor_snapshot': 1.0,
+            'conversion_factor_snapshot': index == 0 ? 12.0 : 10.0,
           }),
         );
       }
@@ -550,6 +580,7 @@ void main() {
                   'product_moysklad_id_snapshot': 'product-receipt',
                   'product_kind_snapshot': 'product',
                   'warehouse_moysklad_id_snapshot': 'w-1',
+                  'warehouse_name_snapshot': 'Склад 1',
                   'conversion_factor_snapshot': index == 0 ? 12.0 : 10.0,
                   'product_name_snapshot': 'Товар приёмки $index',
                 },

@@ -8,6 +8,9 @@ import '../../../core/storage/app_database.dart';
 import '../../connectivity/domain/api_task.dart';
 import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../../connectivity/data/api_task_dispatcher.dart';
+import '../../calendar/domain/supplier_invoice_plan.dart';
+import '../../calendar/data/calendar_repository.dart'
+    show physicalInvoiceGroupId;
 import '../../connectivity/domain/api_task_execution_exception.dart';
 import '../../warehouse_log/data/warehouse_log_repository.dart';
 import '../../warehouse_log/domain/warehouse_log_entry.dart';
@@ -2073,12 +2076,14 @@ class ReferenceDataRepository {
     await database.trackOperation(
       'Receipt: update receipt_use_base_unit line=$lineId',
       () async {
-        await (await _db).update(
+        final changed = await (await _db).update(
           'business_operation_lines',
           {'receipt_use_base_unit': useBaseUnit ? 1 : 0},
-          where: 'id=?',
+          where: "id=? AND receipt_task_uid IS NULL AND received_at IS NULL AND receipt_moysklad_id IS NULL AND receipt_status='not_accepted'",
           whereArgs: [lineId],
         );
+        if (changed != 1)
+          throw StateError('Строка уже отправлена или заблокирована.');
       },
     );
   }
@@ -2086,221 +2091,203 @@ class ReferenceDataRepository {
   Future<Map<String, Object?>> createSupplierReceipts({
     required List<Map<String, Object?>> items,
   }) async {
-    if (items.isEmpty) throw ArgumentError('Нет позиций для приёмки.');
+    final preview = previewSupplierInvoice(items);
     final db = await _db;
-    final prepared = <Map<String, Object?>>[];
-    for (final item in items) {
-      final line = item['line'];
-      if (line is! Map) throw ArgumentError('Некорректная позиция приёмки.');
-      final quantityValue = item['displayQuantity'];
-      final amountValue = item['totalAmount'];
-      final amountCentsValue = item['totalAmountCents'];
-      final displayQuantity = (quantityValue as num?)?.toDouble();
-      final totalAmountCents = amountCentsValue is int
-          ? amountCentsValue
-          : _parseReceiptAmountCents(amountValue);
-      final lineId = (line['id'] ?? line['line_id']) as int?;
-      final organizationId =
-          (line['organization_moysklad_id_snapshot'] ??
-                  line['organization_moysklad_id'])
-              ?.toString();
-      final supplierId = line['supplier_moysklad_id']?.toString();
-      final productId = line['product_moysklad_id_snapshot']?.toString();
-      final warehouseId = line['warehouse_moysklad_id_snapshot']?.toString();
-      final kind = line['product_kind_snapshot']?.toString() ?? 'product';
-      if (lineId == null ||
-          organizationId == null ||
-          organizationId.isEmpty ||
-          supplierId == null ||
-          supplierId.isEmpty ||
-          productId == null ||
-          productId.isEmpty ||
-          warehouseId == null ||
-          warehouseId.isEmpty) {
-        throw StateError(
-          'Для позиции «${line['product_name_snapshot'] ?? ''}» не назначены организация, контрагент, товар или склад МойСклад.',
-        );
-      }
-      if (kind != 'product' && kind != 'service') {
-        throw StateError('Неизвестный тип позиции: $kind');
-      }
-      if (displayQuantity == null ||
-          !displayQuantity.isFinite ||
-          displayQuantity <= 0 ||
-          totalAmountCents == null ||
-          totalAmountCents < 0) {
-        throw ArgumentError('Проверьте количество и общую сумму позиции.');
-      }
-      final useBaseUnit = item['useBaseUnit'] == true;
-      final factor = useBaseUnit
-          ? 1.0
-          : (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
-      final quantity = displayQuantity * factor;
-      if (!quantity.isFinite || quantity <= 0) {
-        throw ArgumentError('Некорректное базовое количество.');
-      }
-      prepared.add({
-        'line': Map<String, Object?>.from(line),
-        'lineId': lineId,
-        'organizationId': organizationId,
-        'supplierId': supplierId,
-        'warehouseId': warehouseId,
-        'productId': productId,
-        'kind': kind,
-        'quantity': quantity,
-        'totalAmountCents': totalAmountCents,
-        'totalAmount': totalAmountCents / 100.0,
-        'useBaseUnit': useBaseUnit,
-      });
-    }
-
-    final groups = <String, List<Map<String, Object?>>>{};
-    for (final item in prepared) {
-      final key =
-          '${item['organizationId']}:${item['supplierId']}:${item['warehouseId']}';
-      groups.putIfAbsent(key, () => []).add(item);
-    }
-    final tasks = <String, List<Map<String, Object?>>>{};
-    final bodies = <String, Map<String, Object?>>{};
-    for (final group in groups.values) {
-      final uid = _newInventoryUid();
-      final first = group.first;
-      final organizationId = first['organizationId'] as String;
-      final supplierId = first['supplierId'] as String;
-      final warehouseId = first['warehouseId'] as String;
-      final positions = group.map((item) {
-        final quantity = item['quantity'] as double;
-        final productId = item['productId'] as String;
-        final kind = item['kind'] as String;
-        return <String, Object?>{
-          'quantity': quantity,
-          // MoySklad accepts a floating-point unit price in kopecks.
-          // Keep fractional kopecks here: rounding the unit price changes
-          // the user-entered line total whenever amountCents / quantity
-          // is not an integer.
-          'price': (item['totalAmountCents'] as int) / quantity,
-          'assortment': {
-            'meta': {
-              'href':
-                  'https://api.moysklad.ru/api/remap/1.2/entity/$kind/$productId',
-              'type': kind,
-              'mediaType': 'application/json',
-            },
-          },
-        };
-      }).toList();
-      final now = DateTime.now();
-      final moment =
-          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
-      final body = <String, Object?>{
-        'name': '',
-        'moment': moment,
-        'externalCode': 'LZ-SUP-$uid',
-        'organization': {
-          'meta': {
-            'href':
-                'https://api.moysklad.ru/api/remap/1.2/entity/organization/$organizationId',
-            'type': 'organization',
-            'mediaType': 'application/json',
-          },
-        },
-        'agent': {
-          'meta': {
-            'href':
-                'https://api.moysklad.ru/api/remap/1.2/entity/counterparty/$supplierId',
-            'type': 'counterparty',
-            'mediaType': 'application/json',
-          },
-        },
-        'store': {
-          'meta': {
-            'href':
-                'https://api.moysklad.ru/api/remap/1.2/entity/store/$warehouseId',
-            'type': 'store',
-            'mediaType': 'application/json',
-          },
-        },
-        'positions': positions,
-      };
-      tasks[uid] = group;
-      bodies[uid] = body;
-    }
+    final uid = 'physical-invoice-${_newInventoryUid()}';
+    final now = DateTime.now();
+    final moment =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
     await database.runTransaction(db, (txn) async {
-      for (final entry in tasks.entries) {
-        final uid = entry.key;
-        for (final item in entry.value) {
-          final changed = await txn.update(
-            'business_operation_lines',
-            {
-              'receipt_task_uid': uid,
-              'receipt_status': 'not_accepted',
-              'receipt_quantity': item['quantity'],
-              'receipt_amount': item['totalAmount'],
-              'receipt_use_base_unit': item['useBaseUnit'] == true ? 1 : 0,
-            },
-            where: """id=? AND receipt_task_uid IS NULL AND received_at IS NULL AND receipt_status='not_accepted' AND quantity>0
- AND product_moysklad_id_snapshot=? AND supplier_id IN(SELECT id FROM suppliers WHERE moysklad_id=?)""",
-            whereArgs: [item['lineId'], item['productId'], item['supplierId']],
+      // Re-read original destination, product, supplier, organization and unit
+      // factor before reserving any row. The UI snapshot must not override DB.
+      final authoritative = <Map<String, Object?>>[];
+      for (var i = 0; i < preview.entries.length; i++) {
+        final entry = preview.entries[i];
+        final rows = await txn.rawQuery(
+          """
+ SELECT l.*,s.moysklad_id AS supplier_moysklad_id,w.moysklad_id AS warehouse_moysklad_id_snapshot,p.kind AS product_kind_snapshot,
+ COALESCE(o.organization_moysklad_id_snapshot,org.moysklad_id) AS organization_moysklad_id_snapshot,
+ o.operation_type,o.business_status,o.operation_uid,c.id AS supplier_card_id,c.calendar_date AS supplier_calendar_date FROM business_operation_lines l JOIN business_operations o ON o.id=l.operation_id
+ JOIN suppliers s ON s.id=l.supplier_id JOIN warehouses w ON w.id=l.warehouse_id
+ JOIN products p ON p.id=l.product_id LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
+ LEFT JOIN organizations org ON org.id=pm.organization_id LEFT JOIN business_operation_supplier_cards c ON c.operation_id=l.operation_id AND c.supplier_id=l.supplier_id WHERE l.id=?
+ """,
+          [entry.lineId],
+        );
+        if (rows.length != 1)
+          throw StateError(
+            'Строка или её справочники изменились. Обновите календарь.',
           );
-          if (changed != 1)
+        final line = rows.single;
+        if (line['received_at'] != null ||
+            line['receipt_status'] != 'not_accepted' ||
+            line['receipt_task_uid'] != null ||
+            line['receipt_moysklad_id'] != null ||
+            line['business_status'] != 'completed' ||
+            !['order', 'purchase'].contains(line['operation_type']) ||
+            (line['quantity'] as num) <= 0)
+          throw StateError(
+            'Строка уже отправлена или изменилась. Обновите календарь.',
+          );
+        final original = items[i]['line'] as Map;
+        // Calendar snapshots identify the physical request card as well as
+        // the line. An edit/split/date change while confirmation is open
+        // must never quietly redirect a stale acceptance.
+        for (final key in [
+          'operation_id',
+          'operation_uid',
+          'supplier_card_id',
+          'supplier_calendar_date',
+          'warehouse_id',
+          'warehouse_name_snapshot',
+          'storage_location_name_snapshot',
+          'supplier_id',
+          'uom_name_snapshot',
+          'custom_uom_name_snapshot',
+          'custom_unit_id_snapshot',
+          'product_id',
+        ]) {
+          if (original.containsKey(key) && original[key] != line[key])
             throw StateError(
-              'Позиция уже отправлена или изменилась. Обновите календарь.',
+              'Строка или её заявка изменилась после открытия. Обновите календарь.',
             );
         }
-        await api.repository.enqueue(
-          uid: uid,
-          type: 'supplyReceipt',
-          logicalQueue: 'documents:supply',
-          request: {
-            'method': 'POST',
-            'path': '/entity/supply',
-            'body': bodies[uid],
-          },
-          transaction: txn,
+        final dbFactor =
+            (line['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
+        final uiFactor =
+            (original['conversion_factor_snapshot'] as num?)?.toDouble() ?? 1.0;
+        if (line['supplier_moysklad_id'] != preview.supplierId ||
+            line['organization_moysklad_id_snapshot'] !=
+                preview.organizationId ||
+            line['warehouse_moysklad_id_snapshot'] != entry.destinationId ||
+            line['product_moysklad_id_snapshot'] != entry.productId ||
+            line['product_kind_snapshot'] != entry.kind ||
+            (!entry.useBaseUnit && dbFactor != uiFactor) ||
+            (original['quantity'] is num &&
+                original['quantity'] != line['quantity']))
+          throw StateError(
+            'Строка изменилась после открытия. Обновите календарь.',
+          );
+        authoritative.add({...items[i], 'line': line});
+      }
+      // When invoked from the actual calendar, require exactly the current
+      // pending physical card content. New/split/moved siblings invalidate
+      // the confirmation instead of leaving hidden rows under the same paper.
+      final first = authoritative.first['line'] as Map;
+      if (first['supplier_card_id'] != null &&
+          first['supplier_calendar_date'] != null) {
+        String group(Map row) {
+          final uid = row['operation_uid']?.toString() ?? '';
+          return uid.startsWith('calendar-split-')
+              ? (physicalInvoiceGroupId(uid) ?? row['operation_id'].toString())
+              : '';
+        }
+
+        final groupKey = group(first);
+        final physicalGroup = physicalInvoiceGroupId(
+          first['operation_uid']?.toString(),
         );
+        if (physicalGroup != null) {
+          final siblings = await txn.rawQuery(
+            """
+ SELECT o.operation_uid,l.received_at,l.receipt_moysklad_id,l.receipt_task_uid,l.receipt_status
+ FROM business_operations o JOIN business_operation_lines l ON l.operation_id=o.id
+ WHERE l.supplier_id=? AND o.operation_uid LIKE 'calendar-split-invoice-%'
+ """,
+            [first['supplier_id']],
+          );
+          if (siblings.any(
+            (row) =>
+                physicalInvoiceGroupId(row['operation_uid']?.toString()) ==
+                    physicalGroup &&
+                (row['received_at'] != null ||
+                    row['receipt_moysklad_id'] != null ||
+                    row['receipt_task_uid'] != null ||
+                    row['receipt_status'] != 'not_accepted'),
+          ))
+            throw StateError(
+              'Физическая накладная уже имеет принятую или отправленную строку. Сначала сверка.',
+            );
+        }
+
+        if (authoritative.any((item) {
+          final row = item['line'] as Map;
+          return row['supplier_id'] != first['supplier_id'] ||
+              row['supplier_calendar_date'] !=
+                  first['supplier_calendar_date'] ||
+              group(row) != groupKey;
+        }))
+          throw StateError('Выбраны строки разных физических накладных.');
+        final groupRows = await txn.rawQuery(
+          """
+ SELECT l.id AS line_id,o.id AS operation_id,o.operation_uid FROM business_operation_supplier_cards c
+ JOIN business_operations o ON o.id=c.operation_id JOIN business_operation_lines l ON l.operation_id=o.id AND l.supplier_id=c.supplier_id
+ WHERE c.supplier_id=? AND c.calendar_date=? AND o.business_status='completed' AND o.operation_type IN ('purchase','order') AND l.quantity>0 AND l.received_at IS NULL
+ """,
+          [first['supplier_id'], first['supplier_calendar_date']],
+        );
+        final currentIds = groupRows
+            .where((r) => group(r) == groupKey)
+            .map((r) => r['line_id'])
+            .toSet();
+        final selected = preview.entries.map((e) => e.lineId).toSet();
+        if (currentIds.length != selected.length ||
+            !currentIds.containsAll(selected))
+          throw StateError(
+            'Состав заявки изменился после открытия. Обновите календарь.',
+          );
       }
-    });
-    // The dispatcher owns the durable result. Leaving this screen never resends a POST.
-    final results = <String, String>{};
-    final watch = Stopwatch()..start();
-    unawaited(api.pump());
-    while (results.length < tasks.length &&
-        watch.elapsed < const Duration(minutes: 3)) {
-      for (final entry in tasks.entries) {
-        if (results.containsKey(entry.key)) continue;
-        final row = (await db.query(
+      final plan = previewSupplierInvoice(authoritative);
+      if (plan.primaryWarehouseId != preview.primaryWarehouseId)
+        throw StateError('Склад изменился. Обновите календарь.');
+      for (final entry in plan.entries) {
+        final changed = await txn.update(
           'business_operation_lines',
-          columns: ['receipt_status', 'receipt_task_uid'],
-          where: 'id=?',
-          whereArgs: [entry.value.first['lineId']],
-        )).firstOrNull;
-        if (row == null) {
-          results[entry.key] = 'uncertain';
-          continue;
-        }
-        if (row['receipt_status'] != 'not_accepted' ||
-            row['receipt_task_uid'] != entry.key) {
-          results[entry.key] = row['receipt_status'] as String;
-        }
+          {
+            'receipt_task_uid': uid,
+            'receipt_status': 'not_accepted',
+            'receipt_quantity': entry.quantity,
+            'receipt_amount': entry.amountCents / 100.0,
+            'receipt_use_base_unit': entry.useBaseUnit ? 1 : 0,
+          },
+          where: "id=? AND receipt_task_uid IS NULL AND received_at IS NULL AND receipt_status='not_accepted' AND receipt_moysklad_id IS NULL",
+          whereArgs: [entry.lineId],
+        );
+        if (changed != 1)
+          throw StateError('Строка уже отправлена. Обновите календарь.');
       }
-      if (results.length < tasks.length)
-        await Future<void>.delayed(const Duration(milliseconds: 250));
+      await api.repository.enqueueSupplierInvoicePlan(
+        txn: txn,
+        batchUid: uid,
+        steps: plan.steps(uid, moment),
+        entries: plan.entries,
+        now: now.millisecondsSinceEpoch,
+      );
+    });
+    unawaited(api.pump());
+    // Briefly wait for a fast path; the durable dispatcher owns all remaining
+    // work if the user leaves this screen or connection is unavailable.
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < const Duration(seconds: 3)) {
+      final status = await supplierInvoiceStatus(uid);
+      if (status?['status'] != 'pending') return status!;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
     }
-    final statuses = results.values.toSet();
-    final overall = statuses.contains('uncertain')
-        ? 'uncertain'
-        : results.length < tasks.length
-        ? 'pending'
-        : statuses.length == 1
-        ? statuses.single
-        : 'partial';
-    return {
-      'status': overall,
-      'accepted_documents': results.values.where((s) => s == 'accepted').length,
-      'total_documents': tasks.length,
-      'line_count': prepared.length,
-    };
+    return (await supplierInvoiceStatus(uid))!;
   }
+
+  Future<Map<String, Object?>?> supplierInvoiceStatus(String batchUid) =>
+      api.repository.supplierInvoiceStatus(batchUid);
+  Future<void> abandonSupplierInvoice(String batchUid) =>
+      api.repository.abandonSupplierInvoice(batchUid);
+  Future<Map<String, Object?>> retrySupplierInvoiceStep(String batchUid) async {
+    await api.repository.retrySupplierInvoiceStep(batchUid);
+    unawaited(api.pump());
+    return (await supplierInvoiceStatus(batchUid))!;
+  }
+
+  Future<Map<String, Object?>> reconcileSupplierInvoiceStep(String batchUid) =>
+      api.reconcileSupplierInvoiceStep(batchUid);
 
   Future<void> updateSupplierRequestOptions({
     required int supplierId,
@@ -2325,16 +2312,4 @@ class ReferenceDataRepository {
           [id],
         ),
       ));
-}
-
-int? _parseReceiptAmountCents(Object? raw) {
-  if (raw is! num || !raw.isFinite || raw < 0) return null;
-  final text = raw.toString();
-  final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(text);
-  if (match == null) return null;
-  final whole = int.tryParse(match.group(1)!);
-  if (whole == null) return null;
-  final fraction = (match.group(2) ?? '').padRight(2, '0');
-  final cents = fraction.isEmpty ? 0 : int.parse(fraction);
-  return whole * 100 + cents;
 }

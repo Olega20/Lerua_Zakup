@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import '../../../core/storage/secure_token_store.dart';
 import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../domain/api_task.dart';
 import '../domain/api_task_execution_exception.dart';
 import 'api_task_repository.dart';
+import '../../calendar/domain/supplier_invoice_plan.dart';
 import 'moysklad_api_client.dart';
 
 /// Single-flight FIFO executor. GET requests may be retried; writes are
@@ -50,6 +52,36 @@ class ApiTaskDispatcher {
   int _externalWrites = 0;
   Future<void> _connectivityUpdate = Future<void>.value();
   int _tokenGeneration = 0;
+  final Map<String, int> _invoiceReadbackGenerations = {};
+  Future<bool> _sameToken(int generation, String token) async {
+    if (generation != _tokenGeneration) return false;
+    try {
+      final current = await tokenStore.readToken();
+      return generation == _tokenGeneration && current == token;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _invalidateClaim(
+    ApiTaskClaim claim, {
+    required bool sent,
+  }) async {
+    // Deletion may already own the completion of this attempt.
+    if (!identical(_activeClaim, claim)) return;
+    _activeClaim = null;
+    await repository.finishAttempt(
+      taskId: claim.task.id,
+      attemptNumber: claim.attemptNumber,
+      status: sent ? ApiTaskStatus.uncertain : ApiTaskStatus.failed,
+      safeErrorCode: sent
+          ? 'TOKEN_REMOVED_IN_FLIGHT'
+          : 'TOKEN_CHANGED_BEFORE_IO',
+      safeErrorMessage: 'Access Token изменён; прежний запрос остановлен.',
+      clock: _clock,
+    );
+  }
+
   ApiTaskClaim? _activeClaim;
   final Map<String, Completer<Map<String, Object?>>> _requestResults = {};
 
@@ -302,6 +334,7 @@ class ApiTaskDispatcher {
         return;
       }
       while (!_disposed && _online && _ready && !_maintenanceRequested) {
+        if (!await _sameToken(tokenGeneration, token)) break;
         final claim = await repository.claimNext(clock: _clock);
         if (claim == null) break;
         _activeClaim = claim;
@@ -332,6 +365,15 @@ class ApiTaskDispatcher {
                 (key, value) => MapEntry(key.toString(), value.toString()),
               )
             : <String, String>{};
+        if (!await _sameToken(requestGeneration, token)) {
+          await _invalidateClaim(claim, sent: false);
+          break;
+        }
+        if (claim.task.type == 'physicalInvoiceReadback' &&
+            _invoiceReadbackGenerations[claim.task.uid] != requestGeneration) {
+          await _invalidateClaim(claim, sent: false);
+          continue;
+        }
         final ApiResourceResult result;
         if (method == 'GET') {
           result = await apiClient.getResource(token, path, query: query);
@@ -348,19 +390,74 @@ class ApiTaskDispatcher {
             Map<String, dynamic>.from(rawBody as Map),
           );
         }
-        if (requestGeneration != _tokenGeneration) {
-          await repository.finishAttempt(
-            taskId: claim.task.id,
-            attemptNumber: claim.attemptNumber,
-            status: ApiTaskStatus.uncertain,
-            safeErrorCode: 'TOKEN_REMOVED_IN_FLIGHT',
-            safeErrorMessage: 'Access Token удалён во время запроса; результат не подтверждён.',
-            clock: _clock,
-          );
-          _activeClaim = null;
+        if (!await _sameToken(requestGeneration, token)) {
+          await _invalidateClaim(claim, sent: true);
           break;
         }
         if (result.isSuccess) {
+          if (isPhysicalInvoiceTask(claim.task.type)) {
+            String? verifiedId;
+            final responseId = result.data?['id']?.toString();
+            if (responseId != null && responseId.isNotEmpty) {
+              try {
+                verifiedId = await _verifyInvoiceReadback(
+                  Map<String, Object?>.from(rawBody as Map),
+                  path,
+                  (requestPath, query) async {
+                    if (!await _sameToken(requestGeneration, token))
+                      return null;
+                    final r = await apiClient.getResource(
+                      token,
+                      requestPath,
+                      query: query,
+                    );
+                    return await _sameToken(requestGeneration, token) &&
+                            r.isSuccess
+                        ? r.data
+                        : null;
+                  },
+                  expectedId: responseId,
+                );
+              } catch (_) {
+                /* A readback failure cannot justify retrying a POST. */
+              }
+            }
+            if (!await _sameToken(requestGeneration, token)) {
+              await _invalidateClaim(claim, sent: true);
+              break;
+            }
+            if (!identical(_activeClaim, claim)) break;
+            _activeClaim = null;
+            try {
+              await repository.finishAttempt(
+                taskId: claim.task.id,
+                attemptNumber: claim.attemptNumber,
+                status: verifiedId == null
+                    ? ApiTaskStatus.uncertain
+                    : ApiTaskStatus.succeeded,
+                response: verifiedId == null ? null : {'id': verifiedId},
+                httpStatusCode: result.statusCode,
+                safeErrorCode: verifiedId == null
+                    ? 'INVOICE_READBACK_UNVERIFIED'
+                    : null,
+                clock: _clock,
+                stillAuthorized: () => _sameToken(requestGeneration, token),
+              );
+            } catch (error) {
+              if (await _sameToken(requestGeneration, token)) rethrow;
+              // The guarded transaction rolled back instead of chaining a move.
+              await repository.finishAttempt(
+                taskId: claim.task.id,
+                attemptNumber: claim.attemptNumber,
+                status: ApiTaskStatus.uncertain,
+                safeErrorCode: 'TOKEN_REMOVED_IN_FLIGHT',
+                clock: _clock,
+              );
+              break;
+            }
+            if (!await _sameToken(requestGeneration, token)) break;
+            continue;
+          }
           final receipt = claim.task.type == 'supplyReceipt';
           final hasId =
               result.data?['id']?.toString().trim().isNotEmpty == true;
@@ -385,6 +482,8 @@ class ApiTaskDispatcher {
           // Writes are never automatically retried. A timeout or server error
           // may happen after MoySklad has created the document.
           final ambiguous =
+              (isPhysicalInvoiceTask(claim.task.type) &&
+                  ![400, 401, 403, 404, 422].contains(result.statusCode)) ||
               result.statusCode == 408 ||
               result.statusCode >= 500 ||
               (result.statusCode >= 200 &&
@@ -487,6 +586,131 @@ class ApiTaskDispatcher {
     408 => 'Истекло время ожидания ответа МойСклад.',
     _ => 'МойСклад отклонил запрос (HTTP $status).',
   };
+
+  Future<Map<String, Object?>> reconcileSupplierInvoiceStep(
+    String batchUid,
+  ) async {
+    final generation = _tokenGeneration;
+    final token = await tokenStore.readToken();
+    if (token == null ||
+        token.trim().isEmpty ||
+        !await _sameToken(generation, token))
+      throw StateError('Проверьте Access Token перед сверкой.');
+    final steps = await repository.invoiceSteps(batchUid);
+    final step = steps.where((s) => s['state'] != 'succeeded').firstOrNull;
+    if (step == null || step['state'] != 'uncertain')
+      throw StateError('Нет неопределённого шага накладной.');
+    final request = Map<String, Object?>.from(
+      jsonDecode(step['request_json'] as String) as Map,
+    );
+    final body = Map<String, Object?>.from(request['body'] as Map);
+    var getIndex = 0;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    String? id;
+    try {
+      id = await _verifyInvoiceReadback(body, request['path'] as String, (
+        path,
+        query,
+      ) async {
+        if (!await _sameToken(generation, token)) return null;
+        final uid = '${step['step_uid']}-reconcile-$stamp-${getIndex++}';
+        _invoiceReadbackGenerations[uid] = generation;
+        try {
+          final result = await requestGet(
+            uid: uid,
+            type: 'physicalInvoiceReadback',
+            logicalQueue: 'documents:physicalInvoice',
+            path: path,
+            query: query,
+            timeout: const Duration(seconds: 45),
+          );
+          return await _sameToken(generation, token) ? result : null;
+        } finally {
+          _invoiceReadbackGenerations.remove(uid);
+        }
+      });
+    } catch (_) {
+      return {
+        ...(await repository.supplierInvoiceStatus(batchUid))!,
+        'reconcile_message':
+            'Не удалось прочитать документ. Повторная отправка заблокирована.',
+        'reconciliation_message':
+            'Не удалось прочитать документ. Повторная отправка заблокирована.',
+      };
+    }
+    if (id == null || !await _sameToken(generation, token))
+      return {
+        ...(await repository.supplierInvoiceStatus(batchUid))!,
+        'reconcile_message': 'Документ не найден или не совпадает. Повторная отправка заблокирована.',
+        'reconciliation_message': 'Документ не найден или не совпадает. Повторная отправка заблокирована.',
+      };
+    await repository.confirmReconciledInvoiceStep(
+      batchUid,
+      step['step_uid'] as String,
+      id,
+      stillAuthorized: () => _sameToken(generation, token),
+    );
+    unawaited(pump());
+    return (await repository.supplierInvoiceStatus(batchUid))!;
+  }
+
+  Future<String?> _verifyInvoiceReadback(
+    Map<String, Object?> body,
+    String path,
+    Future<Map<String, dynamic>?> Function(String, Map<String, String>) get, {
+    String? expectedId,
+  }) async {
+    final result = await get(path, {
+      'filter': 'externalCode=${body['externalCode']}',
+      'limit': '2',
+    });
+    final rows = result?['rows'];
+    if (rows is! List || rows.length != 1 || rows.single is! Map) return null;
+    final document = Map<String, dynamic>.from(rows.single as Map);
+    final id = document['id']?.toString();
+    if (id == null ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id) ||
+        (expectedId != null && expectedId != id))
+      return null;
+    final size = (result?['meta'] is Map)
+        ? (result!['meta'] as Map)['size']
+        : null;
+    if (size is num && size != 1) return null;
+    final expectedPositions = body['positions'];
+    if (expectedPositions is! List) return null;
+    final positions = <dynamic>[];
+    if (document['positions'] is List) {
+      positions.addAll(document['positions'] as List);
+    } else {
+      var offset = 0;
+      while (offset < expectedPositions.length) {
+        final page = await get('$path/$id/positions', {
+          'limit': '1000',
+          'offset': '$offset',
+        });
+        final batch = page?['rows'];
+        if (batch is! List || batch.isEmpty) return null;
+        positions.addAll(batch);
+        offset += batch.length;
+        final total = page?['meta'] is Map
+            ? (page!['meta'] as Map)['size']
+            : null;
+        if (total is num && total != expectedPositions.length) return null;
+        if (batch.length < 1000 && offset < expectedPositions.length)
+          return null;
+      }
+      if (expectedPositions.length == positions.length &&
+          expectedPositions.length % 1000 == 0) {
+        final page = await get('$path/$id/positions', {
+          'limit': '1',
+          'offset': '$offset',
+        });
+        if (page?['rows'] is! List || (page!['rows'] as List).isNotEmpty)
+          return null;
+      }
+    }
+    return invoiceDocumentMatches(body, document, positions) ? id : null;
+  }
 
   Future<Map<String, Object?>> requestGet({
     required String uid,
@@ -748,46 +972,51 @@ class ApiTaskDispatcher {
     }
   });
 
-  Future<void> onTokenSaved() => _queueWrite(() async {
-    if (_online) {
-      await repository.resumeGlobalIfReason(
-        'Не сохранён Access Token',
-        clock: _clock,
-      );
-      await repository.resumeGlobalIfReason(
-        'Access Token удалён',
-        clock: _clock,
-      );
-      await repository.resumeGlobalIfReason(
-        'МойСклад отклонил доступ',
-        clock: _clock,
-      );
-      await pump();
-    }
-  });
-
-  Future<void> onTokenDeleted() => _queueWrite(() async {
+  Future<void> onTokenSaved() {
     _tokenGeneration++;
-    final active = _activeClaim;
-    if (active != null) {
-      await repository.finishAttempt(
-        taskId: active.task.id,
-        attemptNumber: active.attemptNumber,
-        status: ApiTaskStatus.uncertain,
-        safeErrorCode: 'TOKEN_REMOVED_IN_FLIGHT',
-        safeErrorMessage:
-            'Access Token удалён во время запроса; результат не подтверждён.',
+    return _queueWrite(() async {
+      if (_online) {
+        await repository.resumeGlobalIfReason(
+          'Не сохранён Access Token',
+          clock: _clock,
+        );
+        await repository.resumeGlobalIfReason(
+          'Access Token удалён',
+          clock: _clock,
+        );
+        await repository.resumeGlobalIfReason(
+          'МойСклад отклонил доступ',
+          clock: _clock,
+        );
+        await pump();
+      }
+    });
+  }
+
+  Future<void> onTokenDeleted() {
+    _tokenGeneration++;
+    return _queueWrite(() async {
+      final active = _activeClaim;
+      if (active != null) {
+        _activeClaim = null;
+        await repository.finishAttempt(
+          taskId: active.task.id,
+          attemptNumber: active.attemptNumber,
+          status: ApiTaskStatus.uncertain,
+          safeErrorCode: 'TOKEN_REMOVED_IN_FLIGHT',
+          safeErrorMessage:
+              'Access Token удалён во время запроса; результат не подтверждён.',
+          clock: _clock,
+        );
+      }
+      await repository.pauseAll(
+        paused: true,
+        reason: 'Access Token удалён',
         clock: _clock,
       );
-      _activeClaim = null;
-    }
-    await repository.pauseAll(
-      paused: true,
-      reason: 'Access Token удалён',
-      clock: _clock,
-    );
-    await repository.cancelPending(clock: _clock);
-  });
+      await repository.cancelPending(clock: _clock);
+    });
+  }
 
   Future<List<ApiTask>> listTasks({
     String? logicalQueue,

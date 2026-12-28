@@ -34,7 +34,7 @@ Future<void> deleteOperationInTransaction(
   final unresolved = await txn.query(
     'business_operation_lines',
     columns: ['id'],
-    where: "operation_id=? AND received_at IS NULL AND (receipt_task_uid IS NOT NULL OR receipt_status='uncertain')",
+    where: "operation_id=? AND (receipt_task_uid LIKE 'physical-invoice-%' OR (received_at IS NULL AND (receipt_task_uid IS NOT NULL OR receipt_status='uncertain')))",
     whereArgs: [operationId],
     limit: 1,
   );

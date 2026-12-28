@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lerua_zakup/features/warehouse_journal/data/business_operation_deletion.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/features/warehouse_journal/data/warehouse_journal_repository.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -271,6 +272,64 @@ void main() {
       );
       expect(await repo.latestEntries(), hasLength(1));
       expect(await repo.events(first.journalEntryId), hasLength(2));
+    } finally {
+      await database.close();
+    }
+  });
+  test('business operation deletion preserves physical invoice accepted and pending rows', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    try {
+      final db = await database.database;
+      for (final status in ['accepted', 'not_accepted']) {
+        final operation = await db.insert('business_operations', {
+          'operation_uid': 'receipt-$status',
+          'operation_type': 'purchase',
+          'business_status': 'completed',
+          'created_at': 1,
+          'updated_at': 1,
+        });
+        final line = await db.insert('business_operation_lines', {
+          'operation_id': operation,
+          'product_moysklad_id_snapshot': 'p',
+          'product_name_snapshot': 'Product',
+          'quantity': 1,
+          'uom_name_snapshot': 'pcs',
+          'receipt_task_uid': 'physical-invoice-batch',
+          'receipt_status': status,
+          if (status == 'accepted') ...{
+            'received_at': 1,
+            'receipt_moysklad_id': 'remote',
+          },
+        });
+        await expectLater(
+          deleteBusinessOperation(
+            database: database,
+            operationId: operation,
+            operationType: 'purchase',
+            notFoundMessage: 'not found',
+          ),
+          throwsStateError,
+        );
+        expect(
+          await db.query(
+            'business_operations',
+            where: 'id=?',
+            whereArgs: [operation],
+          ),
+          hasLength(1),
+        );
+        expect(
+          await db.query(
+            'business_operation_lines',
+            where: 'id=?',
+            whereArgs: [line],
+          ),
+          hasLength(1),
+        );
+      }
     } finally {
       await database.close();
     }

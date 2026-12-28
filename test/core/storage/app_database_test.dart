@@ -311,7 +311,7 @@ void main() {
     final currentMigration = await db.query(
       'schema_migrations',
       where: 'version = ?',
-      whereArgs: [18],
+      whereArgs: [AppDatabase.schemaVersion],
     );
     expect(currentMigration, hasLength(1));
     await appDatabase.close();
