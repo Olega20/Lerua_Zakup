@@ -180,7 +180,12 @@ void main() {
       }
       final keyboard = tester.getRect(find.byType(QuantityKeyboard));
       for (final step in [('Далее', 'Общая сумма'), ('Назад', 'Количество')]) {
-        await tester.tap(find.text(step.$1));
+        final compactAction = find.byTooltip(step.$1);
+        final action = compactAction.evaluate().isNotEmpty
+            ? compactAction
+            : find.text(step.$1);
+        expect(action.hitTestable(), findsOneWidget);
+        await tester.tap(action);
         await tester.pumpAndSettle();
         final labelRect = tester.getRect(find.text(step.$2));
         expect(labelRect.bottom, lessThanOrEqualTo(keyboard.top));
