@@ -132,10 +132,33 @@ public final class VoiceSession {
         return BigDecimal.valueOf(sum).add(half?new BigDecimal("0.5"):BigDecimal.ZERO);
     }
     private static String format(BigDecimal n){return n.stripTrailingZeros().toPlainString().replace('.',',');}
+    // Grammar is restricted to exactly two numeric operands and one explicit operator.
+    // Prefix subtraction "вычесть A из B" is intentionally B-A.
+    private static final String NUM = "([+-]?[0-9]+(?:[.,][0-9]+)?)";
+    private static String infix(String s, String words, String operator) {
+        return s.replaceFirst("^" + NUM + "\\s+(?:" + words + ")\\s+" + NUM + "$", "$1" + operator + "$2");
+    }
+    private static String prefix(String s, String verb, String link, String operator, boolean reverse) {
+        return s.replaceFirst("^(?:" + verb + ")\\s+" + NUM + "\\s+(?:" + link + ")\\s+" + NUM + "$", reverse ? "$2" + operator + "$1" : "$1" + operator + "$2");
+    }
     public static String calculate(String input) {
-        String s=norm(input).replace("умножить на","*").replace("разделить на","/").replace("плюс","+").replace("минус","-").replace('×','*').replace('÷','/').replace('−','-');
-        Matcher m=Pattern.compile("^([+-]?[0-9]+(?:[.,][0-9]+)?)\\s*([+*/-])\\s*([+-]?[0-9]+(?:[.,][0-9]+)?)$").matcher(s);
-        if(s.length()>90||!m.matches())return "Ошибка: введите одно действие с двумя числами.";
+        String s=norm(input);
+        if (s.length()>90) return "Ошибка: введите одно действие с двумя числами.";
+        s=s.replace('×','*').replace('÷','/').replace('−','-');
+        s=s.replaceFirst("^" + NUM + "\\s*[xх]\\s*" + NUM + "$", "$1*$2");
+        s=infix(s,"(?:умножить|умножыть|помножить|перемножить) на","*");
+        s=infix(s,"(?:поделить|разделить) на","/");
+        s=infix(s,"убавить(?: на)?|вычесть|минус","-");
+        s=infix(s,"прибавить|сложить(?: с)?|плюс","+");
+        s=prefix(s,"умножение|умножить|умножыть|помножить|перемножить","на","*",false);
+        s=prefix(s,"перемножить","и","*",false);
+        s=prefix(s,"деление|поделить|разделить","на","/",false);
+        s=prefix(s,"убавить","на","-",false);
+        s=prefix(s,"вычесть","из","-",true);
+        s=prefix(s,"прибавить","к","+",false);
+        s=prefix(s,"сложить","и|с","+",false);
+        Matcher m=Pattern.compile("^" + NUM + "\\s*([+*/-])\\s*" + NUM + "$").matcher(s);
+        if(!m.matches()) return "Ошибка: введите одно действие с двумя числами.";
         try {
             BigDecimal a=new BigDecimal(m.group(1).replace(',','.')),b=new BigDecimal(m.group(3).replace(',','.')),r;
             switch(m.group(2)){case "+":r=a.add(b);break;case "-":r=a.subtract(b);break;case "*":r=a.multiply(b);break;default:if(b.signum()==0)return "Ошибка: деление на ноль."; try{r=a.divide(b);}catch(ArithmeticException e){return "Ошибка: результат деления не является точной конечной десятичной дробью.";}}

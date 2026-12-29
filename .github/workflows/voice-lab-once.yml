@@ -1,8 +1,6 @@
 name: Voice Lab isolated APK
 on:
-  push:
-    branches: [voice-lab-test]
-    paths: ['voice-lab/**', 'artifacts/voice-lab/**', '.github/workflows/voice-lab-once.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -24,9 +22,4 @@ jobs:
       - name: Verify checksum of exact prebuilt sandbox APK (not a rebuild)
         run: |
           cd artifacts/voice-lab
-          sha256sum -c Lerua-Voice-Lab.apk.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Lerua-Voice-Lab-APK
-          path: artifacts/voice-lab/*
-          retention-days: 7
+          sha256sum -c Lerua-Voice-Lab-2.apk.sha256

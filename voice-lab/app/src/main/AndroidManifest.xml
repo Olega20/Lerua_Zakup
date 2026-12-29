@@ -1,6 +1,6 @@
-<manifest package="com.olega20.leruavoicelab" xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest package="com.olega20.leruavoicelab.v2" xmlns:android="http://schemas.android.com/apk/res/android">
     <queries><intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
-    <application android:allowBackup="false" android:label="Леруа — Голосовая лаборатория" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:supportsRtl="true">
-      <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+    <application android:allowBackup="false" android:label="Леруа — Голосовая лаборатория 2" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:supportsRtl="true">
+      <activity android:name="com.olega20.leruavoicelab.MainActivity" android:exported="true" android:screenOrientation="portrait"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
     </application>
 </manifest>
