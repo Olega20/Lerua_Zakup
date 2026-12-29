@@ -17,10 +17,13 @@ jobs:
       - name: Local logic tests (standalone Java)
         run: |
           mkdir -p /tmp/voice-test
-          javac -encoding UTF-8 -d /tmp/voice-test voice-lab/app/src/main/java/com/olega20/leruavoicelab/VoiceSession.java voice-lab/app/src/main/java/com/olega20/leruavoicelab/VoiceNumbers.java voice-lab/tests/VoiceSessionTest.java voice-lab/tests/VoiceNumberTest.java
+          src=voice-lab/app/src/main/java/com/olega20/leruavoicelab
+          javac -encoding UTF-8 -d /tmp/voice-test "$src"/VoiceSession.java "$src"/VoiceNumbers.java "$src"/VoiceSemantic.java "$src"/SpeechGate.java voice-lab/tests/*.java
           java -ea -cp /tmp/voice-test VoiceSessionTest
           java -ea -cp /tmp/voice-test VoiceNumberTest
+          java -ea -cp /tmp/voice-test VoiceSemanticTest
+          java -ea -cp /tmp/voice-test com.olega20.leruavoicelab.SpeechGateTest
       - name: Verify checksum of exact prebuilt sandbox APK (not a rebuild)
         run: |
           cd artifacts/voice-lab
-          sha256sum -c Lerua-Voice-Lab-3.apk.sha256
+          sha256sum -c Lerua-Voice-Lab-4.apk.sha256

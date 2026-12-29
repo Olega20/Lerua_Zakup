@@ -17,6 +17,35 @@ public final class VoiceSession {
     private String mode = "Инвентаризация";
     private String previousStage = "count";
 
+    // Semantic preview runs the exact existing command logic on an isolated copy.
+    VoiceSession semanticCopy() {
+        VoiceSession copy=new VoiceSession();
+        System.arraycopy(quantities,0,copy.quantities,0,quantities.length);
+        copy.warehouse=warehouse;copy.index=index;copy.stage=stage;copy.mode=mode;copy.previousStage=previousStage;
+        return copy;
+    }
+    String semanticKey() {
+        StringBuilder key=new StringBuilder(stage).append('|').append(mode).append('|').append(warehouse).append('|').append(index).append('|').append(previousStage);
+        for(BigDecimal q:quantities)key.append('|').append(q==null?"null":format(q));
+        return key.toString();
+    }
+    // Some legal commands are no-ops in a particular state. Recognize only
+    // exact grammar, never treat a generic prompt returned to noise as success.
+    String semanticNoop(String input,String response) {
+        String s=norm(input);
+        if(s.equals("повтори")||s.equals("повторить"))return "repeat";
+        if(s.equals("пауза")||s.equals("остановись"))return "pause";
+        if(s.equals("сброс"))return "reset";
+        if(stage.equals("warehouse")&&(s.equals("закупка")||s.equals("инвентаризация")))return "mode:"+s;
+        if(stage.equals("preview")&&(s.equals("завершить")||s.equals("закончить")||s.equals("итог")))return "preview";
+        if(stage.equals("count")) {
+            if(s.equals("назад")||s.equals("предыдущий"))return "back";
+            if(s.startsWith("выбрать ")) s=s.substring(8).trim();
+            for(int i=0;i<ALIASES.length;i++)for(String alias:ALIASES[i])if(s.equals(alias))return "product:"+i;
+            if(response.startsWith("Записано:"))return "correct:"+semanticKey();
+        }
+        return null;
+    }
     public String stage() { return stage; }
     public String mode() { return mode; }
     public String prompt() {
@@ -144,9 +173,9 @@ public final class VoiceSession {
     private static String prefix(String s, String verb, String link, String operator, boolean reverse) {
         return s.replaceFirst("^(?:" + verb + ")\\s+" + NUM + "\\s+(?:" + link + ")\\s+" + NUM + "$", reverse ? "$2" + operator + "$1" : "$1" + operator + "$2");
     }
-    public static String calculate(String input) {
+    private static String calculatorSyntax(String input) {
         String s=norm(input);
-        if (s.length()>90) return "Ошибка: введите одно действие с двумя числами.";
+        if (s.length()>90) return "";
         s=s.replace('×','*').replace('÷','/').replace('−','-');
         s=s.replaceFirst("^" + NUM + "\\s*[xх]\\s*" + NUM + "$", "$1*$2");
         s=infix(s,"(?:умножить|умножыть|помножить|перемножить) на","*");
@@ -160,6 +189,16 @@ public final class VoiceSession {
         s=prefix(s,"вычесть","из","-",true);
         s=prefix(s,"прибавить","к","+",false);
         s=prefix(s,"сложить","и|с","+",false);
+        return s;
+    }
+    static String canonicalCalculator(String input) {
+        String s=calculatorSyntax(input);
+        Matcher m=Pattern.compile("^" + NUM + "\\s*([+*/-])\\s*" + NUM + "$").matcher(s);
+        if(!m.matches())return null;
+        return format(new BigDecimal(m.group(1).replace(',','.')))+m.group(2)+format(new BigDecimal(m.group(3).replace(',','.')));
+    }
+    public static String calculate(String input) {
+        String s=calculatorSyntax(input);
         Matcher m=Pattern.compile("^" + NUM + "\\s*([+*/-])\\s*" + NUM + "$").matcher(s);
         if(!m.matches()) return "Ошибка: введите одно действие с двумя числами.";
         try {

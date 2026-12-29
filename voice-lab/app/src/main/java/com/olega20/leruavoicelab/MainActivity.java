@@ -11,6 +11,10 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.media.AudioManager;
+import android.media.AudioAttributes;
+import android.speech.tts.UtteranceProgressListener;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.text.InputType;
@@ -40,6 +44,14 @@ public final class MainActivity extends Activity {
     private AlertDialog choiceDialog;
     private long choiceGeneration;
     private TextToSpeech tts;
+    private final SpeechGate speechGate = new SpeechGate();
+    private AudioManager audioManager;
+    private final AudioManager.OnAudioFocusChangeListener focusListener = change -> handler.post(() -> {
+        if (!destroyed && change < 0 && speechGate.speaking()) interruptSpeech();
+    });
+    private boolean ownsAudioFocus, resumed;
+    private Runnable pendingMicTimeout, pendingMicLaunch, speechWatchdog;
+    private String lastOwnPrompt, deferredSpeech;
     private TextView prompt, stage, status, preview, response, history;
     private EditText input;
     private Button mic, submit, cancel, mode, speakToggle;
@@ -49,12 +61,12 @@ public final class MainActivity extends Activity {
     private static final class RetainedState {
         final VoiceSession session;
         final boolean calculator, speechEnabled, initialPromptSpoken;
-        final String input, response, status;
+        final String input, response, status, lastOwnPrompt;
         RetainedState(MainActivity activity) {
             session = activity.session; calculator = activity.calculator;
-            speechEnabled = activity.speechEnabled; initialPromptSpoken = activity.initialPromptSpoken;
+            speechEnabled = activity.speechEnabled; initialPromptSpoken = activity.initialPromptSpoken; lastOwnPrompt=activity.lastOwnPrompt;
             input = activity.input.getText().toString(); response = activity.response.getText().toString();
-            status = activity.activeRequest != 0 || activity.choiceDialog != null ? "Распознавание прервано. Нажмите микрофон повторно." : activity.status.getText().toString();
+            status = activity.activeRequest != 0 || activity.speechGate.pending() || activity.choiceDialog != null ? "Распознавание прервано. Нажмите микрофон повторно." : activity.status.getText().toString();
         }
     }
     @SuppressWarnings("deprecation") @Override public Object onRetainNonConfigurationInstance() { return new RetainedState(this); }
@@ -62,11 +74,12 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("voice_lab_local", MODE_PRIVATE);
+        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         Object old = getLastNonConfigurationInstance();
         RetainedState retained = old instanceof RetainedState ? (RetainedState) old : null;
         if (retained != null) {
             session=retained.session; calculator=retained.calculator; speechEnabled=retained.speechEnabled;
-            initialPromptSpoken=retained.initialPromptSpoken;
+            initialPromptSpoken=retained.initialPromptSpoken; lastOwnPrompt=retained.lastOwnPrompt;
         }
         boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
@@ -145,29 +158,97 @@ public final class MainActivity extends Activity {
                 try {
                     int result = tts.setLanguage(RUSSIAN);
                     ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED;
+                    tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override public void onStart(String id) { }
+                        @Override public void onDone(String id) { handler.post(() -> speechEnded(id)); }
+                        @Override public void onError(String id) { handler.post(() -> speechEnded(id)); }
+                        @Override public void onStop(String id, boolean interrupted) { handler.post(() -> speechEnded(id)); }
+                    });
                     maybeSpeakInitialPrompt();
                 } catch (RuntimeException ignored) { ttsReady = false; }
             }));
         } catch (RuntimeException ignored) { ttsReady = false; }
     }
     private void maybeSpeakInitialPrompt() {
-        if (!initialPromptSpoken && ttsReady && speechEnabled && !destroyed && hasWindowFocus()) {
+        if (!initialPromptSpoken && ttsReady && speechEnabled && !destroyed && resumed && hasWindowFocus()) {
             initialPromptSpoken = true;
             say(calculator ? "Калькулятор. Назовите выражение." : session.prompt());
         }
     }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) maybeSpeakInitialPrompt();
+        if (focused) { flushDeferredSpeech(); maybeSpeakInitialPrompt(); }
+        else if (speechGate.pending()) cancelPendingMic("Распознавание не запущено: окно неактивно.");
+    }
+    @Override protected void onResume() { super.onResume(); resumed = true; flushDeferredSpeech(); maybeSpeakInitialPrompt(); }
+    @Override protected void onPause() {
+        resumed = false;
+        deferredSpeech = null;
+        cancelPendingMic(null);
+        if (speechGate.speaking()) interruptSpeech();
+        super.onPause();
+    }
+    @SuppressWarnings("deprecation") private boolean acquireSpeechFocus() {
+        if (ownsAudioFocus) return true;
+        if (audioManager == null) return false;
+        try { ownsAudioFocus = audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED; }
+        catch (RuntimeException ignored) { ownsAudioFocus = false; }
+        return ownsAudioFocus;
+    }
+    @SuppressWarnings("deprecation") private void releaseSpeechFocus() {
+        if (!ownsAudioFocus) return;
+        ownsAudioFocus = false;
+        try { if (audioManager != null) audioManager.abandonAudioFocus(focusListener); } catch (RuntimeException ignored) { }
+    }
+    private void speechEnded(String id) {
+        if (destroyed || !speechGate.endSpeech(id, SystemClock.elapsedRealtime())) return;
+        if (speechWatchdog != null) handler.removeCallbacks(speechWatchdog);
+        speechWatchdog = null;
+        releaseSpeechFocus();
+        maybeLaunchMic();
+    }
+    private void interruptSpeech() {
+        boolean waiting = speechGate.pending();
+        deferredSpeech = null;
+        speechGate.interrupt(SystemClock.elapsedRealtime());
+        clearPendingMicCallbacks();
+        if (speechWatchdog != null) handler.removeCallbacks(speechWatchdog);
+        speechWatchdog = null;
+        try { if (tts != null) tts.stop(); } catch (RuntimeException ignored) { }
+        releaseSpeechFocus();
+        if (waiting && !destroyed) { setListening(activeRequest != 0); status.setText("Подсказка прервана. Нажмите микрофон повторно."); }
+    }
+    private boolean ownsVisibleWindowFocus() {
+        return hasWindowFocus() || (choiceDialog != null && choiceDialog.isShowing() && choiceDialog.getWindow() != null && choiceDialog.getWindow().getDecorView().hasWindowFocus());
+    }
+    private void flushDeferredSpeech() {
+        if (!resumed || !ownsVisibleWindowFocus() || destroyed || activeRequest != 0 || speechGate.pending()) return;
+        String pending = deferredSpeech; deferredSpeech = null;
+        if (pending != null) say(pending);
     }
     private void say(String text) {
-        if (!speechEnabled || !ttsReady || tts == null || text == null || text.trim().isEmpty()) return;
-        try { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "voice-lab-" + System.nanoTime()); }
-        catch (RuntimeException ignored) { ttsReady = false; }
+        if (!speechEnabled || !ttsReady || tts == null || text == null || text.trim().isEmpty() || destroyed || activeRequest != 0 || speechGate.pending()) return;
+        // Android may deliver activity result before onResume. Defer the answer
+        // to the foreground; never play it during external recognition.
+        if (!resumed || !ownsVisibleWindowFocus()) { deferredSpeech = text; return; }
+        deferredSpeech = null;
+        if (!acquireSpeechFocus()) return;
+        String id = "voice-lab-" + System.nanoTime();
+        if (!speechGate.beginSpeech(id)) { releaseSpeechFocus(); return; }
+        if (speechWatchdog != null) handler.removeCallbacks(speechWatchdog);
+        speechWatchdog = () -> {
+            if (speechGate.speaking()) interruptSpeech(); // no completion proof: require a fresh click
+        };
+        handler.postDelayed(speechWatchdog, 30000L);
+        try {
+            if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS) lastOwnPrompt = text;
+            else speechEnded(id);
+        } catch (RuntimeException ignored) { ttsReady = false; speechEnded(id); }
     }
     private void toggleSpeech() {
         speechEnabled = !speechEnabled;
-        if (!speechEnabled && tts != null) tts.stop();
+        if (!speechEnabled) interruptSpeech();
         speakToggle.setText(speechEnabled ? "Звук: вкл" : "Звук: выкл");
         if (speechEnabled && !ttsReady) status.setText("Русский синтез речи пока недоступен. Текст остаётся на экране.");
     }
@@ -199,13 +280,13 @@ public final class MainActivity extends Activity {
         preview.setText(calculator ? "" : session.preview());
         preview.setVisibility(calculator ? View.GONE : View.VISIBLE);
         historySection.setVisibility(calculator ? View.VISIBLE : View.GONE); updateHistory();
-        setListening(activeRequest != 0);
+        setListening(activeRequest != 0 || speechGate.pending());
     }
     private void setListening(boolean active) {
         mic.setEnabled(!active); submit.setEnabled(!active); input.setEnabled(!active); cancel.setEnabled(active);
     }
     private void submitManual() {
-        if (activeRequest != 0 || choiceDialog != null) return;
+        if (activeRequest != 0 || speechGate.pending() || choiceDialog != null) return;
         String text = input.getText().toString().trim();
         if (text.isEmpty()) { status.setText("Введите текст или используйте микрофон."); return; }
         InputMethodManager manager = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
@@ -257,10 +338,44 @@ public final class MainActivity extends Activity {
         String value = prefs.getString(HISTORY, ""); history.setText(value.isEmpty() ? "Пока нет вычислений." : value);
     }
 
-    @SuppressWarnings("deprecation") private void recognize() {
-        if (activeRequest != 0 || choiceDialog != null || destroyed) return;
+    private void recognize() {
+        if (activeRequest != 0 || choiceDialog != null || destroyed || !resumed || !hasWindowFocus() || !speechGate.requestMic()) return;
         initialPromptSpoken = true;
-        if (tts != null) tts.stop();
+        deferredSpeech = null;
+        setListening(true);
+        status.setText(speechGate.speaking() ? "Дождитесь окончания подсказки…" : "Подготовка микрофона…");
+        pendingMicTimeout = () -> cancelPendingMic("Микрофон не запущен. Нажмите повторно после подсказки.");
+        handler.postDelayed(pendingMicTimeout, 10000L);
+        maybeLaunchMic();
+    }
+    private void clearPendingMicCallbacks() {
+        if (pendingMicTimeout != null) handler.removeCallbacks(pendingMicTimeout);
+        if (pendingMicLaunch != null) handler.removeCallbacks(pendingMicLaunch);
+        pendingMicTimeout = null; pendingMicLaunch = null;
+    }
+    private void cancelPendingMic(String message) {
+        boolean waiting = speechGate.pending();
+        speechGate.cancelPending(); clearPendingMicCallbacks();
+        if (waiting && !destroyed) {
+            setListening(activeRequest != 0);
+            status.setText(message == null ? "Распознавание не запущено. Нажмите микрофон снова." : message);
+        }
+    }
+    private void maybeLaunchMic() {
+        if (!speechGate.pending()) return;
+        if (destroyed || !resumed || !hasWindowFocus() || choiceDialog != null) { cancelPendingMic(null); return; }
+        long delay = speechGate.waitMillis(SystemClock.elapsedRealtime());
+        if (delay < 0) return; // still speaking; completion listener is the only wake-up
+        if (delay > 0) {
+            if (pendingMicLaunch != null) handler.removeCallbacks(pendingMicLaunch);
+            pendingMicLaunch = () -> { pendingMicLaunch = null; maybeLaunchMic(); };
+            handler.postDelayed(pendingMicLaunch, delay);
+            return;
+        }
+        if (!speechGate.beginCapture(SystemClock.elapsedRealtime())) return;
+        clearPendingMicCallbacks(); releaseSpeechFocus(); launchRecognizer();
+    }
+    @SuppressWarnings("deprecation") private void launchRecognizer() {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
@@ -281,11 +396,13 @@ public final class MainActivity extends Activity {
         catch (RuntimeException error) { clearRecognition(); status.setText("Распознавание недоступно. Введите текст вручную."); }
     }
     private void clearRecognition() {
-        activeRequest = 0; if (timeout != null) handler.removeCallbacks(timeout); timeout = null;
+        activeRequest = 0; speechGate.finishCapture(); if (timeout != null) handler.removeCallbacks(timeout); timeout = null;
         if (!destroyed) setListening(false);
     }
     private void closeRecognizer(int request) { try { finishActivity(request); } catch (RuntimeException ignored) { } }
     private void stopRecognition() {
+        deferredSpeech = null;
+        cancelPendingMic("Распознавание отменено.");
         if (activeRequest == 0) return;
         int request = activeRequest; clearRecognition(); closeRecognizer(request);
         status.setText("Распознавание отменено.");
@@ -305,7 +422,7 @@ public final class MainActivity extends Activity {
     private void handleRecognized(List<String> recognized) {
         LinkedHashSet<String> unique = new LinkedHashSet<>();
         List<String> variants;
-        try { variants = VoiceNumbers.candidates(recognized); }
+        try { variants = VoiceSemantic.candidates(session, calculator, recognized, lastOwnPrompt); }
         catch (RuntimeException error) {
             status.setText("Не удалось обработать распознанный текст. Введите его вручную.");
             return;
@@ -314,7 +431,8 @@ public final class MainActivity extends Activity {
             if (value != null && !value.trim().isEmpty()) unique.add(value.trim());
         }
         if (unique.isEmpty()) {
-            status.setText("Не удалось однозначно распознать число или команду. Повторите или введите текст.");
+            String retry = calculator ? "Назовите два числа и действие." : "warehouse".equals(session.stage()) ? "Скажите А или Б." : "count".equals(session.stage()) ? "Назовите количество товара или точное название." : session.prompt();
+            status.setText(retry + " Можно ввести текст."); say(retry);
             return;
         }
         ArrayList<String> choices = new ArrayList<>(unique);
@@ -359,7 +477,7 @@ public final class MainActivity extends Activity {
             String value = choices.get(i);
             String result = originalCalculator ? VoiceSession.calculate(value) : null;
             valid[i] = !originalCalculator || validCalculation(result);
-            labels[i] = originalCalculator ? value + " = " + result : value + "\n" + originalSession.prompt();
+            labels[i] = originalCalculator ? value + " = " + result : value;
             spoken.append(" Вариант ").append(i + 1).append(": ").append(value);
             if (originalCalculator) spoken.append(valid[i] ? " равно " : ". ").append(result);
             spoken.append('.');
@@ -381,14 +499,20 @@ public final class MainActivity extends Activity {
             choiceDialog = null;
             if (destroyed) return;
             if (!applied[0]) {
-                if (tts != null) tts.stop();
+                interruptSpeech();
                 status.setText("Вариант не выбран. Черновик и история не изменены.");
-                if (retry[0]) handler.post(() -> {
-                    if (!destroyed && generation == choiceGeneration && session == originalSession && calculator == originalCalculator && originalStage.equals(session.stage())) recognize();
-                });
+                if (retry[0]) handler.postDelayed(() -> {
+                    if (!destroyed && generation == choiceGeneration && session == originalSession && calculator == originalCalculator && originalStage.equals(session.stage())) {
+                        if (resumed && hasWindowFocus()) recognize();
+                        else status.setText("Повторите распознавание кнопкой микрофона.");
+                    }
+                }, 200L);
             }
         });
         dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().getDecorView().getViewTreeObserver().addOnWindowFocusChangeListener(focused -> {
+            if (focused && choiceDialog == dialog && generation == choiceGeneration) flushDeferredSpeech();
+        });
         Button apply = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
         apply.setEnabled(false);
         apply.setOnClickListener(v -> {
@@ -405,13 +529,13 @@ public final class MainActivity extends Activity {
         ++choiceGeneration;
         AlertDialog dialog = choiceDialog; choiceDialog = null;
         if (dialog != null) {
-            if (tts != null) tts.stop();
+            interruptSpeech();
             dialog.dismiss();
         }
     }
     @Override protected void onDestroy() {
         destroyed = true;
-        dismissChoice();
+        dismissChoice(); cancelPendingMic(null); interruptSpeech();
         int request = activeRequest; clearRecognition(); if (request != 0) closeRecognizer(request);
         handler.removeCallbacksAndMessages(null);
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
