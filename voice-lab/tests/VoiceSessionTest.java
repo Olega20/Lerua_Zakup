@@ -54,6 +54,15 @@ public class VoiceSessionTest {
     for (String[] row : speech) check(VoiceSession.calculate(row[0]).equals(row[1]), "speech: " + row[0]);
     for (String invalid : new String[]{"48 умножение 12", "48 x 12 x 2", "поделить 48 и 12", "вычесть 12 на 48", "умножить 48 на 12 кг", "48 плюс 12 потом 2", "сумка 48 на 12", "48 по 12", "48 х 12%"})
       check(VoiceSession.calculate(invalid).startsWith("Ошибка"), "reject: " + invalid);
-    System.out.println("69 checks passed");
+    for (String phrase : new String[]{"инвентаризация склад а", "склад а", "выбрать склад А", "склад A", "открой инвентаризацию склад A"}) {
+      VoiceSession w = new VoiceSession(); w.handle("инвентаризация"); w.handle(phrase);
+      check(w.stage().equals("count") && w.preview().contains("Учебный склад А"), "warehouse phrase: " + phrase);
+    }
+    VoiceSession w = new VoiceSession(); w.handle("открой закупку склад A");
+    check(w.mode().equals("Закупка") && w.stage().equals("count"), "compound purchase");
+    VoiceSession wrong = new VoiceSession(); wrong.handle("инвентаризация склад в");
+    check(wrong.stage().equals("warehouse") && wrong.preview().contains("склад не выбран"), "unknown warehouse held");
+    w.handle("склад Б"); check(w.preview().contains("Учебный склад А"), "do not switch active warehouse");
+    System.out.println("77 checks passed");
   }
 }

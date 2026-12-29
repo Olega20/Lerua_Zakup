@@ -1,6 +1,8 @@
 package com.olega20.leruavoicelab;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -21,6 +23,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 
 /** Standalone local demonstration; no MoySklad access, credentials or recording. */
@@ -33,6 +37,8 @@ public final class MainActivity extends Activity {
     private boolean calculator, speechEnabled = true, ttsReady, destroyed, initialPromptSpoken;
     private int activeRequest = 0, nextRequest = 12000;
     private Runnable timeout;
+    private AlertDialog choiceDialog;
+    private long choiceGeneration;
     private TextToSpeech tts;
     private TextView prompt, stage, status, preview, response, history;
     private EditText input;
@@ -48,7 +54,7 @@ public final class MainActivity extends Activity {
             session = activity.session; calculator = activity.calculator;
             speechEnabled = activity.speechEnabled; initialPromptSpoken = activity.initialPromptSpoken;
             input = activity.input.getText().toString(); response = activity.response.getText().toString();
-            status = activity.activeRequest != 0 ? "Распознавание прервано. Нажмите микрофон повторно." : activity.status.getText().toString();
+            status = activity.activeRequest != 0 || activity.choiceDialog != null ? "Распознавание прервано. Нажмите микрофон повторно." : activity.status.getText().toString();
         }
     }
     @SuppressWarnings("deprecation") @Override public Object onRetainNonConfigurationInstance() { return new RetainedState(this); }
@@ -166,15 +172,15 @@ public final class MainActivity extends Activity {
         if (speechEnabled && !ttsReady) status.setText("Русский синтез речи пока недоступен. Текст остаётся на экране.");
     }
     private void selectOperation(String operation) {
-        stopRecognition(); calculator = false; input.setText("");
+        dismissChoice(); stopRecognition(); calculator = false; input.setText("");
         receive(operation);
     }
     private void toggleMode() {
-        stopRecognition(); calculator = !calculator; response.setText(""); input.setText(""); updateView();
+        dismissChoice(); stopRecognition(); calculator = !calculator; response.setText(""); input.setText(""); updateView();
         say(calculator ? "Калькулятор. Назовите выражение." : session.prompt());
     }
     private void resetSession() {
-        stopRecognition(); session = new VoiceSession(); calculator = false; input.setText(""); response.setText("");
+        dismissChoice(); stopRecognition(); session = new VoiceSession(); calculator = false; input.setText(""); response.setText("");
         status.setText("Новая локальная сессия."); updateView(); say(session.prompt());
     }
     private void updateView() {
@@ -199,12 +205,18 @@ public final class MainActivity extends Activity {
         mic.setEnabled(!active); submit.setEnabled(!active); input.setEnabled(!active); cancel.setEnabled(active);
     }
     private void submitManual() {
-        if (activeRequest != 0) return;
+        if (activeRequest != 0 || choiceDialog != null) return;
         String text = input.getText().toString().trim();
         if (text.isEmpty()) { status.setText("Введите текст или используйте микрофон."); return; }
         InputMethodManager manager = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (manager != null) manager.hideSoftInputFromWindow(input.getWindowToken(), 0);
-        input.setText(""); receive(text);
+        // Typed input is explicit: a single decimal dot is never treated as
+        // a grouping ambiguity. Preserve manual syntax while normalizing
+        // explicit grouping/spoken thousands through the parser helper.
+        String canonical;
+        try { canonical = VoiceNumbers.manual(text); }
+        catch (RuntimeException error) { status.setText("Не удалось обработать текст. Исправьте его вручную."); return; }
+        input.setText(""); receive(canonical);
     }
     private void receive(String text) {
         if (destroyed || text == null || text.trim().isEmpty()) return;
@@ -213,8 +225,9 @@ public final class MainActivity extends Activity {
         try {
             if (calculator) {
                 String result = VoiceSession.calculate(text);
-                response.setText(result); appendHistory(text, result);
-                say(result != null && result.startsWith("Ошибка") ? result : text + " равно " + result);
+                response.setText(result);
+                if (validCalculation(result)) { appendHistory(text, result); say(text + " равно " + result); }
+                else say(result);
             } else {
                 String answer = session.handle(text);
                 response.setText(answer == null ? "" : answer);
@@ -222,8 +235,11 @@ public final class MainActivity extends Activity {
             }
         } catch (RuntimeException error) { response.setText("Не удалось обработать ответ. Уточните или введите текст вручную."); }
     }
+    private static boolean validCalculation(String result) {
+        return result != null && result.trim().matches("[+-]?[0-9]+(?:[.,][0-9]+)?");
+    }
     private void appendHistory(String expression, String result) {
-        if (result == null || result.trim().isEmpty()) return;
+        if (!validCalculation(result)) return;
         String old = prefs.getString(HISTORY, "");
         String line = expression.replace('\n', ' ') + " = " + result.replace('\n', ' ');
         String first = line.length() > 500 ? line.substring(0, 500) : line;
@@ -242,13 +258,13 @@ public final class MainActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation") private void recognize() {
-        if (activeRequest != 0 || destroyed) return;
+        if (activeRequest != 0 || choiceDialog != null || destroyed) return;
         initialPromptSpoken = true;
         if (tts != null) tts.stop();
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, calculator ? "Назовите выражение" : session.prompt());
         int request = nextRequest++; if (nextRequest > 32000) nextRequest = 12000;
@@ -282,12 +298,120 @@ public final class MainActivity extends Activity {
             status.setText(resultCode == RESULT_CANCELED ? "Распознавание отменено." : "Не удалось распознать речь. Попробуйте текстовый ввод."); return;
         }
         ArrayList<String> results = data == null ? null : data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-        String text = results == null || results.isEmpty() ? null : results.get(0);
-        if (text == null || text.trim().isEmpty()) { status.setText("Речь не распознана. Попробуйте ещё раз."); return; }
-        receive(text);
+        if (results == null || results.isEmpty()) { status.setText("Речь не распознана. Попробуйте ещё раз."); return; }
+        handleRecognized(results);
+    }
+
+    private void handleRecognized(List<String> recognized) {
+        LinkedHashSet<String> unique = new LinkedHashSet<>();
+        List<String> variants;
+        try { variants = VoiceNumbers.candidates(recognized); }
+        catch (RuntimeException error) {
+            status.setText("Не удалось обработать распознанный текст. Введите его вручную.");
+            return;
+        }
+        if (variants != null) for (String value : variants) {
+            if (value != null && !value.trim().isEmpty()) unique.add(value.trim());
+        }
+        if (unique.isEmpty()) {
+            status.setText("Не удалось однозначно распознать число или команду. Повторите или введите текст.");
+            return;
+        }
+        ArrayList<String> choices = new ArrayList<>(unique);
+        if (calculator) {
+            boolean hasValid = false;
+            for (String value : choices) if (validCalculation(VoiceSession.calculate(value))) { hasValid = true; break; }
+            if (!hasValid) {
+                status.setText("Выражение не завершено или некорректно. Назовите два числа и действие или введите вручную.");
+                say("Выражение не завершено или некорректно. Повторите.");
+                return;
+            }
+        }
+        if (choices.size() == 1) {
+            String value = choices.get(0);
+            if (calculator && !validCalculation(VoiceSession.calculate(value))) {
+                status.setText("Выражение не распознано. Повторите или введите его вручную.");
+                say("Выражение не распознано. Повторите.");
+                return;
+            }
+            receive(value);
+            return;
+        }
+        askInterpretation(choices);
+    }
+
+    // Preview only: evaluating calculator expressions is pure, and guided
+    // suggestions display the current prompt without calling session.handle.
+    private void askInterpretation(ArrayList<String> choices) {
+        dismissChoice();
+        final long generation = ++choiceGeneration;
+        final VoiceSession originalSession = session;
+        final boolean originalCalculator = calculator;
+        final String originalStage = session.stage();
+        final int[] selected = {-1};
+        final boolean[] applied = {false};
+        final boolean[] retry = {false};
+        final String[] labels = new String[choices.size()];
+        final boolean[] valid = new boolean[choices.size()];
+        StringBuilder spoken = new StringBuilder("Есть несколько вариантов. Выберите правильный.");
+        if (!originalCalculator) spoken.append(' ').append(originalSession.prompt());
+        for (int i = 0; i < choices.size(); i++) {
+            String value = choices.get(i);
+            String result = originalCalculator ? VoiceSession.calculate(value) : null;
+            valid[i] = !originalCalculator || validCalculation(result);
+            labels[i] = originalCalculator ? value + " = " + result : value + "\n" + originalSession.prompt();
+            spoken.append(" Вариант ").append(i + 1).append(": ").append(value);
+            if (originalCalculator) spoken.append(valid[i] ? " равно " : ". ").append(result);
+            spoken.append('.');
+        }
+        status.setText("Неоднозначное распознавание. Пока ничего не изменено.");
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Уточните вариант")
+                .setSingleChoiceItems(labels, -1, (window, which) -> {
+                    selected[0] = which;
+                    if (choiceDialog != null) choiceDialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(valid[which]);
+                })
+                .setPositiveButton("Применить", null)
+                .setNegativeButton("Повторить", (window, which) -> retry[0] = true)
+                .setNeutralButton("Отмена", null)
+                .create();
+        choiceDialog = dialog;
+        dialog.setOnDismissListener(window -> {
+            if (choiceDialog != dialog || generation != choiceGeneration) return;
+            choiceDialog = null;
+            if (destroyed) return;
+            if (!applied[0]) {
+                if (tts != null) tts.stop();
+                status.setText("Вариант не выбран. Черновик и история не изменены.");
+                if (retry[0]) handler.post(() -> {
+                    if (!destroyed && generation == choiceGeneration && session == originalSession && calculator == originalCalculator && originalStage.equals(session.stage())) recognize();
+                });
+            }
+        });
+        dialog.show();
+        Button apply = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        apply.setEnabled(false);
+        apply.setOnClickListener(v -> {
+            int index = selected[0];
+            if (destroyed || choiceDialog != dialog || generation != choiceGeneration || session != originalSession || calculator != originalCalculator || !originalStage.equals(session.stage()) || index < 0 || !valid[index]) return;
+            applied[0] = true;
+            dialog.dismiss();
+            receive(choices.get(index));
+        });
+        say(spoken.toString());
+    }
+
+    private void dismissChoice() {
+        ++choiceGeneration;
+        AlertDialog dialog = choiceDialog; choiceDialog = null;
+        if (dialog != null) {
+            if (tts != null) tts.stop();
+            dialog.dismiss();
+        }
     }
     @Override protected void onDestroy() {
         destroyed = true;
+        dismissChoice();
         int request = activeRequest; clearRecognition(); if (request != 0) closeRecognizer(request);
         handler.removeCallbacksAndMessages(null);
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }

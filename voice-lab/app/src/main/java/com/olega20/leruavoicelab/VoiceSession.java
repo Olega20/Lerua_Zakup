@@ -58,9 +58,12 @@ public final class VoiceSession {
             return prompt();
         }
         if (stage.equals("warehouse")) {
-            if (s.equals("учебный склад а") || s.equals("склад а") || s.equals("а")) warehouse = "Учебный склад А";
-            else if (s.equals("учебный склад б") || s.equals("склад б") || s.equals("б")) warehouse = "Учебный склад Б";
-            else return "Склад не найден. " + prompt();
+            Matcher selected = Pattern.compile("^(?:(?:открой(?:те)?\\s+)?(инвентаризаци[яю]|закупк[ау])\\s+)?(?:выбрать\\s+)?(?:(?:учебный\\s+)?склад\\s+)?([аaбb])$").matcher(s);
+            if (!selected.matches()) return "Склад не найден. " + prompt();
+            String letter=selected.group(2);
+            warehouse=(letter.equals("а")||letter.equals("a"))?"Учебный склад А":"Учебный склад Б";
+            String operation=selected.group(1);
+            if(operation!=null) mode=operation.startsWith("закуп")?"Закупка":"Инвентаризация";
             stage = "count"; index = 0;
             return prompt();
         }
