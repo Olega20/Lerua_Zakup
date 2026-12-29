@@ -1,0 +1,37 @@
+name: Voice Lab isolated APK
+on:
+  push:
+    branches: [voice-lab-test]
+    paths: ['voice-lab/**', '.github/workflows/voice-lab-once.yml']
+permissions:
+  contents: read
+jobs:
+  voice-lab:
+    if: github.ref == 'refs/heads/voice-lab-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Local logic tests (standalone Java)
+        run: |
+          mkdir -p /tmp/voice-test
+          javac -encoding UTF-8 -d /tmp/voice-test voice-lab/app/src/main/java/com/olega20/leruavoicelab/VoiceSession.java voice-lab/tests/VoiceSessionTest.java
+          java -ea -cp /tmp/voice-test VoiceSessionTest
+      - name: Build and verify only sandbox app
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          export VOICE_LAB_KEYSTORE=/tmp/voice-lab-test.jks
+          export VOICE_LAB_OUT=/tmp/voice-lab-build
+          keytool -genkeypair -keystore "$VOICE_LAB_KEYSTORE" -storepass android -alias voice-lab -keypass android -dname 'CN=Lerua Voice Lab Test,O=Independent Sandbox,C=US' -keyalg RSA -keysize 2048 -validity 3650
+          bash voice-lab/build-local.sh
+          mkdir -p /tmp/voice-artifact
+          cp "$VOICE_LAB_OUT/Lerua-Voice-Lab.apk" "$VOICE_LAB_OUT/Lerua-Voice-Lab.apk.sha256" /tmp/voice-artifact/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lerua-Voice-Lab-APK
+          path: /tmp/voice-artifact/*
+          retention-days: 7
