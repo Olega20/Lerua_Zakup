@@ -203,6 +203,7 @@ void main() {
     });
     final product = await sql.insert('products', {
       'moysklad_id': 'product',
+      'relevance_status': 'relevant',
       'name': 'Product',
       'kind': 'product',
       'uom_name': 'kg',
@@ -380,7 +381,7 @@ void main() {
         expectedQuantity: old,
         expectedProductId: 'remote-product',
       );
-  test('direct edits reject linked/unknown corrections, stale count, different product and fractional pieces', () async {
+  test('direct edits reject linked/unknown corrections, stale count, different product but allow fractional pieces', () async {
     transport.linkedCorrections = true;
     await expectLater(remoteEdit(3, 4), throwsStateError);
     transport.linkedCorrections = false;
@@ -391,10 +392,11 @@ void main() {
     transport.wrongRemoteProduct = true;
     await expectLater(remoteEdit(3, 4), throwsStateError);
     transport.wrongRemoteProduct = false;
-    await expectLater(remoteEdit(3, 4.5), throwsStateError);
     expect(transport.puts, 0);
-    await remoteEdit(3, 0);
-    expect(transport.puts, 1);
+    await remoteEdit(3, 4.5);
+    expect(transport.remoteQuantity, 4.5);
+    await remoteEdit(4.5, 0);
+    expect(transport.puts, 2);
     expect(transport.remoteQuantity, 0);
   });
   test('direct write lost confirmation: no new write until exact readback confirms prior target', () async {

@@ -654,6 +654,42 @@ class InventorySessionScreen extends StatefulWidget {
 class _InventorySessionScreenState extends State<InventorySessionScreen> {
   final TextEditingController quantityController = TextEditingController();
   final FocusNode quantityFocus = FocusNode();
+  final TextEditingController listSearchController = TextEditingController();
+  final ScrollController listScrollController = ScrollController(
+    keepScrollOffset: false,
+  );
+
+  List<int> get visibleLineIndices {
+    List<String> words(String value) => value
+        .toLowerCase()
+        .replaceAll('ё', 'е')
+        .split(RegExp(r'[^a-z0-9а-я]+'))
+        .where((word) => word.isNotEmpty)
+        .toList();
+    final query = words(listSearchController.text);
+    return List.generate(lines.length, (i) => i).where((i) {
+      final name = words(lines[i]['product_name_snapshot'] as String);
+      return query.every(
+        (prefix) => name.any((word) => word.startsWith(prefix)),
+      );
+    }).toList();
+  }
+
+  double get listRowExtent =>
+      112 * MediaQuery.textScalerOf(context).scale(14) / 14;
+
+  void _anchorCurrentListRow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !listMode || !listScrollController.hasClients) return;
+      final visibleIndex = visibleLineIndices.indexOf(index);
+      if (visibleIndex < 0) return;
+      final extent = listScrollController.position.maxScrollExtent;
+      listScrollController.jumpTo(
+        (visibleIndex * listRowExtent).clamp(0.0, extent).toDouble(),
+      );
+    });
+  }
+
   List<Map<String, Object?>> lines = [];
   Map<String, Object?>? session;
   int index = 0;
@@ -681,10 +717,12 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     Map<String, Object?> line, {
     TextStyle? style,
     TextAlign? textAlign,
+    int? maxLines,
   }) => ReferenceCardLink(
     line['product_name_snapshot'] as String,
     style: style,
     textAlign: textAlign,
+    maxLines: maxLines,
     onTap: busy || line['product_id'] is! int
         ? null
         : () async {
@@ -834,12 +872,24 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
   Future<void> _toggleListMode() async {
     if (busy) return;
     if (!editable) {
-      setState(() => listMode = !listMode);
+      setState(() {
+        listMode = !listMode;
+        listSearchController.clear();
+      });
+      if (listMode) _anchorCurrentListRow();
       return;
     }
     await _draftAction(() async {
-      setState(() => listMode = !listMode);
-      if (!listMode) _showCurrentValue();
+      setState(() {
+        listMode = !listMode;
+        listSearchController.clear();
+      });
+      if (listMode) {
+        quantityFocus.unfocus();
+        _anchorCurrentListRow();
+      } else {
+        _showCurrentValue();
+      }
     });
   }
 
@@ -847,6 +897,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     setState(() {
       index = selected;
       listMode = false;
+      listSearchController.clear();
     });
     _showCurrentValue();
   });
@@ -1021,6 +1072,8 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
   void dispose() {
     quantityController.dispose();
     quantityFocus.dispose();
+    listSearchController.dispose();
+    listScrollController.dispose();
     super.dispose();
   }
 
@@ -1066,13 +1119,14 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     final fieldUnit = line['uom_name_snapshot']?.toString() ?? '';
     final inlineBaseUnit = fieldUnit.isNotEmpty && fieldUnit.length <= 6;
     final expected = line['expected_stock'];
+    final visible = listMode ? visibleLineIndices : const <int>[];
     return PopScope(
       canPop: allowPop || !editable && !busy,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !busy && editable) _exitDraft();
       },
       child: Scaffold(
-        resizeToAvoidBottomInset: false,
+        resizeToAvoidBottomInset: listMode,
         appBar: AppBar(
           toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
               ? 88
@@ -1119,39 +1173,72 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
         ),
         body: Column(
           children: [
+            if (listMode)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: TextField(
+                  key: const ValueKey('inventory-list-search'),
+                  controller: listSearchController,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'Поиск товара',
+                    suffixIcon: listSearchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              listSearchController.clear();
+                              setState(() {});
+                              _anchorCurrentListRow();
+                            },
+                          ),
+                  ),
+                  onChanged: (_) {
+                    setState(() {});
+                    if (listScrollController.hasClients)
+                      listScrollController.jumpTo(0);
+                  },
+                ),
+              ),
             Expanded(
               child: listMode
-                  ? ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                      itemCount: lines.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, itemIndex) {
-                        final item = lines[itemIndex];
-                        final actual = item['actual_quantity'];
-                        final book = item['expected_stock'];
-                        return ListTile(
-                          selected: itemIndex == index,
-                          leading: CircleAvatar(
-                            child: Text('${itemIndex + 1}'),
-                          ),
-                          title: _productLink(item),
-                          subtitle: Text(
-                            'Учёт: ${book == null ? '—' : _formatQuantity((book as num).toDouble())} • Факт: ${actual == null ? 'не внесён' : _formatQuantity((actual as num).toDouble())} ${item['uom_name_snapshot']}',
-                          ),
-                          trailing: itemIndex == index
-                              ? const Icon(Icons.edit)
-                              : actual == null
-                              ? const Icon(Icons.radio_button_unchecked)
-                              : const Icon(
-                                  Icons.check_circle_outline,
-                                  color: Colors.green,
+                  ? visible.isEmpty
+                        ? const Center(child: Text('Товары не найдены'))
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                            controller: listScrollController,
+                            itemExtent: listRowExtent,
+                            itemCount: visible.length,
+                            itemBuilder: (context, visibleIndex) {
+                              final itemIndex = visible[visibleIndex];
+                              final item = lines[itemIndex];
+                              final actual = item['actual_quantity'];
+                              final book = item['expected_stock'];
+                              return ListTile(
+                                selected: itemIndex == index,
+                                leading: CircleAvatar(
+                                  child: Text('${itemIndex + 1}'),
                                 ),
-                          onTap: !editable || busy
-                              ? null
-                              : () => _selectListItem(itemIndex),
-                        );
-                      },
-                    )
+                                title: _productLink(item, maxLines: 2),
+                                subtitle: Text(
+                                  'Учёт: ${book == null ? '—' : _formatQuantity((book as num).toDouble())} • Факт: ${actual == null ? 'не внесён' : _formatQuantity((actual as num).toDouble())} ${item['uom_name_snapshot']}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: itemIndex == index
+                                    ? const Icon(Icons.edit)
+                                    : actual == null
+                                    ? const Icon(Icons.radio_button_unchecked)
+                                    : const Icon(
+                                        Icons.check_circle_outline,
+                                        color: Colors.green,
+                                      ),
+                                onTap: !editable || busy
+                                    ? null
+                                    : () => _selectListItem(itemIndex),
+                              );
+                            },
+                          )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
                       children: [

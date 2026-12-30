@@ -194,6 +194,79 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
+    'inventory list prefix search selects the original row and preserves its scroll anchor',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _MemoryInventoryRepository();
+      repository.lines.addAll(
+        List.generate(
+          40,
+          (i) => {
+            'id': i + 2,
+            'product_name_snapshot': i == 30
+                ? '\u041c\u0430\u0441\u043b\u043e \u0441\u043b\u0438\u0432\u043e\u0447\u043d\u043e\u0435 \u0432\u044b\u0441\u0448\u0435\u0435 \u043a\u0430\u0447\u0435\u0441\u0442\u0432\u043e'
+                : 'Product $i',
+            'expected_stock': 7,
+            'actual_quantity': null,
+            'uom_name_snapshot': 'pc',
+            'include_in_inventory': 1,
+          },
+        ),
+      );
+      final name = repository.lines[31]['product_name_snapshot'] as String;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: InventorySessionScreen(repository: repository, sessionId: 42),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byIcon(Icons.list_alt));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(
+        find.byKey(const ValueKey('inventory-list-search')),
+        '\u043c\u0430 \u0441\u043b\u0438 \u0432\u044b',
+      );
+      await tester.pump();
+      expect(find.text(name), findsOneWidget);
+      expect(find.text('Product 0'), findsNothing);
+      await tester.tap(find.widgetWithText(ListTile, name));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(QuantityKeyboard), findsOneWidget);
+      expect(find.text(name), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '1').first);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, ',').first);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, '5').first);
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.list_alt));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final selected = find.widgetWithText(ListTile, name);
+      expect(selected, findsOneWidget);
+      expect(tester.widget<ListTile>(selected).selected, isTrue);
+      expect(selected.hitTestable(), findsOneWidget);
+      expect(repository.lines[31]['actual_quantity'], 1.5);
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('inventory-list-search')),
+            )
+            .controller!
+            .text,
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
     'inventory keypad saves counts and list mode remains switchable',
     (tester) async {
       final repository = _MemoryInventoryRepository();

@@ -7,16 +7,24 @@ class ReferenceCardLink extends StatelessWidget {
     required this.onTap,
     this.style,
     this.textAlign,
+    this.maxLines,
   });
 
   final String label;
   final VoidCallback? onTap;
   final TextStyle? style;
   final TextAlign? textAlign;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
-    final text = Text(label, style: style, textAlign: textAlign);
+    final text = Text(
+      label,
+      style: style,
+      textAlign: textAlign,
+      maxLines: maxLines,
+      overflow: maxLines == null ? null : TextOverflow.ellipsis,
+    );
     if (onTap == null) return text;
     return InkWell(
       onTap: onTap,

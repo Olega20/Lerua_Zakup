@@ -1265,16 +1265,29 @@ void main() {
       'moysklad_id': 'inventory-product-1',
       'name': 'Товар первый',
       'kind': 'product',
+      'relevance_status': 'relevant',
       'uom_name': 'шт',
     });
     final product2 = await sql.insert('products', {
       'moysklad_id': 'inventory-product-2',
       'name': 'Товар второй',
       'kind': 'product',
+      'relevance_status': 'relevant',
       'uom_name': 'шт',
     });
+    final irrelevant = await sql.insert('products', {
+      'moysklad_id': 'irrelevant-inventory',
+      'name': 'Irrelevant',
+      'kind': 'product',
+      'relevance_status': 'irrelevant',
+    });
+    final unassigned = await sql.insert('products', {
+      'moysklad_id': 'unassigned-inventory',
+      'name': 'Unassigned',
+      'kind': 'product',
+    });
     await repository.assignProductsToStorageLocation(
-      [product1, product2],
+      [product1, product2, irrelevant, unassigned],
       warehouseId,
       locationId,
     );
@@ -1305,7 +1318,7 @@ void main() {
       containsAll(['Товар первый', 'Товар второй']),
     );
 
-    await repository.saveInventoryCount(stockLine['id'] as int, 5);
+    await repository.saveInventoryCount(stockLine['id'] as int, 5.5);
     await repository.resolveSkippedInventoryLines(
       sessionId,
       zeroLineIds: {skippedLine['id'] as int},
@@ -1317,7 +1330,7 @@ void main() {
     final zeroLine = lines.singleWhere(
       (line) => line['product_name_snapshot'] == 'Товар второй',
     );
-    expect(savedLine['actual_quantity'], 5);
+    expect(savedLine['actual_quantity'], 5.5);
     expect(zeroLine['actual_quantity'], 0);
     expect(zeroLine['include_in_inventory'], 1);
     expect((await repository.inventorySessions()).single['status'], 'draft');
@@ -1356,6 +1369,7 @@ void main() {
         (await repository.storageLocations(warehouseId)).single['id'] as int;
     final productId = await sql.insert('products', {
       'moysklad_id': 'inventory-product',
+      'relevance_status': 'relevant',
       'name': 'Товар для отправки',
       'kind': 'product',
       'uom_name': 'шт',
@@ -1371,7 +1385,7 @@ void main() {
       storageLocationIds: [locationId],
     );
     final line = (await repository.inventoryLines(sessionId)).single;
-    await repository.saveInventoryCount(line['id'] as int, 4);
+    await repository.saveInventoryCount(line['id'] as int, 4.5);
     await repository.syncInventorySession(sessionId);
 
     expect(api.postRequests, 1);
@@ -1396,7 +1410,7 @@ void main() {
     );
     final positions = payload['positions'] as List;
     expect(positions, hasLength(1));
-    expect(positions.single['quantity'], 4.0);
+    expect(positions.single['quantity'], 4.5);
     expect(api.putRequests, 1);
     expect(api.putBody, isEmpty);
     expect(

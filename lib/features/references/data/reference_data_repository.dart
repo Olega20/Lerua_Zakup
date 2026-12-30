@@ -956,6 +956,7 @@ class ReferenceDataRepository {
         ON pws.product_id=p.id AND pws.warehouse_moysklad_id=?
       WHERE psa.warehouse_id=? AND sl.warehouse_id=psa.warehouse_id AND sl.is_active=1
         AND p.is_archived=0 AND p.is_present=1 AND p.kind='product'
+        AND p.relevance_status='relevant'
         $locationFilter
       ORDER BY sl.sort_order,sl.name COLLATE NOCASE,p.name COLLATE NOCASE
       ''',
@@ -1069,23 +1070,6 @@ class ReferenceDataRepository {
     final unit = line['uom_name_snapshot']?.toString().trim().toLowerCase();
     if (unit == null || unit.isEmpty || unit == 'не указано')
       throw StateError('Не указана единица товара.');
-    if (const {
-          'шт',
-          'шт.',
-          'штука',
-          'штук',
-          'штуки',
-          'pcs',
-          'pc',
-          'piece',
-          'pieces',
-          'each',
-          'ед',
-          'ед.',
-        }.contains(unit) &&
-        quantity != quantity.roundToDouble()) {
-      throw StateError('Количество в штуках должно быть целым.');
-    }
   }
 
   Future<void> resolveSkippedInventoryLines(
