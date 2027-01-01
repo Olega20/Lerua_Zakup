@@ -51,7 +51,10 @@ void main() {
       expect(controller.text, isEmpty);
       await tester.tap(find.byIcon(Icons.calculate_outlined));
       await tester.pumpAndSettle();
-      expect(tester.getSize(keypad).height, lessThanOrEqualTo(240));
+      expect(
+        tester.getSize(keypad).height,
+        lessThanOrEqualTo(size.width >= 360 ? 208 : 240),
+      );
       for (final key in ['7', '0', '=']) {
         final rect = tester.getRect(find.widgetWithText(FilledButton, key));
         expect(rect.height, greaterThanOrEqualTo(44));

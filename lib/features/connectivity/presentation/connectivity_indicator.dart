@@ -5,9 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/api_connection_state.dart';
 
 class ConnectivityIndicator extends StatefulWidget {
-  const ConnectivityIndicator({super.key, required this.statuses});
+  const ConnectivityIndicator({
+    super.key,
+    required this.statuses,
+    this.showLabel = false,
+  });
 
   final Stream<ApiConnectionState> statuses;
+  final bool showLabel;
 
   @override
   State<ConnectivityIndicator> createState() => _ConnectivityIndicatorState();
@@ -50,7 +55,8 @@ class _ConnectivityIndicatorState extends State<ConnectivityIndicator> {
       ApiConnectionState.connected => 'МойСклад: соединение установлено',
       ApiConnectionState.unavailable => 'МойСклад: сервис недоступен',
     };
-    return Semantics(
+    final bar = Semantics(
+      key: const ValueKey('connectivity-indicator-slot'),
       container: true,
       label: label,
       child: Tooltip(
@@ -68,6 +74,17 @@ class _ConnectivityIndicatorState extends State<ConnectivityIndicator> {
           },
         ),
       ),
+    );
+    if (!widget.showLabel) return bar;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        bar,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+        ),
+      ],
     );
   }
 }

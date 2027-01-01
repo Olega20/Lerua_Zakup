@@ -22,11 +22,11 @@ abstract final class AppTheme {
   static const double itemSpacing = 6;
   static const double compactSpacing = 4;
   static const double keypadKeyHeight = 48;
-  static const double calculatorKeyHeight = 44;
+  static const double calculatorKeyHeight = 48;
+  static const double keypadSpacing = 2;
   static const double quantityKeypadHeight =
-      4 * keypadKeyHeight + 3 * compactSpacing;
-  static const double calculatorKeypadHeight =
-      5 * calculatorKeyHeight + 4 * compactSpacing;
+      4 * keypadKeyHeight + 3 * keypadSpacing;
+  static const double calculatorKeypadHeight = 5 * calculatorKeyHeight;
   static const double mainMenuFontSize = 20;
   static const double secondaryMenuFontSize = 16;
   static const double actionFontSize = 14;
@@ -75,6 +75,10 @@ abstract final class AppTheme {
     final subtleFill = controlSurfaceColor(colors);
     final radius = controlBorderRadius;
     final roundedShape = controlShape(colors);
+    final neutralShape = RoundedRectangleBorder(
+      borderRadius: radius,
+      side: BorderSide(color: colors.outlineVariant),
+    );
 
     return ThemeData(
       brightness: brightness,
@@ -107,17 +111,17 @@ abstract final class AppTheme {
           horizontal: compactSpacing,
           vertical: compactSpacing,
         ),
-        shape: roundedShape,
+        shape: neutralShape,
       ),
       expansionTileTheme: ExpansionTileThemeData(
-        backgroundColor: subtleFill,
-        collapsedBackgroundColor: subtleFill,
+        backgroundColor: colors.surface,
+        collapsedBackgroundColor: colors.surface,
         iconColor: colors.primary,
         collapsedIconColor: colors.primary,
         textColor: colors.onSurface,
         collapsedTextColor: colors.onSurface,
-        shape: roundedShape,
-        collapsedShape: roundedShape,
+        shape: neutralShape,
+        collapsedShape: neutralShape,
         tilePadding: const EdgeInsets.symmetric(
           horizontal: cardHorizontalPadding,
         ),
@@ -145,12 +149,15 @@ abstract final class AppTheme {
         ),
       ),
       listTileTheme: ListTileThemeData(
-        tileColor: subtleFill,
-        selectedTileColor: colors.primary.withOpacity(0.12),
+        tileColor: colors.surface,
+        selectedTileColor: Color.alphaBlend(
+          colors.primary.withOpacity(0.12),
+          colors.surface,
+        ),
         iconColor: colors.primary,
         selectedColor: colors.primary,
         textColor: colors.onSurface,
-        shape: roundedShape,
+        shape: neutralShape,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: cardHorizontalPadding,
           vertical: compactSpacing,
@@ -180,7 +187,7 @@ abstract final class AppTheme {
           foregroundColor: colors.onPrimary,
           disabledBackgroundColor: colors.surfaceContainerHighest,
           disabledForegroundColor: colors.onSurface.withOpacity(0.38),
-          minimumSize: const Size(48, 46),
+          minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           shape: roundedShape,
           side: controlBorderSide(colors),
@@ -194,7 +201,7 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: colors.primary,
           side: controlBorderSide(colors),
-          minimumSize: const Size(48, 44),
+          minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           shape: roundedShape,
           textStyle: const TextStyle(
@@ -208,7 +215,7 @@ abstract final class AppTheme {
           foregroundColor: colors.primary,
           backgroundColor: subtleFill,
           side: controlBorderSide(colors),
-          minimumSize: const Size(44, 42),
+          minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(
             horizontal: 10,
             vertical: itemSpacing,
@@ -224,7 +231,7 @@ abstract final class AppTheme {
         style: IconButton.styleFrom(
           foregroundColor: colors.primary,
           backgroundColor: subtleFill,
-          minimumSize: const Size(42, 42),
+          minimumSize: const Size(48, 48),
           shape: roundedShape,
         ),
       ),

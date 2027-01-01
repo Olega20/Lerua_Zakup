@@ -458,6 +458,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _sectionHeading(BuildContext context, String label) => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 3),
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.titleMedium
+          ?.copyWith(fontWeight: FontWeight.w700),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -482,6 +491,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   16,
                 ),
                 children: [
+                  _sectionHeading(context, 'Интерфейс'),
                   Text(
                     'Тема оформления',
                     style: Theme.of(context).textTheme.titleMedium,
@@ -558,6 +568,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     onTap: _pickSeedColor,
                   ),
+                  _sectionHeading(context, 'Подключение'),
                   Text(
                     'Номер работника исполнителя',
                     style: Theme.of(context).textTheme.titleMedium,
@@ -648,7 +659,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onPressed: _saving ? null : _saveToken,
                       child: Text(_saving ? 'Сохранение…' : 'Сохранить токен'),
                     ),
-                  const SizedBox(height: 28),
                   const SizedBox(height: 8),
                   ListTile(
                     key: const ValueKey('default-sms-sim-setting'),
@@ -663,8 +673,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _loadingSmsSubscriptions ? null : _pickDefaultSmsSim,
                   ),
-                  const SizedBox(height: AppTheme.sectionSpacing),
-                  const SizedBox(height: 12),
+                  _sectionHeading(context, 'Данные и синхронизация'),
                   ListTile(
                     key: const ValueKey('storage-usage-setting'),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14),
@@ -680,7 +689,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  _sectionHeading(context, 'Голос и диагностика'),
+                  const Text(
+                    'Голосовые команды включаются значком микрофона. Подробности и копирование диагностики доступны в голосовой панели.',
+                  ),
+                  _sectionHeading(context, 'Опасные действия'),
                   OutlinedButton(
                     onPressed: _resetSettings,
                     style: OutlinedButton.styleFrom(

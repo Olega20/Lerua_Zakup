@@ -571,6 +571,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
           children: [
             DropdownButtonFormField<int>(
               itemHeight: null,
+              isDense: false,
               initialValue: organizationId,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Организация'),
@@ -578,7 +579,12 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
                   .map(
                     (row) => DropdownMenuItem(
                       value: row['id'] as int,
-                      child: Text(row['name'] as String, softWrap: true),
+                      child: Text(
+                        row['name'] as String,
+                        softWrap: true,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   )
                   .toList(),
@@ -587,6 +593,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
               itemHeight: null,
+              isDense: false,
               key: ValueKey(warehouseId),
               initialValue: warehouseId,
               isExpanded: true,
@@ -595,7 +602,12 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
                   .map(
                     (row) => DropdownMenuItem(
                       value: row['id'] as int,
-                      child: Text(row['name'] as String, softWrap: true),
+                      child: Text(
+                        row['name'] as String,
+                        softWrap: true,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   )
                   .toList(),
@@ -725,8 +737,49 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     }).toList();
   }
 
-  double get listRowExtent =>
-      112 * MediaQuery.textScalerOf(context).scale(14) / 14;
+  String _countSummary(Map<String, Object?> item) {
+    final actual = item['actual_quantity'] as num?;
+    final book = item['expected_stock'] as num?;
+    final unit = item['uom_name_snapshot'] ?? '';
+    final status = actual == null
+        ? 'Не посчитано'
+        : book != null && (actual - book).abs() > 0.00000001
+        ? 'Расхождение'
+        : 'Посчитано';
+    return 'Учёт: ${book == null ? '—' : _formatQuantity(book.toDouble())} • '
+        'Факт: ${actual == null ? 'не внесён' : _formatQuantity(actual.toDouble())} $unit\n$status';
+  }
+
+  double _listRowExtent(int itemIndex) {
+    final theme = Theme.of(context);
+    final width = (MediaQuery.sizeOf(context).width - 152).clamp(
+      72.0,
+      double.infinity,
+    );
+    double measure(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: width);
+      final result = painter.height;
+      painter.dispose();
+      return result;
+    }
+
+    final item = lines[itemIndex];
+    return (measure(
+              item['product_name_snapshot'] as String,
+              theme.listTileTheme.titleTextStyle ?? theme.textTheme.titleMedium,
+            ) +
+            measure(
+              _countSummary(item),
+              theme.listTileTheme.subtitleTextStyle ??
+                  theme.textTheme.bodyMedium,
+            ) +
+            24)
+        .clamp(64.0, double.infinity);
+  }
 
   void _anchorCurrentListRow() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -735,7 +788,11 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
       if (visibleIndex < 0) return;
       final extent = listScrollController.position.maxScrollExtent;
       listScrollController.jumpTo(
-        (visibleIndex * listRowExtent).clamp(0.0, extent).toDouble(),
+        visibleLineIndices
+            .take(visibleIndex)
+            .fold<double>(0, (sum, i) => sum + _listRowExtent(i))
+            .clamp(0.0, extent)
+            .toDouble(),
       );
     });
   }
@@ -924,7 +981,8 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     if (!editable) {
       setState(() {
         listMode = !listMode;
-        listSearchController.clear();
+        if (listMode && !visibleLineIndices.contains(index))
+          listSearchController.clear();
       });
       if (listMode) _anchorCurrentListRow();
       return;
@@ -932,7 +990,8 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     await _draftAction(() async {
       setState(() {
         listMode = !listMode;
-        listSearchController.clear();
+        if (listMode && !visibleLineIndices.contains(index))
+          listSearchController.clear();
       });
       if (listMode) {
         quantityFocus.unfocus();
@@ -947,7 +1006,6 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     setState(() {
       index = selected;
       listMode = false;
-      listSearchController.clear();
     });
     _showCurrentValue();
   });
@@ -1225,7 +1283,15 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
           children: [
             if (listMode)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                child: Text(
+                  'Склад: ${session?['warehouse_name_snapshot'] ?? '—'}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            if (listMode)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                 child: TextField(
                   key: const ValueKey('inventory-list-search'),
                   controller: listSearchController,
@@ -1257,24 +1323,20 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                         : ListView.builder(
                             padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                             controller: listScrollController,
-                            itemExtent: listRowExtent,
+                            itemExtentBuilder: (visibleIndex, _) =>
+                                _listRowExtent(visible[visibleIndex]),
                             itemCount: visible.length,
                             itemBuilder: (context, visibleIndex) {
                               final itemIndex = visible[visibleIndex];
                               final item = lines[itemIndex];
                               final actual = item['actual_quantity'];
-                              final book = item['expected_stock'];
                               return ListTile(
                                 selected: itemIndex == index,
                                 leading: CircleAvatar(
                                   child: Text('${itemIndex + 1}'),
                                 ),
-                                title: _productLink(item, maxLines: 2),
-                                subtitle: Text(
-                                  'Учёт: ${book == null ? '—' : _formatQuantity((book as num).toDouble())} • Факт: ${actual == null ? 'не внесён' : _formatQuantity((actual as num).toDouble())} ${item['uom_name_snapshot']}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                title: _productLink(item),
+                                subtitle: Text(_countSummary(item)),
                                 trailing: itemIndex == index
                                     ? const Icon(Icons.edit)
                                     : actual == null
@@ -1297,7 +1359,11 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                           style: Theme.of(context).textTheme.headlineSmall,
                           textAlign: TextAlign.center,
                         ),
-                        const SizedBox(height: 12),
+                        Text(
+                          'Склад: ${session?['warehouse_name_snapshot'] ?? '—'}',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 6),
                         Text(
                           'Остаток по учёту: ${expected == null ? '—' : '${_formatQuantity((expected as num).toDouble())} ${line['uom_name_snapshot']}'}',
                           textAlign: TextAlign.center,
@@ -1716,6 +1782,7 @@ class _InventoryPositionEditDialogState
           ),
           const SizedBox(height: 8),
           QuantityKeyboard(
+            allowWideCalculator: false,
             controller: controller,
             onChanged: () => setState(() {}),
           ),

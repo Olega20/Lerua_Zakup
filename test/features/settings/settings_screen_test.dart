@@ -122,6 +122,28 @@ void main() {
           ),
   );
 
+  testWidgets(
+    'settings separates presentation, connection and destructive actions',
+    (tester) async {
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.text('Интерфейс'), findsOneWidget);
+      for (final label in [
+        'Подключение',
+        'Данные и синхронизация',
+        'Голос и диагностика',
+        'Опасные действия',
+      ]) {
+        await tester.scrollUntilVisible(
+          find.text(label),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('opens storage usage report from settings', (tester) async {
     const channel = MethodChannel('lerua_zakup/platform');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

@@ -23,6 +23,11 @@ class _Catalog extends Fake implements ReferenceDataRepository {
 void main() {
   test('Android 77 final and exact menu equivalents', () {
     expect(parseCommand('Открыть закупку.'), Command.purchase);
+    expect(parseCommand('Наза.'), Command.back);
+    expect(parseCommand('назадание'), isNull);
+    expect(parseCommand('наза дом'), isNull);
+    expect(parseCommand('дал'), isNull);
+    expect(parseCommand('да'), isNull);
     for (final (expected, forms) in [
       (Command.purchase, 'закупка закупку закупки закупок'),
       (Command.order, 'заказ заказы заказа заказов'),
@@ -68,7 +73,9 @@ void main() {
       await mic.event('partial');
       expect(voice.stage, contains('есть речь'));
       await mic.event('eou');
+      await mic.event('timing', '1820', 1);
       await mic.event('final', 'частная фраза', 1);
+      expect(voice.report, contains('1820 мс'));
       expect(voice.phrase, 'частная фраза');
       expect(voice.report, contains('5432'));
       expect(voice.report, contains('Не команда'));

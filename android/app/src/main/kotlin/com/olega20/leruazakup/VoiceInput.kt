@@ -9,12 +9,14 @@ import androidx.annotation.Keep
 import java.io.File
 import kotlin.concurrent.thread
 import org.json.JSONArray
+import org.json.JSONObject
 
 @Keep
 class VoiceInput(
     private val context: android.content.Context,
     private val foregroundSince: () -> Long,
     private val contextBias: () -> VoiceBridge.Bias,
+    private val continuousMode: () -> VoiceBridge.Continuous,
     private val emit: (String, Int, String) -> Unit
 ) {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -48,6 +50,27 @@ class VoiceInput(
                 return openModel(model.path, vad.path)
             } finally { vad.delete() }
         } finally { model.delete() }
+    }
+
+    // Only the explicit experimental mode forwards timed word hypotheses
+    // inside this app. No audio, storage, network, or external logging.
+    private fun navigationWords(started: Long, cutoff: Long, vararg groups: JSONArray?): String {
+        val out = JSONArray()
+        for (group in groups) {
+            if (group == null) continue
+            for (i in 0 until group.length()) {
+                if (out.length() >= 128) return out.toString()
+                val word = group.optJSONObject(i) ?: continue
+                val text = word.optString("text", "")
+                val from = word.optDouble("start", -1.0)
+                val to = word.optDouble("end", -1.0)
+                if (text.isEmpty() || text.length > 64 || !from.isFinite() || !to.isFinite() ||
+                    from < 0 || to < from || to > 86400 ||
+                    started + (from * 1000).toLong() < cutoff) continue
+                out.put(JSONObject().put("text", text).put("start", from).put("end", to))
+            }
+        }
+        return out.toString()
     }
 
     fun start() {
@@ -92,6 +115,7 @@ class VoiceInput(
                     }
                     if (!active) break
                     val snapshot = contextBias()
+                    val navSnapshot = continuousMode()
                     if (applied !== snapshot) {
                         setContext(handle, snapshot.text.toByteArray(Charsets.UTF_8))
                         applied = snapshot
@@ -104,7 +128,22 @@ class VoiceInput(
                             if (kind == "eou" || (kind == "partial" &&
                                 (event.optJSONArray("open")?.length() ?: 0) +
                                 (event.optJSONArray("tail")?.length() ?: 0) > 0)) {
-                                main.post { if (active) emit(kind, 0, "") }
+                                val navWords = if (kind == "partial" && navSnapshot.enabled)
+                                    navigationWords(started, maxOf(foregroundSince(), snapshot.since, navSnapshot.since),
+                                        event.optJSONArray("open"), event.optJSONArray("tail"))
+                                    else null
+                                main.post {
+                                    if (active) {
+                                        emit(kind, 0, "")
+                                        if (navWords != null && navSnapshot === continuousMode() &&
+                                            snapshot === contextBias() && navSnapshot.enabled) {
+                                            // Ignore all old words after foreground/prompt/screen transitions.
+                                            val cutoff = maxOf(foregroundSince(), snapshot.since, navSnapshot.since)
+                                            val current = navigationWords(started, cutoff, JSONArray(navWords))
+                                            if (current != "[]") emit("partial_nav", 0, current)
+                                        }
+                                    }
+                                }
                             }
                             continue
                         }
@@ -118,11 +157,25 @@ class VoiceInput(
                             words.getJSONObject(it).getString("text")
                         }
                         val seq = ++sequence
+                        // Approximate time from the model's last word timestamp to
+                        // delivery on the UI thread. Only milliseconds are retained;
+                        // no samples, transcripts or recordings are added to logs.
+                        val last = words.optJSONObject(words.length() - 1)?.optDouble("end", -1.0) ?: -1.0
                         main.post {
                             if (!active) return@post
                             if (snapshot === contextBias() &&
-                                spoken >= maxOf(foregroundSince(), snapshot.since)) emit("final", seq, phrase)
-                            else emit("stale", seq, "")
+                                spoken >= maxOf(foregroundSince(), snapshot.since, continuousMode().since)) {
+                                val navNow = continuousMode()
+                                if (navNow.enabled) {
+                                    val navWords = navigationWords(started, maxOf(foregroundSince(), snapshot.since, navNow.since), words)
+                                    emit("commit_nav", seq, navWords)
+                                }
+                                if (last.isFinite() && last >= first) {
+                                    val approx = android.os.SystemClock.elapsedRealtime() - (started + (last * 1000).toLong())
+                                    if (approx in 0L..60000L) emit("timing", seq, approx.toString())
+                                }
+                                emit("final", seq, phrase)
+                            } else emit("stale", seq, "")
                         }
                     }
                 }

@@ -1331,8 +1331,26 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                 children: [
                                   for (final source in sourceGroups.entries)
                                     ExpansionTile(
+                                      shape: Border(
+                                        bottom: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .outlineVariant,
+                                        ),
+                                      ),
+                                      collapsedShape: Border(
+                                        bottom: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .outlineVariant,
+                                        ),
+                                      ),
+                                      backgroundColor: Colors.transparent,
+                                      collapsedBackgroundColor:
+                                          Colors.transparent,
+                                      childrenPadding: EdgeInsets.zero,
                                       tilePadding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
+                                        horizontal: 8,
                                       ),
                                       title: Text(
                                         source.value.first['warehouse_name_snapshot']
@@ -1349,6 +1367,15 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                               bottom: 8,
                                             ),
                                             child: ListTile(
+                                              shape: Border(
+                                                bottom: BorderSide(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .outlineVariant,
+                                                ),
+                                              ),
+                                              tileColor: Colors.transparent,
+                                              minTileHeight: 48,
                                               onTap:
                                                   widget.referenceRepository ==
                                                       null
@@ -1780,6 +1807,24 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   ),
                                   for (final warehouse in warehouses.entries)
                                     ExpansionTile(
+                                      shape: Border(
+                                        bottom: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .outlineVariant,
+                                        ),
+                                      ),
+                                      collapsedShape: Border(
+                                        bottom: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .outlineVariant,
+                                        ),
+                                      ),
+                                      backgroundColor: Colors.transparent,
+                                      collapsedBackgroundColor:
+                                          Colors.transparent,
+                                      childrenPadding: EdgeInsets.zero,
                                       key: PageStorageKey(
                                         'request-${entry.key}-${warehouse.key}',
                                       ),
@@ -1803,10 +1848,19 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                         for (final line in warehouse.value)
                                           Padding(
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 16,
-                                              vertical: 2,
+                                              horizontal: 4,
+                                              vertical: 1,
                                             ),
                                             child: ListTile(
+                                              shape: Border(
+                                                bottom: BorderSide(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .outlineVariant,
+                                                ),
+                                              ),
+                                              tileColor: Colors.transparent,
+                                              minTileHeight: 48,
                                               key: ValueKey(
                                                 'request-line-${line['line_id']}',
                                               ),
@@ -2040,6 +2094,15 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 8),
                                     child: ListTile(
+                                      shape: Border(
+                                        bottom: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .outlineVariant,
+                                        ),
+                                      ),
+                                      tileColor: Colors.transparent,
+                                      minTileHeight: 48,
                                       onTap: widget.referenceRepository == null
                                           ? null
                                           : () => _openCalendarProduct(line),
@@ -3383,7 +3446,11 @@ class _ReceivingInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final displayValue = suffix == '₽' ? moneyDisplay(value) : value;
+    final displayValue = suffix == '₽'
+        ? moneyDisplay(value)
+        : RegExp(r'^-?\d+(\.\d*)?$').hasMatch(value)
+        ? value.replaceAll('.', ',')
+        : value;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -3981,5 +4048,5 @@ String _quantityLabel(Object? raw, Object? uom) {
   final value = quantity.endsWith('.0')
       ? quantity.substring(0, quantity.length - 2)
       : quantity;
-  return '$value ${uom ?? ''}'.trim();
+  return '${value.replaceAll('.', ',')} ${uom ?? ''}'.trim();
 }

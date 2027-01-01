@@ -102,6 +102,86 @@ class _FailingMemoryOrderRepositoryLines extends _MemoryOrderRepository {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'switching a long order to list reveals the exact current product',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _MemoryOrderRepository();
+      repository.testLines.addAll(
+        List.generate(
+          24,
+          (i) => {
+            'id': 1000 + i,
+            'product_name_snapshot':
+                'Товар ${i + 1} длинное название для проверки перехода',
+            'uom_name_snapshot': 'шт',
+            'quantity': 0.0,
+            'warehouse_name_snapshot': i.isEven ? 'Склад 2Ф' : 'Склад 2К2',
+          },
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrderDraftScreen(repository: repository, operationId: 1),
+        ),
+      );
+      await _pumpSeveral(tester);
+      for (var i = 0; i < 20; i++) {
+        await tester.tap(find.text('Далее'));
+        await _pumpSeveral(tester);
+      }
+      const label = 'Товар 19 длинное название для проверки перехода';
+      expect(find.text(label), findsOneWidget);
+      await tester.tap(find.byTooltip('Список товаров'));
+      for (var i = 0; i < 18; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text(label).hitTestable(), findsOneWidget);
+      expect(
+        tester.widget<ListTile>(find.widgetWithText(ListTile, label)).selected,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('list quantity and full warehouse context stay above keyboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _MemoryOrderRepository();
+    repository.testLines[0].addAll({
+      'warehouse_name_snapshot': 'Тестовый склад длинный 2Ф',
+      'storage_location_name_snapshot': 'Холодное место',
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrderDraftScreen(repository: repository, operationId: 1),
+      ),
+    );
+    await _pumpSeveral(tester);
+    expect(find.textContaining('Тестовый склад длинный 2Ф'), findsOneWidget);
+    expect(find.textContaining('Холодное место'), findsOneWidget);
+    await tester.tap(find.byTooltip('Список товаров'));
+    await _pumpSeveral(tester);
+    final field = find.byType(TextField);
+    expect(field, findsOneWidget);
+    final keypad = tester.getRect(find.byType(QuantityKeyboard));
+    expect(tester.getRect(field).bottom, lessThanOrEqualTo(keypad.top));
+    expect(
+      tester.getRect(find.byType(ListView)).bottom,
+      lessThanOrEqualTo(tester.getRect(field).top),
+    );
+    await tester.tap(find.text('7'));
+    await _pumpSeveral(tester);
+    expect(repository.savedQuantities[101], 7);
+  });
 
   testWidgets(
     'order input uses the inventory keypad, one-by-one navigation and autosaves',

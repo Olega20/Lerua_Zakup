@@ -177,6 +177,59 @@ class _QuantityCalendarRepository extends _LinesCalendarRepository {
 
 void main() {
   final now = DateTime(2026, 11, 19);
+  testWidgets(
+    'calendar warehouse and item form flat rows and localized amount',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: FullCalendarScreen(
+            now: now,
+            repository: _LinesCalendarRepository([
+              {
+                'operation_id': 1,
+                'operation_type': 'purchase',
+                'calendar_date': '2026-11-19',
+                'supplier_card_id': 1,
+                'supplier_calendar_date': '2026-11-19',
+                'request_status': 'not_sent',
+                'line_id': 1,
+                'product_name_snapshot': 'Длинный товар',
+                'supplier_name_snapshot': 'Поставщик UI',
+                'supplier_id': 1,
+                'product_moysklad_id_snapshot': 'u1',
+                'quantity': 2.5,
+                'calendar_quantity': 2.5,
+                'calendar_uom_name_snapshot': 'кг',
+                'uom_name_snapshot': 'кг',
+                'warehouse_id': 1,
+                'warehouse_name_snapshot': 'Склад UI',
+              },
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Поставщик UI'));
+      await tester.pumpAndSettle();
+      final nested = find.byWidgetPredicate(
+        (w) =>
+            w is ExpansionTile &&
+            w.title is Text &&
+            (w.title as Text).data == 'Склад UI',
+      );
+      expect(tester.widget<ExpansionTile>(nested).shape, isA<Border>());
+      await tester.tap(find.text('Склад UI'));
+      await tester.pumpAndSettle();
+      expect(find.text('2,5 кг'), findsOneWidget);
+      expect(
+        tester
+            .widget<ListTile>(find.byKey(const ValueKey('request-line-1')))
+            .shape,
+        isA<Border>(),
+      );
+    },
+  );
 
   testWidgets(
     'marking supplier sent preserves scroll during and after refresh',

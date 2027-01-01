@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:lerua_zakup/features/business_operations/presentation/operation_scope_picker.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/app/app_theme.dart';
@@ -119,6 +121,62 @@ void main() {
 
   tearDown(() => database.close());
 
+  testWidgets(
+    'warehouse search expands matching shelves without changing selection',
+    (tester) async {
+      Map<int, Set<int>>? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  result = await OperationScopePicker.showLoaded(
+                    context,
+                    [
+                      {'id': 1, 'name': 'Склад А'},
+                      {'id': 2, 'name': 'Склад Б'},
+                    ],
+                    {
+                      1: [
+                        {'id': 11, 'name': 'Холодное место'},
+                      ],
+                      2: [
+                        {'id': 22, 'name': 'Сухое место'},
+                      ],
+                    },
+                    {
+                      1: {11},
+                      2: {22},
+                    },
+                    null,
+                  );
+                },
+                child: const Text('Выбор'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Выбор'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('warehouse-location-search')),
+        'Холодное',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Холодное место'), findsOneWidget);
+      expect(find.text('Склад Б'), findsNothing);
+      expect(find.textContaining('2 склада'), findsOneWidget);
+      await tester.tap(find.text('Продолжить'));
+      await tester.pumpAndSettle();
+      expect(result, {
+        1: {11},
+        2: {22},
+      });
+    },
+  );
+
   Finder warehouseTile(String name) =>
       find.widgetWithText(CheckboxListTile, name);
   Finder shelfTile(String name) => find.widgetWithText(CheckboxListTile, name);
@@ -134,8 +192,10 @@ void main() {
     await _tap(tester, find.text(label));
     await _waitFor(tester, find.byType(AlertDialog));
     final list = find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.byType(Scrollable),
+      of: find.byKey(const ValueKey('warehouse-location-list')),
+      matching: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ),
     );
     await tester.scrollUntilVisible(
       warehouseTile('Warehouse A'),
@@ -364,8 +424,10 @@ void main() {
       await _tap(tester, find.text('Новая закупка'));
       await _waitFor(tester, find.byType(AlertDialog));
       final list = find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byType(Scrollable),
+        of: find.byKey(const ValueKey('warehouse-location-list')),
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
       );
       expect(
         tester.state<ScrollableState>(list).position.viewportDimension,

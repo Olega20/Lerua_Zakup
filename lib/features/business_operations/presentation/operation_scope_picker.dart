@@ -53,9 +53,17 @@ class OperationScopePicker {
     BuildContext context,
     List<Map<String, Object?>> warehouses,
     Map<int, List<Map<String, Object?>>> locationsByWarehouse,
-    Map<int, Set<int>> selected,
+    Map<int, Set<int>> initialSelection,
     VoiceRequest? initial,
   ) {
+    final selected = initialSelection.map(
+      (key, value) => MapEntry(key, Set<int>.from(value)),
+    );
+    var query = '';
+    var searchRevision = 0;
+    String normalized(Object? value) =>
+        (value ?? '').toString().toLowerCase().replaceAll('ё', 'е').trim();
+    bool matches(Object? value) => normalized(value).contains(query);
     void finish(BuildContext dialog) {
       if (selected.isEmpty || selected.values.any((v) => v.isEmpty)) return;
       Navigator.pop(
@@ -70,10 +78,7 @@ class OperationScopePicker {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 16,
-          ),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
           titlePadding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
           titleTextStyle: Theme.of(context).textTheme.titleMedium
               ?.copyWith(fontWeight: FontWeight.w700),
@@ -92,6 +97,8 @@ class OperationScopePicker {
                 return false;
               }
               setDialogState(() {
+                query = '';
+                searchRevision++;
                 selected.clear();
                 voiced
                   ..clear()
@@ -114,7 +121,7 @@ class OperationScopePicker {
           content: SizedBox(
             width: 520,
             height:
-                ((90 +
+                ((158 +
                             warehouses.length * 82 +
                             expandedWarehouses.fold<int>(
                                   0,
@@ -127,7 +134,29 @@ class OperationScopePicker {
                     .clamp(180.0, 480.0)
                     .toDouble(),
             child: ListView(
+              key: const ValueKey('warehouse-location-list'),
               children: [
+                KeyedSubtree(
+                  key: ValueKey(searchRevision),
+                  child: TextField(
+                    key: const ValueKey('warehouse-location-search'),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Склад или место хранения',
+                      isDense: true,
+                    ),
+                    onChanged: (value) =>
+                        setDialogState(() => query = normalized(value)),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${selected.length} ${selected.length == 1
+                      ? 'склад'
+                      : selected.length >= 2 && selected.length <= 4
+                      ? 'склада'
+                      : 'складов'} • ${selected.values.fold<int>(0, (n, v) => n + v.length)} мест хранения',
+                ),
                 Text(
                   selected.isEmpty
                       ? 'Выберите места хранения вручную.'
@@ -140,9 +169,18 @@ class OperationScopePicker {
                       final warehouseId = warehouse['id'] as int;
                       final locations = locationsByWarehouse[warehouseId]!;
                       final chosen = selected[warehouseId] ?? <int>{};
-                      final isExpanded = expandedWarehouses.contains(
-                        warehouseId,
-                      );
+                      final warehouseMatch = matches(warehouse['name']);
+                      final filteredLocations =
+                          query.isNotEmpty && !warehouseMatch
+                          ? locations
+                                .where((row) => matches(row['name']))
+                                .toList()
+                          : locations;
+                      if (!warehouseMatch && filteredLocations.isEmpty)
+                        return const SizedBox.shrink();
+                      final isExpanded =
+                          expandedWarehouses.contains(warehouseId) ||
+                          (query.isNotEmpty && !warehouseMatch);
                       final allSelected =
                           locations.isNotEmpty &&
                           chosen.length == locations.length;
@@ -218,7 +256,7 @@ class OperationScopePicker {
                             ),
                             if (isExpanded) const Divider(height: 1),
                             if (isExpanded)
-                              for (final location in locations)
+                              for (final location in filteredLocations)
                                 Padding(
                                   padding: const EdgeInsets.only(left: 20),
                                   child: CheckboxListTile(

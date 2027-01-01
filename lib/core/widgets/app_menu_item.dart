@@ -12,6 +12,7 @@ class AppMenuItem extends StatelessWidget {
     required this.title,
     required this.onTap,
     this.fontSize = AppTheme.secondaryMenuFontSize,
+    this.secondary = false,
     this.icon,
     this.subtitle,
     this.trailing,
@@ -25,6 +26,7 @@ class AppMenuItem extends StatelessWidget {
   final String title;
   final VoidCallback? onTap;
   final double fontSize;
+  final bool secondary;
   final IconData? icon;
   final String? subtitle;
   final Widget? trailing;
@@ -71,7 +73,7 @@ class AppMenuItem extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final radius = AppTheme.controlBorderRadius;
     final titleStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
-      color: colors.primary,
+      color: secondary ? colors.onSurfaceVariant : colors.primary,
       fontSize: fontSize,
       fontWeight: FontWeight.w600,
     );
@@ -82,7 +84,13 @@ class AppMenuItem extends StatelessWidget {
         onTap: onTap,
         borderRadius: radius,
         child: Ink(
-          decoration: AppTheme.controlDecoration(colors),
+          decoration: secondary
+              ? BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  borderRadius: radius,
+                  border: Border.all(color: colors.outlineVariant),
+                )
+              : AppTheme.controlDecoration(colors),
           child: Padding(
             padding: padding,
             child: Row(

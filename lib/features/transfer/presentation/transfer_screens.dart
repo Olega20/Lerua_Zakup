@@ -102,53 +102,61 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
             ),
             content: SizedBox(
               width: 420,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<int>(
-                    itemHeight: null,
-                    isExpanded: true,
-                    value: organizationId,
-                    decoration: const InputDecoration(
-                      labelText: 'Организация',
-                      border: OutlineInputBorder(),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<int>(
+                      itemHeight: null,
+                      isDense: false,
+                      isExpanded: true,
+                      value: organizationId,
+                      decoration: const InputDecoration(
+                        labelText: 'Организация',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: organizations.map((organization) {
+                        return DropdownMenuItem<int>(
+                          value: organization['id'] as int,
+                          child: Text(
+                            organization['name'] as String,
+                            softWrap: true,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (value) =>
+                          setDialogState(() => organizationId = value),
                     ),
-                    items: organizations.map((organization) {
-                      return DropdownMenuItem<int>(
-                        value: organization['id'] as int,
-                        child: Text(
-                          organization['name'] as String,
-                          softWrap: true,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (value) =>
-                        setDialogState(() => organizationId = value),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    itemHeight: null,
-                    isExpanded: true,
-                    key: ValueKey(destinationWarehouseId),
-                    value: destinationWarehouseId,
-                    decoration: const InputDecoration(
-                      labelText: 'Склад назначения',
-                      border: OutlineInputBorder(),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      itemHeight: null,
+                      isDense: false,
+                      isExpanded: true,
+                      key: ValueKey(destinationWarehouseId),
+                      value: destinationWarehouseId,
+                      decoration: const InputDecoration(
+                        labelText: 'Склад назначения',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: warehouses.map((warehouse) {
+                        return DropdownMenuItem<int>(
+                          value: warehouse['id'] as int,
+                          child: Text(
+                            warehouse['name'] as String,
+                            softWrap: true,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (value) =>
+                          setDialogState(() => destinationWarehouseId = value),
                     ),
-                    items: warehouses.map((warehouse) {
-                      return DropdownMenuItem<int>(
-                        value: warehouse['id'] as int,
-                        child: Text(
-                          warehouse['name'] as String,
-                          softWrap: true,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (value) =>
-                        setDialogState(() => destinationWarehouseId = value),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -449,6 +457,7 @@ class TransferDraftScreen extends StatefulWidget {
 class _TransferDraftScreenState extends State<TransferDraftScreen> {
   final TextEditingController quantityController = TextEditingController();
   final FocusNode quantityFocus = FocusNode();
+  final _listAnchor = DraftListAnchor();
   late final CustomUnitsRepository customUnitsRepository =
       CustomUnitsRepository(database: widget.repository.database);
   Map<String, Object?>? selectedCustomUnit;
@@ -609,6 +618,22 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     return payload['destination_warehouse_name'] as String? ?? 'Не выбран';
   }
 
+  String _sourceStockLabel(
+    Map<String, Object?> line,
+    Map<String, Object?> warehouse,
+  ) {
+    final warehouseId = warehouse['moysklad_id'];
+    final rows = (warehouseOverview[line['product_id']] ?? [])
+        .where(
+          (row) =>
+              warehouseId != null &&
+              row['warehouse_moysklad_id'] == warehouseId,
+        )
+        .toList();
+    final stock = rows.length == 1 ? rows.single['stock'] : null;
+    return 'Учётный остаток: ${stock == null ? '—' : '${_stockValue(stock)} ${line['uom_name_snapshot'] ?? ''}'}';
+  }
+
   Future<void> _chooseSourceWarehouse(int lineIndex) async {
     final line = lines[lineIndex];
     final destinationId = _destinationWarehouseId;
@@ -625,7 +650,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       context: context,
       builder: (dialogContext) => SimpleDialog(
         title: WarehouseTitle(
-          title: 'Склад-источник: ${line['product_name_snapshot']}',
+          title: 'Склад-источник',
           rows: choices,
           select: (ids) {
             Navigator.pop(dialogContext, ids.single);
@@ -633,6 +658,13 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
           },
         ),
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              line['product_name_snapshot'] as String,
+              style: Theme.of(dialogContext).textTheme.bodyMedium,
+            ),
+          ),
           for (final warehouse in choices)
             SimpleDialogOption(
               onPressed: () =>
@@ -645,7 +677,19 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                         : Icons.radio_button_unchecked,
                   ),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(warehouse['name'] as String)),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(warehouse['name'] as String),
+                        Text(
+                          _sourceStockLabel(line, warehouse),
+                          style: Theme.of(dialogContext).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -871,6 +915,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       if (index + delta < 0 || index + delta >= lines.length) return;
       setState(() => index += delta);
       _showCurrentValue();
+      if (listMode) _listAnchor.reveal(index, lines.length);
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -883,7 +928,12 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     await _persistCurrent();
     if (!mounted) return;
     setState(() => listMode = !listMode);
-    if (!listMode) _showCurrentValue();
+    if (listMode) {
+      _listAnchor.reveal(index, lines.length);
+    } else {
+      _listAnchor.cancel();
+      _showCurrentValue();
+    }
   }
 
   Future<void> _selectListItem(int selected) async {
@@ -1016,6 +1066,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
   void dispose() {
     quantityController.dispose();
     quantityFocus.dispose();
+    _listAnchor.dispose();
     super.dispose();
   }
 
@@ -1121,67 +1172,74 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
           children: [
             Expanded(
               child: listMode
-                  ? ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                      itemCount: lines.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, itemIndex) {
-                        final item = lines[itemIndex];
-                        final quantity =
-                            item['display_quantity'] ?? item['quantity'];
-                        final displayUnit =
-                            item['display_uom_name_snapshot'] ??
-                            item['uom_name_snapshot'];
-                        return ListTile(
-                          selected: itemIndex == index,
-                          minVerticalPadding: 10,
-                          isThreeLine: true,
-                          leading: CircleAvatar(
-                            child: Text('${itemIndex + 1}'),
-                          ),
-                          title: _productLink(item),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} $displayUnit',
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Источник: ${item['warehouse_name_snapshot'] ?? 'Не выбран'}',
-                              ),
-                              const SizedBox(height: 4),
-                              ..._warehouseStockWidgets(
-                                item['product_id'] as int?,
-                                item['uom_name_snapshot'] as String? ?? '',
-                              ),
-                            ],
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Выбрать склад-источник',
-                                onPressed: () =>
-                                    _chooseSourceWarehouse(itemIndex),
-                                icon: const Icon(Icons.warehouse_outlined),
-                              ),
-                              if (itemIndex == index)
-                                const Icon(Icons.edit)
-                              else if (quantity == null ||
-                                  (quantity as num) <= 0)
-                                const Icon(Icons.radio_button_unchecked)
-                              else
-                                const Icon(
-                                  Icons.check_circle_outline,
-                                  color: Colors.green,
+                  ? Material(
+                      color: Theme.of(context).colorScheme.surface,
+                      clipBehavior: Clip.hardEdge,
+                      child: ListView.separated(
+                        controller: _listAnchor.controller,
+                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                        itemCount: lines.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, itemIndex) {
+                          final item = lines[itemIndex];
+                          final quantity =
+                              item['display_quantity'] ?? item['quantity'];
+                          final displayUnit =
+                              item['display_uom_name_snapshot'] ??
+                              item['uom_name_snapshot'];
+                          return ListTile(
+                            key: _listAnchor.keyFor(itemIndex),
+                            selected: itemIndex == index,
+                            minVerticalPadding: 10,
+                            isThreeLine: true,
+                            leading: CircleAvatar(
+                              child: Text('${itemIndex + 1}'),
+                            ),
+                            title: _productLink(item),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Количество: ${quantity == null || (quantity as num) <= 0 ? '—' : _formatQuantity(quantity.toDouble())} $displayUnit',
                                 ),
-                            ],
-                          ),
-                          onTap: () => _selectListItem(itemIndex),
-                        );
-                      },
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Источник: ${item['warehouse_name_snapshot'] ?? 'Не выбран'}',
+                                ),
+                                Text('Куда: $_destinationWarehouseName'),
+                                const SizedBox(height: 4),
+                                ..._warehouseStockWidgets(
+                                  item['product_id'] as int?,
+                                  item['uom_name_snapshot'] as String? ?? '',
+                                ),
+                              ],
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Выбрать склад-источник',
+                                  onPressed: () =>
+                                      _chooseSourceWarehouse(itemIndex),
+                                  icon: const Icon(Icons.warehouse_outlined),
+                                ),
+                                if (itemIndex == index)
+                                  const Icon(Icons.edit)
+                                else if (quantity == null ||
+                                    (quantity as num) <= 0)
+                                  const Icon(Icons.radio_button_unchecked)
+                                else
+                                  const Icon(
+                                    Icons.check_circle_outline,
+                                    color: Colors.green,
+                                  ),
+                              ],
+                            ),
+                            onTap: () => _selectListItem(itemIndex),
+                          );
+                        },
+                      ),
                     )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
@@ -1189,6 +1247,10 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                         _productLink(
                           line,
                           style: Theme.of(context).textTheme.headlineSmall,
+                          textAlign: TextAlign.center,
+                        ),
+                        Text(
+                          'Куда: $_destinationWarehouseName',
                           textAlign: TextAlign.center,
                         ),
                         if (widget.isCompletedRecord) ...[
@@ -1263,6 +1325,17 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                       ],
                     ),
             ),
+            if (listMode)
+              ListQuantityInput(
+                controller: quantityController,
+                focusNode: quantityFocus,
+                unit:
+                    (selectedCustomUnit?['name'] ??
+                            line['display_uom_name_snapshot'] ??
+                            line['uom_name_snapshot'])
+                        ?.toString() ??
+                    '',
+              ),
             QuantityKeyboard(
               controller: quantityController,
               enabled: !saving && !leaving,

@@ -196,6 +196,34 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
+    'inventory list permits wrapping beyond two lines with accurate status',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _MemoryInventoryRepository();
+      const name = 'Масло сливочное 82,5 процента высшее качество';
+      repository.lines[0]['product_name_snapshot'] = name;
+      repository.lines[0]['actual_quantity'] = 1.5;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: InventorySessionScreen(repository: repository, sessionId: 42),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byIcon(Icons.list_alt));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final title = tester.widget<Text>(find.text(name));
+      expect(title.maxLines == null || title.maxLines! >= 3, isTrue);
+      expect(find.textContaining('Расхождение'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'inventory list prefix search selects the original row and preserves its scroll anchor',
     (tester) async {
       tester.view.physicalSize = const Size(420, 900);
@@ -263,7 +291,7 @@ void main() {
             )
             .controller!
             .text,
-        isEmpty,
+        'ма сли вы',
       );
     },
   );

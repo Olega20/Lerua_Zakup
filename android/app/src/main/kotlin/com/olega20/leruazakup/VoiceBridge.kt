@@ -19,6 +19,12 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
     private var active: Int? = null
     // Immutable snapshot; the audio thread is the only TinyASR session owner.
     data class Bias(val text: String, val since: Long)
+    data class Continuous(val enabled: Boolean, val since: Long)
+    @Volatile var continuous = Continuous(false, 0L)
+        private set
+    private fun updateContinuous(enabled: Boolean) {
+        continuous = Continuous(enabled, android.os.SystemClock.elapsedRealtime())
+    }
     @Volatile var bias = Bias("", 0L)
         private set
 
@@ -60,6 +66,15 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
                         updateBias(text)
                     }
                 }
+                "continuous" -> {
+                    val args = call.arguments as? List<*>
+                    val enabled = args?.getOrNull(1) as? Boolean
+                    val valid = active != null && args?.getOrNull(0) == active &&
+                        resumed && enabled != null
+                    if (valid) updateContinuous(enabled == true)
+                    result.success(valid)
+                    return@setMethodCallHandler
+                }
                 "stop" -> stop()
                 else -> return@setMethodCallHandler result.notImplemented()
             }
@@ -83,6 +98,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
         waiting = null
         granted = false
         active = id
+        updateContinuous(false)
         VoiceService.owner = WeakReference(this)
         try {
             ContextCompat.startForegroundService(activity, Intent(activity, VoiceService::class.java)
@@ -147,6 +163,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
 
     fun pause() {
         resumed = false
+        updateContinuous(false)
         updateBias("")
         completeQuestion(false)
     }
@@ -178,6 +195,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
         if (active != id && waiting != id) return
         completeQuestion(false)
         updateBias("")
+        updateContinuous(false)
         active = null
         waiting = null
         granted = false

@@ -63,10 +63,10 @@ class VoiceService : Service() {
                 .build()
             ServiceCompat.startForeground(this, NOTICE, notice,
                 if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
-            input = VoiceInput(this, { bridge.foregroundSince }, { bridge.bias }) { event, seq, text ->
+            input = VoiceInput(this, { bridge.foregroundSince }, { bridge.bias }, { bridge.continuous }) { event, seq, text ->
                 if (session == id) {
                     when (event) {
-                        "loading", "loaded", "meter", "partial", "eou", "stale", "ready", "final" -> client?.get()?.emit(event, id, seq, text)
+                        "loading", "loaded", "meter", "partial", "partial_nav", "commit_nav", "eou", "stale", "ready", "timing", "final" -> client?.get()?.emit(event, id, seq, text)
                         else -> finish(event)
                     }
                 }

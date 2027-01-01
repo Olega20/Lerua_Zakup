@@ -117,20 +117,27 @@ const _latinCodeLetters = {
   'z': 'з',
 };
 
-String _canonicalCode(String name) => name
-    .split(' ')
-    .map((word) {
-      if (word.length > 12 ||
-          !RegExp(r'[0-9]').hasMatch(word) ||
-          !RegExp(r'^[0-9a-zа-я]+$').hasMatch(word)) {
-        return word;
-      }
-      return word
-          .split('')
-          .map((letter) => _latinCodeLetters[letter] ?? letter)
-          .join();
-    })
-    .join(' ');
+// Join only digit-letter code tokens (2 F, 8 D, 2 K 2); never ordinary names.
+String _joinCodeTokens(String name) => name.replaceAllMapped(
+  RegExp(r'(^| )([0-9]+) *([a-zа-я])(?: *([0-9]+))?(?= |$)'),
+  (m) => '${m[1]}${m[2]}${m[3]}${m[4] ?? ''}',
+);
+
+String _canonicalCode(String name) =>
+    _joinCodeTokens(name)
+        .split(' ')
+        .map((word) {
+          if (word.length > 12 ||
+              !RegExp(r'[0-9]').hasMatch(word) ||
+              !RegExp(r'^[0-9a-zа-я]+$').hasMatch(word)) {
+            return word;
+          }
+          return word
+              .split('')
+              .map((letter) => _latinCodeLetters[letter] ?? letter)
+              .join();
+        })
+        .join(' ');
 
 String _spokenCode(String name) => name
     .split(' ')
@@ -163,6 +170,7 @@ String _warehouseBias(List<Map<String, Object?>> rows) {
   final variants = <String>{
     ...names,
     ...names.map(_spokenCode),
+    ...names.map(_canonicalCode),
     ...names.map(_canonicalCode).map(_spokenCode),
   };
   // Never truncate an individual phrase. UTF-16 limit also bounds native UTF-8.
@@ -191,6 +199,16 @@ Set<int>? resolveWarehouses(
     add(key);
     add(_alias(_spokenCode(_key(name))));
     add(_alias(_spokenCode(_canonicalCode(_key(name)))));
+    // A compact identifier can stand alone when it uniquely identifies a
+    // catalog row. If two rows share it, the existing set-based matcher rejects.
+    final codes = _canonicalCode(key)
+        .split(' ')
+        .where((part) => RegExp(r'^[0-9]+[a-zа-я][0-9]*$').hasMatch(part))
+        .toSet();
+    if (codes.length == 1) {
+      add(codes.single);
+      add(_alias(_spokenCode(codes.single)));
+    }
     for (final code in ['2ф', '2к2']) {
       if (key == code || key == 'линейная $code') {
         add(code);
@@ -240,6 +258,7 @@ class VoiceRoutes extends NavigatorObserver {
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
     voice.navigation = navigator;
     voice.cancelPrompt();
+    voice._continuousScreenChanged();
     voice._publishBias('');
     voice._scheduleBias();
   }

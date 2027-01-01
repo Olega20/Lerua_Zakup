@@ -108,17 +108,13 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
     return SafeArea(
       child: Column(
         children: [
-          SizedBox(
-            key: const ValueKey('connectivity-indicator-slot'),
-            height: 4,
-            width: double.infinity,
-            child: ConnectivityIndicator(
-              statuses:
-                  widget.connectivityStatuses ??
-                  const Stream<ApiConnectionState>.empty(),
-            ),
+          ConnectivityIndicator(
+            showLabel: true,
+            statuses:
+                widget.connectivityStatuses ??
+                const Stream<ApiConnectionState>.empty(),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: AppTheme.pageHorizontalPadding,
@@ -175,21 +171,26 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                     baseFontSize: AppTheme.mainMenuFontSize,
                     minimumFontSize: 16,
                   );
-                  final slot = (constraints.maxHeight / 6).clamp(
-                    56.0,
-                    double.infinity,
-                  );
+                  const primarySlot = 64.0;
+                  const secondarySlot = 54.0;
                   return SingleChildScrollView(
                     child: Column(
                       children: [
                         for (final label in _businessActions)
                           ConstrainedBox(
-                            constraints: BoxConstraints(minHeight: slot),
+                            constraints: BoxConstraints(
+                              minHeight: label == 'Прочие действия'
+                                  ? secondarySlot
+                                  : primarySlot,
+                            ),
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              padding: const EdgeInsets.symmetric(vertical: 3),
                               child: AppMenuItem(
                                 title: label,
-                                fontSize: menuFontSize,
+                                fontSize: label == 'Прочие действия'
+                                    ? AppTheme.secondaryMenuFontSize
+                                    : menuFontSize,
+                                secondary: label == 'Прочие действия',
                                 alignment: Alignment.center,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
@@ -221,12 +222,15 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
                             ),
                           ),
                         ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: slot),
+                          constraints: const BoxConstraints(
+                            minHeight: secondarySlot,
+                          ),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            padding: const EdgeInsets.symmetric(vertical: 3),
                             child: AppMenuItem(
                               title: 'Настройки',
-                              fontSize: menuFontSize,
+                              fontSize: AppTheme.secondaryMenuFontSize,
+                              secondary: true,
                               alignment: Alignment.center,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,

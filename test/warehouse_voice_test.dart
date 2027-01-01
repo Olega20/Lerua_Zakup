@@ -79,6 +79,26 @@ void main() {
       }
     });
   }
+  test('short digits with separated Latin letters resolve only one real dynamic warehouse', () {
+    final catalog = <Map<String, Object?>>[
+      {'id': 42, 'name': 'Хранение Линейная 2Ф (производство)'},
+      {'id': 43, 'name': 'Хранение Линейная 2К2 (производство)'},
+      {'id': 44, 'name': 'Новый склад 8Д'},
+    ];
+    expect(resolveWarehouses('2 F', catalog), {42});
+    expect(resolveWarehouses('2 K 2', catalog), {43});
+    expect(resolveWarehouses('8 D', catalog), {44});
+    expect(resolveWarehouses('2F или 2К2', catalog, multiple: true), isNull);
+    expect(
+      resolveWarehouses('2 F', [
+        ...catalog,
+        {'id': 45, 'name': 'Другой склад 2F'},
+      ]),
+      isNull,
+    );
+    expect(resolveWarehouses('хранение', catalog), isNull);
+  });
+
   test('match complete unique local names and respect cardinality', () {
     expect(resolveWarehouses('2F и 2К2.', rows, multiple: true), {37, 12});
     expect(

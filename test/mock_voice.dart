@@ -21,6 +21,7 @@ class MockVoice {
       if (call.method == 'context')
         bias.add((call.arguments as List)[1] as String);
       if (call.method == 'question') return play;
+      if (call.method == 'continuous') return true;
       if (call.method == 'start') id = call.arguments as int;
       return null;
     });

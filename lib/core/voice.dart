@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 part 'warehouse_voice.dart';
+part 'continuous_voice.dart';
 
 enum Command { back, purchase, order, transfer, inventory, next }
 
@@ -21,6 +23,7 @@ const _sections = {
 
 final _commands = {
   'назад': Command.back,
+  'наза': Command.back,
   'вернуться назад': Command.back,
   'далее': Command.next,
   for (final section in _sections.entries)
@@ -44,12 +47,176 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
   final _elapsed = Stopwatch();
   Command? _last;
   bool enabled = false, ready = false;
+  bool continuousNavigation = false;
+  bool _continuousRoutingReady = false;
+  int? _continuousBlockedSeq;
+  final _continuousScanner = _ContinuousScanner();
+  int _continuousEpoch = 0;
+  int? _continuousCommitSeq;
+  Set<Command> _continuousCommitCommands = {};
+  bool _continuousCommitWarehouse = false;
+  Future<void> _continuousQueue = Future<void>.value();
+
+  void _resetContinuous({bool disable = true}) {
+    if (disable) continuousNavigation = false;
+    _continuousRoutingReady = false;
+    _continuousBlockedSeq = null;
+    _continuousEpoch++;
+    _continuousScanner.reset();
+    _continuousQueue = Future<void>.value();
+    _continuousCommitSeq = null;
+    _continuousCommitCommands = {};
+    _continuousCommitWarehouse = false;
+  }
+
+  Future<void> setContinuousNavigation(bool value) async {
+    if (!enabled || !ready || continuousNavigation == value) return;
+    final oldCommit = _continuousCommitSeq;
+    final oldCommands = _continuousCommitCommands;
+    final oldWarehouse = _continuousCommitWarehouse;
+    final oldBlocked = _continuousBlockedSeq;
+    _resetContinuous();
+    // A final already dispatched by a continuous partial/commit must not
+    // become a regular command just because the user toggled the mode off.
+    if (!value) {
+      _continuousCommitSeq = oldCommit;
+      _continuousCommitCommands = oldCommands;
+      _continuousCommitWarehouse = oldWarehouse;
+      _continuousBlockedSeq = oldBlocked;
+    }
+    final epoch = _continuousEpoch;
+    final id = _id;
+    notifyListeners();
+    try {
+      final accepted = await channel.invokeMethod<bool>('continuous', [
+        id,
+        value,
+      ]);
+      if (enabled &&
+          ready &&
+          _id == id &&
+          epoch == _continuousEpoch &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        continuousNavigation = value && accepted == true;
+        _continuousRoutingReady = continuousNavigation;
+        notifyListeners();
+      }
+    } catch (_) {
+      /* Exact final mode remains available. */
+    }
+  }
+
+  void _continuousScreenChanged() {
+    if (!continuousNavigation) return;
+    _continuousEpoch++;
+    _continuousRoutingReady = false;
+    _continuousScanner.contextChanged();
+    // Keep an already matched commit sequence until the ordinary final
+    // arrives; the action itself may have caused this screen transition.
+    // The native worker drops hypotheses spoken before this route's epoch.
+    final epoch = _continuousEpoch;
+    unawaited(
+      channel
+          .invokeMethod<bool>('continuous', [_id, true])
+          .then<void>(
+            (accepted) {
+              if (epoch != _continuousEpoch) return;
+              if (accepted == true) {
+                _continuousRoutingReady = true;
+              } else {
+                _resetContinuous();
+              }
+              notifyListeners();
+            },
+            onError: (Object _) {
+              if (epoch == _continuousEpoch) {
+                _resetContinuous();
+                notifyListeners();
+              }
+            },
+          ),
+    );
+  }
+
+  bool _continuousActive(int epoch) =>
+      enabled &&
+      ready &&
+      continuousNavigation &&
+      _continuousRoutingReady &&
+      epoch == _continuousEpoch &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  void _processContinuous(
+    String payload, {
+    required bool committed,
+    required int seq,
+  }) {
+    if (!_continuousActive(_continuousEpoch)) {
+      if (continuousNavigation && committed) _continuousBlockedSeq = seq;
+      return;
+    }
+    final batch = _continuousScanner.observe(payload, committed: committed);
+    if (committed) {
+      _continuousCommitSeq = seq;
+      _continuousCommitCommands = batch.all
+          .where((c) => c.command != null)
+          .map((c) => c.command!)
+          .toSet();
+      _continuousCommitWarehouse = batch.all.any((c) => c.warehouse);
+    }
+    final epoch = _continuousEpoch;
+    for (final candidate in batch.fresh) {
+      _continuousQueue = _continuousQueue
+          .then((_) async {
+            if (!_continuousActive(epoch)) return;
+            await _runContinuous(candidate);
+          })
+          .catchError((Object _) {});
+    }
+  }
+
+  Future<void> _runContinuous(_NavCandidate candidate) async {
+    final command = candidate.command;
+    if (command == Command.back) {
+      final nav = navigation;
+      if (nav != null && nav.mounted && nav.canPop()) {
+        resetContext();
+        _continuousScreenChanged();
+        result = 'Непрерывно: назад';
+        notifyListeners();
+        await nav.maybePop();
+      }
+      return;
+    }
+    for (final target in _targets.toList().reversed) {
+      if (!target.mounted ||
+          ModalRoute.of(target.context)?.isCurrent != true ||
+          !TickerMode.valuesOf(target.context).enabled)
+        continue;
+      if (candidate.warehouse) {
+        // Start listening for names. Selection and yes/no remain final-only.
+        if (target.widget.onWords?.call('склад') == true) {
+          result = 'Непрерывно: выбор склада';
+          notifyListeners();
+          return;
+        }
+      } else if (command != null && await target.runContinuous(command)) {
+        result = 'Непрерывно: принято';
+        notifyListeners();
+        return;
+      }
+    }
+  }
+
   String? error;
   String stage = 'Запрос разрешений', phrase = '', result = '', signal = '';
   int maxPeak = 0, finals = 0;
+  int? lastLatencyMs, _timingSeq, _pendingLatency;
   bool copied = false;
+  String get latencyLabel =>
+      lastLatencyMs == null ? '' : 'Конец слова → финал ≈ $lastLatencyMs мс';
   String get report =>
-      'Леруа 80 · $stage · $signal · пик $maxPeak · финалов $finals · $result';
+      'Леруа 81 · $stage · $signal · пик $maxPeak · финалов $finals · $result${latencyLabel.isEmpty ? '' : ' · $latencyLabel'}';
   void update(String value) {
     stage = value;
     notifyListeners();
@@ -59,6 +226,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     stage = 'Запрос разрешений';
     phrase = result = signal = '';
     maxPeak = finals = 0;
+    lastLatencyMs = _timingSeq = _pendingLatency = null;
     copied = false;
   }
 
@@ -124,6 +292,10 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _scheduleBias();
     } else {
+      if (continuousNavigation) {
+        _resetContinuous();
+        notifyListeners();
+      }
       _publishBias('');
     }
   }
@@ -131,6 +303,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> start() async {
     if (enabled) return;
     final id = ++_id;
+    _resetContinuous();
     clearTrace();
     _sequence = 0;
     _last = null;
@@ -154,6 +327,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     resetContext();
     _id++;
     enabled = ready = false;
+    _resetContinuous();
     clearTrace();
     error = message;
     channel.setMethodCallHandler(null);
@@ -181,6 +355,18 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       case 'partial':
         update('RU · есть речь');
+      case 'partial_nav':
+        _processContinuous(
+          args[2] as String,
+          committed: false,
+          seq: args[1] as int,
+        );
+      case 'commit_nav':
+        _processContinuous(
+          args[2] as String,
+          committed: true,
+          seq: args[1] as int,
+        );
       case 'eou':
         update('RU · пауза');
       case 'stale':
@@ -200,6 +386,17 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         _end('Русская модель TinyASR недоступна на этом устройстве');
       case 'microphone':
         _end('Не удалось включить микрофон');
+      case 'timing':
+        final seq = args[1] as int;
+        final millis = int.tryParse(args[2] as String);
+        if (ready &&
+            seq > _sequence &&
+            millis != null &&
+            millis >= 0 &&
+            millis <= 60000) {
+          _timingSeq = seq;
+          _pendingLatency = millis;
+        }
       case 'final':
         final seq = args[1] as int;
         if (!ready || seq <= _sequence) return;
@@ -208,14 +405,33 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
             AppLifecycleState.resumed) {
           return;
         }
+        lastLatencyMs = _timingSeq == seq ? _pendingLatency : null;
+        _timingSeq = _pendingLatency = null;
         phrase = args[2] as String;
         finals++;
         copied = false;
+        if (_continuousBlockedSeq == seq ||
+            (continuousNavigation && !_continuousRoutingReady))
+          return;
         final command = parseCommand(phrase);
+        var finalWords = _key(phrase);
+        if (continuousNavigation || _continuousCommitSeq == seq) {
+          finalWords = finalWords.replaceFirst(
+            RegExp(r'^(?:открыть|открой|откройте) (?=склады?(?: |$))'),
+            '',
+          );
+        }
+        if (_continuousCommitSeq == seq &&
+            ((command != null && _continuousCommitCommands.contains(command)) ||
+                (_continuousCommitWarehouse &&
+                    (finalWords == 'склад' || finalWords == 'склады')))) {
+          update('RU · финал непрерывной команды');
+          return;
+        }
         result = command == null ? 'Не команда' : 'Повтор';
         update('RU · финал');
         if (command == null) {
-          final words = _key(phrase);
+          final words = finalWords;
           if (words == _lastWords && _wordsTimer.elapsedMilliseconds < 1200) {
             result = "Повтор";
             return;
@@ -321,6 +537,18 @@ class _VoiceTargetState extends State<VoiceTarget> {
     return true;
   }
 
+  Future<bool> runContinuous(Command command) async {
+    final action = widget.actions[command];
+    if (busy || action == null) return false;
+    busy = true;
+    try {
+      await Future<void>.sync(action);
+      return true;
+    } finally {
+      busy = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => widget.child;
 }
@@ -365,13 +593,19 @@ class VoiceButton extends StatelessWidget {
   );
 }
 
-class VoiceBanner extends StatelessWidget {
+class VoiceBanner extends StatefulWidget {
   const VoiceBanner({super.key, required this.child});
   final Widget child;
   @override
+  State<VoiceBanner> createState() => _VoiceBannerState();
+}
+
+class _VoiceBannerState extends State<VoiceBanner> {
+  bool expanded = false;
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: voice,
-    child: child,
+    child: widget.child,
     builder: (context, child) => Column(
       children: [
         if (voice.enabled || voice.error != null)
@@ -379,45 +613,81 @@ class VoiceBanner extends StatelessWidget {
             color: Theme.of(context).colorScheme.secondaryContainer,
             child: SafeArea(
               bottom: false,
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      voice.error ??
-                          [
-                            voice.stage,
-                            if (voice.signal.isNotEmpty) voice.signal,
-                            if (voice.phrase.isNotEmpty)
-                              '«${voice.phrase}» · ${voice.result}',
-                          ].join('\n'),
-                      style: Theme.of(context).textTheme.bodySmall,
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (voice.enabled)
-                    IconButton(
-                      onPressed: () async {
-                        await Clipboard.setData(
-                          ClipboardData(text: voice.report),
-                        );
-                        if (voice.enabled) {
-                          voice.copied = true;
-                          voice.update(voice.stage);
-                        }
-                      },
-                      icon: Icon(
-                        voice.copied ? Icons.check : Icons.copy,
-                        semanticLabel: 'Копировать диагностику без текста речи',
+                  if (voice.enabled && expanded)
+                    SwitchListTile(
+                      key: const ValueKey('continuous-navigation-toggle'),
+                      title: const Text('Непрерывная навигация (тест)'),
+                      subtitle: const Text(
+                        'Только команды перехода внутри речи. Выключена при запуске.',
                       ),
+                      value: voice.continuousNavigation,
+                      onChanged: voice.ready
+                          ? voice.setContinuousNavigation
+                          : null,
                     ),
-                  IconButton(
-                    onPressed: voice.enabled ? voice.stop : voice._end,
-                    icon: Icon(
-                      voice.enabled ? Icons.mic_off : Icons.close,
-                      semanticLabel: voice.enabled ? 'Остановить' : 'Закрыть',
-                    ),
+                  Row(
+                    children: [
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          voice.error ??
+                              [
+                                if (voice.continuousNavigation)
+                                  'Непрерывно · тест',
+                                if (expanded || voice.phrase.isEmpty)
+                                  voice.stage,
+                                if (expanded && voice.signal.isNotEmpty)
+                                  voice.signal,
+                                if (expanded && voice.latencyLabel.isNotEmpty)
+                                  voice.latencyLabel,
+                                if (voice.phrase.isNotEmpty)
+                                  '«${voice.phrase}» · ${voice.result}',
+                              ].join('\n'),
+                          style: Theme.of(context).textTheme.bodySmall,
+                          maxLines: expanded ? 5 : 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (voice.enabled)
+                        IconButton(
+                          onPressed: () => setState(() => expanded = !expanded),
+                          icon: Icon(
+                            expanded ? Icons.expand_less : Icons.expand_more,
+                            semanticLabel: expanded
+                                ? 'Свернуть диагностику'
+                                : 'Показать диагностику',
+                          ),
+                        ),
+                      if (voice.enabled && expanded)
+                        IconButton(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: voice.report),
+                            );
+                            if (voice.enabled) {
+                              voice.copied = true;
+                              voice.update(voice.stage);
+                            }
+                          },
+                          icon: Icon(
+                            voice.copied ? Icons.check : Icons.copy,
+                            semanticLabel:
+                                'Копировать диагностику без текста речи',
+                          ),
+                        ),
+                      IconButton(
+                        onPressed: voice.enabled ? voice.stop : voice._end,
+                        icon: Icon(
+                          voice.enabled ? Icons.mic_off : Icons.close,
+                          semanticLabel: voice.enabled
+                              ? 'Остановить'
+                              : 'Закрыть',
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

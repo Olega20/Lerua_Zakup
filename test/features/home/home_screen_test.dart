@@ -31,7 +31,7 @@ void main() {
     expect(calendar.dy, greaterThanOrEqualTo(4));
   });
 
-  testWidgets('shows the week before six equally styled text-only buttons', (
+  testWidgets('shows the week before four primary and two secondary buttons', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -69,7 +69,7 @@ void main() {
       );
       expect(menuItemFinder, findsOneWidget);
       final menuItem = tester.widget<AppMenuItem>(menuItemFinder);
-      expect(menuItem.fontSize, 20);
+      expect(menuItem.fontSize, labels.indexOf(label) < 4 ? 20 : 16);
       final inkFinder = find.descendant(
         of: menuItemFinder,
         matching: find.byType(Ink),
@@ -87,45 +87,60 @@ void main() {
     expect(firstButtonTop, greaterThan(weekTop));
   });
 
-  testWidgets('distributes all six buttons evenly in the remaining space', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'primary actions have higher priority and connection status is explicit',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: HomeScreen(
-            now: now,
-            onOpenCalendar: () {},
-            onOpenSettings: () {},
-            onShowPlaceholder: (_) {},
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeScreen(
+              now: now,
+              onOpenCalendar: () {},
+              onOpenSettings: () {},
+              onShowPlaceholder: (_) {},
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    final centers = [
-      for (final label in [
-        'Закупка',
-        'Заказ',
-        'Перемещение',
-        'Инвентаризация',
-        'Прочие действия',
-        'Настройки',
-      ])
-        tester.getCenter(find.text(label)).dy,
-    ];
-    final gaps = [
-      for (var i = 1; i < centers.length; i++) centers[i] - centers[i - 1],
-    ];
-    for (final gap in gaps.skip(1)) {
-      expect(gap, closeTo(gaps.first, 2));
-    }
-  });
+      final centers = [
+        for (final label in [
+          'Закупка',
+          'Заказ',
+          'Перемещение',
+          'Инвентаризация',
+          'Прочие действия',
+          'Настройки',
+        ])
+          tester.getCenter(find.text(label)).dy,
+      ];
+      final primary = tester
+          .getSize(
+            find.ancestor(
+              of: find.text('Закупка'),
+              matching: find.byType(AppMenuItem),
+            ),
+          )
+          .height;
+      final secondary = tester
+          .getSize(
+            find.ancestor(
+              of: find.text('Настройки'),
+              matching: find.byType(AppMenuItem),
+            ),
+          )
+          .height;
+      expect(primary, greaterThan(secondary));
+      expect(secondary, greaterThanOrEqualTo(48));
+      expect(centers, orderedEquals([...centers]..sort()));
+      expect(find.text('МойСклад: нет соединения'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'keeps the home menu usable on a narrow screen with larger text',
