@@ -38,6 +38,7 @@ en-ru-uk.tzf.gz (33 400 935 байт) и silero_vad.onnx.gz (1 936 861 байт)
 rustup target add aarch64-linux-android
 ./tool/tiny.ps1 -Source D:/src/tinyasr-388ffb2 -Ndk D:/Android/Sdk/ndk/28.2.13676358
 flutter build apk --debug --target-platform android-arm64
+./tool/check-voice-apk.ps1 -Ndk D:/Android/Sdk/ndk/28.2.13676358
 ```
 
 ## Ручная проверка

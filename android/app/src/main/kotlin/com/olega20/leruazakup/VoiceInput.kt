@@ -10,7 +10,6 @@ import androidx.annotation.Keep
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
-import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
 import org.json.JSONArray
 
@@ -86,7 +85,8 @@ class VoiceInput(private val activity: Activity, messenger: BinaryMessenger) {
     private fun unpack(name: String): File {
         val file = File.createTempFile("tiny", ".model", activity.cacheDir)
         try {
-            GZIPInputStream(activity.assets.open("tiny/$name.gz")).use { stream ->
+            // Android asset merger expands .gz files and strips the suffix during packaging.
+            activity.assets.open("tiny/$name").use { stream ->
                 file.outputStream().use { stream.copyTo(it) }
             }
             return file
