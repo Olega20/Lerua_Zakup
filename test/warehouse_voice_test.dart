@@ -79,6 +79,97 @@ void main() {
       }
     });
   }
+  for (final (label, first, second, resultExpected) in [
+    (
+      'combined',
+      'Склад 2 F выбрать все места хранения',
+      null,
+      {
+        37: {3, 5},
+      },
+    ),
+    (
+      'separate',
+      'Выбрать склады 2Ф',
+      'Все места хранения',
+      {
+        37: {3, 5},
+      },
+    ),
+    (
+      'manual select',
+      'Выбрать',
+      null,
+      {
+        37: {3, 5},
+      },
+    ),
+    ('ambiguous select', 'Выбрать', null, null),
+    ('ambiguous', 'Склад 2Ф или 2К2 выбрать все места хранения', null, null),
+    ('negated', 'Склад 2Ф не выбрать все места хранения', null, null),
+    ('ordinary speech', 'Вчера выбрал все места хранения', null, null),
+    ('missing name', 'Склад все места хранения', null, null),
+  ]) {
+    testWidgets('explicit warehouse commands: $label', (tester) async {
+      final mic = MockVoice();
+      await mic.start();
+      Map<int, Set<int>>? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [VoiceRoutes()],
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  result = await OperationScopePicker.showLoaded(
+                    context,
+                    rows.take(2).toList(),
+                    {
+                      37: [
+                        {'id': 3, 'name': 'A'},
+                        {'id': 5, 'name': 'B'},
+                      ],
+                      12: [
+                        {'id': 4, 'name': 'C'},
+                      ],
+                    },
+                    label == 'manual select'
+                        ? {
+                            37: {3, 5},
+                          }
+                        : {
+                            37: {3, 5},
+                            12: {4},
+                          },
+                    null,
+                  );
+                },
+                child: const Text('choose explicit'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('choose explicit'));
+      await tester.pumpAndSettle();
+      if (label == 'missing name') {
+        // Direct handler prevents a platform-channel error envelope hiding a RangeError.
+        final target = tester.widget<VoiceTarget>(find.byType(VoiceTarget));
+        expect(target.onWords!('склад все места хранения'), isTrue);
+      } else {
+        await mic.event('final', first, 1);
+      }
+      await tester.pumpAndSettle();
+      if (second != null) {
+        expect(result, isNull);
+        await mic.event('final', second, 2);
+        await tester.pumpAndSettle();
+      }
+      expect(result, resultExpected);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   test('short digits with separated Latin letters resolve only one real dynamic warehouse', () {
     final catalog = <Map<String, Object?>>[
       {'id': 42, 'name': 'Хранение Линейная 2Ф (производство)'},

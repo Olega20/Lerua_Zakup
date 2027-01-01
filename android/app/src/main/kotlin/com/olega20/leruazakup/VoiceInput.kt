@@ -101,6 +101,12 @@ class VoiceInput(
                 var frames = 0L
                 var lastMeter = 0L
                 var applied: VoiceBridge.Bias? = null
+                // Full-context open words and EOU pauses are independent observations.
+                // Keep only transient local hypotheses in experimental mode.
+                var settledOpen: JSONArray? = null
+                var settledPause = -1.0
+                var settledBias: VoiceBridge.Bias? = null
+                var settledMode: VoiceBridge.Continuous? = null
                 while (active) {
                     val n = mic.read(buffer, 0, buffer.size)
                     check(n > 0)
@@ -120,11 +126,36 @@ class VoiceInput(
                         setContext(handle, snapshot.text.toByteArray(Charsets.UTF_8))
                         applied = snapshot
                     }
+                    if (settledBias !== snapshot || settledMode !== navSnapshot || !navSnapshot.enabled) {
+                        settledOpen = null
+                        settledPause = -1.0
+                        settledBias = snapshot
+                        settledMode = navSnapshot
+                    }
                     val events = JSONArray(checkNotNull(push(handle, buffer, n)))
+                    val frameMillis = frames / 16L
+                    var committedBatch = false
                     for (i in 0 until events.length()) {
                         val event = events.getJSONObject(i)
                         val kind = event.getString("type")
                         if (kind != "commit") {
+                            if (navSnapshot.enabled) {
+                                if (kind == "eou") {
+                                    // A negative EOU score means the model expects more speech.
+                                    // Do not fast-dispatch one open hypothesis in that case.
+                                    settledPause = if (event.optDouble("p", 0.0) > 0.5)
+                                        event.optDouble("at", -1.0) else -1.0
+                                } else if (kind == "partial") {
+                                    val open = event.optJSONArray("open")
+                                    val tail = event.optJSONArray("tail")
+                                    // No tail guesses, aliases, longer phrases or warehouse choices.
+                                    val single = open?.optJSONObject(0)
+                                    val word = single?.optString("text", "")?.trim()
+                                        ?.lowercase(java.util.Locale.ROOT)?.trim('.', ',', '!', '?', '…')
+                                    settledOpen = if (open?.length() == 1 && (tail?.length() ?: 0) == 0 &&
+                                        (word == "далее" || word == "назад")) open else null
+                                }
+                            }
                             if (kind == "eou" || (kind == "partial" &&
                                 (event.optJSONArray("open")?.length() ?: 0) +
                                 (event.optJSONArray("tail")?.length() ?: 0) > 0)) {
@@ -147,6 +178,9 @@ class VoiceInput(
                             }
                             continue
                         }
+                        committedBatch = true
+                        settledOpen = null
+                        settledPause = -1.0
                         val words = event.getJSONArray("words")
                         // Session timestamps are relative to the first PCM frame. Reject
                         // buffered speech from a previous foreground interval as well.
@@ -173,9 +207,36 @@ class VoiceInput(
                                 if (last.isFinite() && last >= first) {
                                     val approx = android.os.SystemClock.elapsedRealtime() - (started + (last * 1000).toLong())
                                     if (approx in 0L..60000L) emit("timing", seq, approx.toString())
+                                    val endpoint = frameMillis - (last * 1000).toLong()
+                                    val backlog = android.os.SystemClock.elapsedRealtime() - started - frameMillis
+                                    if (endpoint in 0L..60000L && backlog in 0L..60000L) {
+                                        emit("timing_detail", seq, "$endpoint,$backlog")
+                                    }
                                 }
                                 emit("final", seq, phrase)
                             } else emit("stale", seq, "")
+                        }
+                    }
+                    // A final correction/commit can follow EOU in this same push.
+                    // In that case rely on final; the cached open is not authoritative.
+                    if (navSnapshot.enabled && !committedBatch) {
+                        val open = settledOpen
+                        val end = open?.optJSONObject(0)?.optDouble("end", -1.0) ?: -1.0
+                        // At least 400 ms of model-observed pause since the full-context
+                        // word, from the current input buffer (never reuse an old EOU).
+                        if (open != null && end >= 0.0 && settledPause.isFinite() &&
+                            settledPause - end >= 0.4 &&
+                            frameMillis / 1000.0 - settledPause in 0.0..0.24) {
+                            val payload = navigationWords(started, maxOf(foregroundSince(), snapshot.since, navSnapshot.since), open)
+                            settledOpen = null
+                            settledPause = -1.0
+                            main.post {
+                                if (active && navSnapshot === continuousMode() && snapshot === contextBias() &&
+                                    navSnapshot.enabled) {
+                                    val current = navigationWords(started, maxOf(foregroundSince(), snapshot.since, navSnapshot.since), JSONArray(payload))
+                                    if (current != "[]") emit("settled_nav", 0, current)
+                                }
+                            }
                         }
                     }
                 }

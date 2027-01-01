@@ -99,6 +99,95 @@ class CustomUnitsRepository {
     });
   }
 
+  /// Links an existing global unit by its exact ID without replacing any
+  /// previously configured product unit. The multiplier is per product.
+  Future<void> linkExistingForProduct({
+    required int productId,
+    required int customUnitId,
+    required double baseQuantity,
+  }) async {
+    _validateNewFactor(baseQuantity);
+    final db = await database.database;
+    await database.runTransaction(db, (txn) async {
+      final rows = await txn.query(
+        'custom_units',
+        columns: ['id'],
+        where: 'id=?',
+        whereArgs: [customUnitId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Единица больше не существует.');
+      final existing = await txn.query(
+        'product_custom_units',
+        columns: ['id'],
+        where: 'product_id=? AND custom_unit_id=?',
+        whereArgs: [productId, customUnitId],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        throw StateError('Эта единица уже настроена для товара.');
+      }
+      await _insertNewProductUnit(txn, productId, customUnitId, baseQuantity);
+    });
+  }
+
+  /// Explicit creation path: a duplicate name belongs in the selection list,
+  /// not in another global dictionary entry (SQLite NOCASE is ASCII-only).
+  Future<void> createUnitForProduct({
+    required int productId,
+    required String name,
+    required double baseQuantity,
+  }) async {
+    final normalized = name.trim();
+    if (normalized.isEmpty) throw ArgumentError('Укажите название единицы.');
+    _validateNewFactor(baseQuantity);
+    final db = await database.database;
+    await database.runTransaction(db, (txn) async {
+      final units = await txn.query('custom_units', columns: ['name']);
+      if (units.any(
+        (unit) =>
+            (unit['name'] as String).trim().toLowerCase() ==
+            normalized.toLowerCase(),
+      )) {
+        throw StateError('Единица уже существует. Выберите её из списка.');
+      }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final unitId = await txn.insert('custom_units', {
+        'name': normalized,
+        'created_at': now,
+        'updated_at': now,
+      });
+      await _insertNewProductUnit(txn, productId, unitId, baseQuantity);
+    });
+  }
+
+  void _validateNewFactor(double value) {
+    if (!value.isFinite || value <= 0) {
+      throw ArgumentError('Коэффициент должен быть больше нуля.');
+    }
+  }
+
+  Future<void> _insertNewProductUnit(
+    Transaction txn,
+    int productId,
+    int customUnitId,
+    double baseQuantity,
+  ) async {
+    await txn.update(
+      'product_custom_units',
+      {'is_favorite': 0},
+      where: 'product_id=?',
+      whereArgs: [productId],
+    );
+    await txn.insert('product_custom_units', {
+      'product_id': productId,
+      'custom_unit_id': customUnitId,
+      'base_quantity': baseQuantity,
+      'is_favorite': 1,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
   Future<void> updateFactor({
     required int productId,
     required int customUnitId,
@@ -157,12 +246,14 @@ class CustomUnitSelector extends StatefulWidget {
     required this.baseUnit,
     required this.selectedUnit,
     required this.onChanged,
+    this.buttonSpacing = 0,
   });
   final CustomUnitsRepository repository;
   final int productId;
   final String baseUnit;
   final Map<String, Object?>? selectedUnit;
   final ValueChanged<Map<String, Object?>?> onChanged;
+  final double buttonSpacing;
   @override
   State<CustomUnitSelector> createState() => _CustomUnitSelectorState();
 }
@@ -185,7 +276,7 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
   }
 
   Future<double?> askFactor({double? initial}) async {
-    final c = TextEditingController(text: initial == null ? '' : fmt(initial));
+    var factorInput = initial == null ? '' : fmt(initial);
     final result = await showDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -202,8 +293,9 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
               '\u0421\u043a\u043e\u043b\u044c\u043a\u043e ${widget.baseUnit} \u0432 \u043e\u0434\u043d\u043e\u0439 \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u043e\u0439 \u0435\u0434\u0438\u043d\u0438\u0446\u0435?',
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: c,
+            TextFormField(
+              initialValue: factorInput,
+              onChanged: (value) => factorInput = value,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -222,7 +314,9 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
           ),
           FilledButton(
             onPressed: () {
-              final v = double.tryParse(c.text.trim().replaceAll(',', '.'));
+              final v = double.tryParse(
+                factorInput.trim().replaceAll(',', '.'),
+              );
               if (v != null && v.isFinite && v > 0) Navigator.pop(ctx, v);
             },
             child: const Text(
@@ -232,12 +326,11 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
         ],
       ),
     );
-    c.dispose();
     return result;
   }
 
   Future<Map<String, Object?>?> askNew() async {
-    final n = TextEditingController(), f = TextEditingController();
+    var nameInput = '', factorInput = '';
     final data = await showDialog<Map<String, Object?>>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -250,7 +343,7 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
-              controller: n,
+              onChanged: (value) => nameInput = value,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
                 labelText: '\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 (\u043d\u0430\u043f\u0440\u0438\u043c\u0435\u0440, \u043f\u0430\u043a)',
@@ -259,7 +352,7 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
             ),
             const SizedBox(height: 12),
             TextField(
-              controller: f,
+              onChanged: (value) => factorInput = value,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -278,8 +371,10 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
           ),
           FilledButton(
             onPressed: () {
-              final name = n.text.trim(),
-                  factor = double.tryParse(f.text.trim().replaceAll(',', '.'));
+              final name = nameInput.trim(),
+                  factor = double.tryParse(
+                    factorInput.trim().replaceAll(',', '.'),
+                  );
               if (name.isNotEmpty &&
                   factor != null &&
                   factor.isFinite &&
@@ -291,8 +386,6 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
         ],
       ),
     );
-    n.dispose();
-    f.dispose();
     return data;
   }
 
@@ -418,12 +511,15 @@ class _CustomUnitSelectorState extends State<CustomUnitSelector> {
             ),
           ),
         ),
-        if (u != null)
+        if (u != null) ...[
+          SizedBox(width: widget.buttonSpacing),
           IconButton(
             tooltip: '\u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c \u043f\u0435\u0440\u0435\u0441\u0447\u0451\u0442 \u0434\u043b\u044f \u044d\u0442\u043e\u0433\u043e \u0442\u043e\u0432\u0430\u0440\u0430',
             onPressed: editSelected,
             icon: const Icon(Icons.edit_outlined),
           ),
+        ],
+        SizedBox(width: widget.buttonSpacing),
         IconButton(
           tooltip: '\u0421\u043e\u0437\u0434\u0430\u0442\u044c \u0435\u0434\u0438\u043d\u0438\u0446\u0443 \u0438\u0437\u043c\u0435\u0440\u0435\u043d\u0438\u044f',
           onPressed: create,
@@ -451,7 +547,10 @@ class ProductCustomUnitsEditor extends StatefulWidget {
 
 class _ProductCustomUnitsEditorState extends State<ProductCustomUnitsEditor> {
   List<Map<String, Object?>> units = [];
+  List<Map<String, Object?>> availableUnits = [];
   bool loading = true;
+  bool busy = false;
+
   @override
   void initState() {
     super.initState();
@@ -460,122 +559,193 @@ class _ProductCustomUnitsEditorState extends State<ProductCustomUnitsEditor> {
 
   Future<void> load() async {
     final rows = await widget.repository.unitsForProduct(widget.productId);
-    if (mounted)
+    if (mounted) {
       setState(() {
         units = rows.where((r) => r['is_configured'] == 1).toList();
+        availableUnits = rows.where((r) => r['is_configured'] != 1).toList();
         loading = false;
       });
+    }
+  }
+
+  void _showError(Object error) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось сохранить единицу: $error')),
+      );
+    }
+  }
+
+  Future<double?> _askFactor(Map<String, Object?> unit, {double? initial}) {
+    // Let the route own the field's controller through its exit animation.
+    // Disposing one immediately after showDialog resolves can leave TextField
+    // using a disposed controller during Material's reverse transition.
+    var value = initial == null ? '' : fmt(initial);
+    return showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        title: Text('Единица «${unit['name']}»'),
+        content: TextFormField(
+          initialValue: value,
+          onChanged: (text) => value = text,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: 'Сколько ${widget.baseUnit} в одной ${unit['name']}?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final factor = double.tryParse(value.trim().replaceAll(',', '.'));
+              if (factor != null && factor.isFinite && factor > 0) {
+                Navigator.pop(ctx, factor);
+              }
+            },
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> choose() async {
+    if (busy || loading || availableUnits.isEmpty) return;
+    setState(() => busy = true);
+    try {
+      final selected = await showModalBottomSheet<Map<String, Object?>>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text('Выберите дополнительную единицу'),
+              ),
+              for (final unit in availableUnits)
+                ListTile(
+                  leading: const Icon(Icons.straighten),
+                  title: Text(unit['name'] as String),
+                  onTap: () => Navigator.pop(ctx, unit),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || selected == null) return;
+      final factor = await _askFactor(selected);
+      if (!mounted || factor == null) return;
+      await widget.repository.linkExistingForProduct(
+        productId: widget.productId,
+        customUnitId: selected['id'] as int,
+        baseQuantity: factor,
+      );
+      await load();
+    } catch (error) {
+      _showError(error);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> add() async {
-    final n = TextEditingController(), f = TextEditingController();
-    final data = await showDialog<Map<String, Object?>>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-        title: const Text(
-          '\u041d\u043e\u0432\u0430\u044f \u0435\u0434\u0438\u043d\u0438\u0446\u0430 \u0438\u0437\u043c\u0435\u0440\u0435\u043d\u0438\u044f',
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: n,
-              decoration: const InputDecoration(
-                labelText: '\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 (\u043d\u0430\u043f\u0440\u0438\u043c\u0435\u0440, \u043f\u0430\u043a)',
+    if (busy || loading) return;
+    setState(() => busy = true);
+    try {
+      var nameInput = '', factorInput = '';
+      final data = await showDialog<Map<String, Object?>>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 16,
+          ),
+          title: const Text('Новая единица измерения'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                onChanged: (value) => nameInput = value,
+                decoration: const InputDecoration(
+                  labelText: 'Название (например, пак)',
+                ),
               ),
+              TextField(
+                onChanged: (value) => factorInput = value,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Количество ${widget.baseUnit} в одной единице',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена'),
             ),
-            TextField(
-              controller: f,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText:
-                    '\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e ${widget.baseUnit} \u0432 \u043e\u0434\u043d\u043e\u0439 \u0435\u0434\u0438\u043d\u0438\u0446\u0435',
-              ),
+            FilledButton(
+              onPressed: () {
+                final name = nameInput.trim();
+                final factor = double.tryParse(
+                  factorInput.trim().replaceAll(',', '.'),
+                );
+                if (name.isNotEmpty &&
+                    factor != null &&
+                    factor.isFinite &&
+                    factor > 0) {
+                  Navigator.pop(ctx, {'name': name, 'factor': factor});
+                }
+              },
+              child: const Text('Добавить'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('\u041e\u0442\u043c\u0435\u043d\u0430'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = n.text.trim(),
-                  factor = double.tryParse(f.text.trim().replaceAll(',', '.'));
-              if (name.isNotEmpty &&
-                  factor != null &&
-                  factor.isFinite &&
-                  factor > 0)
-                Navigator.pop(ctx, {'name': name, 'factor': factor});
-            },
-            child: const Text(
-              '\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c',
-            ),
-          ),
-        ],
-      ),
-    );
-    n.dispose();
-    f.dispose();
-    if (data == null) return;
-    await widget.repository.saveForProduct(
-      productId: widget.productId,
-      name: data['name'] as String,
-      baseQuantity: data['factor'] as double,
-    );
-    await load();
+      );
+      if (data == null || !mounted) return;
+      await widget.repository.createUnitForProduct(
+        productId: widget.productId,
+        name: data['name'] as String,
+        baseQuantity: data['factor'] as double,
+      );
+      await load();
+    } catch (error) {
+      _showError(error);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> edit(Map<String, Object?> u) async {
-    final c = TextEditingController(
-      text: fmt((u['base_quantity'] as num).toDouble()),
-    );
-    final v = await showDialog<double>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-        title: Text(
-          '\u0415\u0434\u0438\u043d\u0438\u0446\u0430 \u00ab${u['name']}\u00bb',
-        ),
-        content: TextField(
-          controller: c,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText:
-                '\u0421\u043a\u043e\u043b\u044c\u043a\u043e ${widget.baseUnit} \u0432 \u043e\u0434\u043d\u043e\u0439 ${u['name']}?',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('\u041e\u0442\u043c\u0435\u043d\u0430'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final x = double.tryParse(c.text.trim().replaceAll(',', '.'));
-              if (x != null && x.isFinite && x > 0) Navigator.pop(ctx, x);
-            },
-            child: const Text(
-              '\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c',
-            ),
-          ),
-        ],
-      ),
-    );
-    c.dispose();
-    if (v == null) return;
-    await widget.repository.updateFactor(
-      productId: widget.productId,
-      customUnitId: u['id'] as int,
-      baseQuantity: v,
-    );
-    await load();
+    if (busy || loading) return;
+    setState(() => busy = true);
+    try {
+      final value = await _askFactor(
+        u,
+        initial: (u['base_quantity'] as num).toDouble(),
+      );
+      if (value == null || !mounted) return;
+      await widget.repository.updateFactor(
+        productId: widget.productId,
+        customUnitId: u['id'] as int,
+        baseQuantity: value,
+      );
+      await load();
+    } catch (error) {
+      _showError(error);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
@@ -594,11 +764,18 @@ class _ProductCustomUnitsEditorState extends State<ProductCustomUnitsEditor> {
                 ),
               ),
               IconButton(
-                tooltip: '\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0435\u0434\u0438\u043d\u0438\u0446\u0443',
-                onPressed: add,
+                tooltip: 'Создать новую единицу',
+                onPressed: loading || busy ? null : add,
                 icon: const Icon(Icons.add),
               ),
             ],
+          ),
+          OutlinedButton.icon(
+            onPressed: loading || busy || availableUnits.isEmpty
+                ? null
+                : choose,
+            icon: const Icon(Icons.list_alt),
+            label: const Text('Выбрать существующую', softWrap: true),
           ),
           if (loading) const LinearProgressIndicator(),
           if (!loading && units.isEmpty)

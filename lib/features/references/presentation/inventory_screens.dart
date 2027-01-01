@@ -274,6 +274,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
       ],
     ),
     floatingActionButton: WarehouseStart(
+      newAction: Command.inventory,
       open: createDraft,
       child: FloatingActionButton.extended(
         onPressed: createDraft,
@@ -533,8 +534,12 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: WarehouseTitle(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final surface =
+        theme.dialogTheme.backgroundColor ??
+        theme.colorScheme.surfaceContainerHigh;
+    final title = WarehouseTitle(
       title: 'Новая инвентаризация',
       initial: widget.initial,
       rows: widget.warehouses,
@@ -561,142 +566,194 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
           ..addAll(locations.map((row) => row['id'] as int));
         create();
       },
-    ),
-    content: SizedBox(
-      width: 460,
-      child: SingleChildScrollView(
+    );
+    final form = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<int>(
+          itemHeight: null,
+          isDense: false,
+          initialValue: organizationId,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Организация'),
+          items: widget.organizations
+              .map(
+                (row) => DropdownMenuItem(
+                  value: row['id'] as int,
+                  child: Text(
+                    row['name'] as String,
+                    softWrap: true,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (value) => setState(() => organizationId = value),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<int>(
+          itemHeight: null,
+          isDense: false,
+          key: ValueKey(warehouseId),
+          initialValue: warehouseId,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Склад'),
+          items: widget.warehouses
+              .map(
+                (row) => DropdownMenuItem(
+                  value: row['id'] as int,
+                  child: Text(
+                    row['name'] as String,
+                    softWrap: true,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (value) {
+            setState(() {
+              warehouseId = value;
+              locations = [];
+              selectedLocations.clear();
+            });
+            loadLocations();
+          },
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'Места хранения',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        Text(
+          selectedLocations.isEmpty
+              ? 'Выберите места хранения.'
+              : 'Можно изменить выбор мест.',
+        ),
+        if (loadingLocations)
+          const LinearProgressIndicator()
+        else if (locationsError != null) ...[
+          Text('Не удалось загрузить места хранения: $locationsError'),
+          TextButton(onPressed: loadLocations, child: const Text('Повторить')),
+        ] else if (locations.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('Для этого склада не настроены места хранения'),
+          )
+        else ...[
+          CheckboxListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 8,
+            ),
+            value: selectedLocations.length == locations.length,
+            title: const Text('Все места хранения'),
+            onChanged: (value) => setState(() {
+              selectedLocations
+                ..clear()
+                ..addAll(
+                  value == true
+                      ? locations.map((row) => row['id'] as int)
+                      : const <int>[],
+                );
+            }),
+          ),
+          ...locations.map((row) {
+            final id = row['id'] as int;
+            return CheckboxListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 8,
+              ),
+              value: selectedLocations.contains(id),
+              title: Text(row['name'] as String),
+              onChanged: (value) => setState(() {
+                if (value == true) {
+                  selectedLocations.add(id);
+                } else {
+                  selectedLocations.remove(id);
+                }
+              }),
+            );
+          }),
+        ],
+      ],
+    );
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      backgroundColor: surface,
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 460,
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            DropdownButtonFormField<int>(
-              itemHeight: null,
-              isDense: false,
-              initialValue: organizationId,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Организация'),
-              items: widget.organizations
-                  .map(
-                    (row) => DropdownMenuItem(
-                      value: row['id'] as int,
-                      child: Text(
-                        row['name'] as String,
-                        softWrap: true,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() => organizationId = value),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              itemHeight: null,
-              isDense: false,
-              key: ValueKey(warehouseId),
-              initialValue: warehouseId,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Склад'),
-              items: widget.warehouses
-                  .map(
-                    (row) => DropdownMenuItem(
-                      value: row['id'] as int,
-                      child: Text(
-                        row['name'] as String,
-                        softWrap: true,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) {
-                setState(() {
-                  warehouseId = value;
-                  locations = [];
-                  selectedLocations.clear();
-                });
-                loadLocations();
-              },
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Места хранения',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            Text(
-              selectedLocations.isEmpty
-                  ? 'Выберите места хранения.'
-                  : 'Можно изменить выбор мест.',
-            ),
-            if (loadingLocations)
-              const LinearProgressIndicator()
-            else if (locationsError != null) ...[
-              Text('Не удалось загрузить места хранения: $locationsError'),
-              TextButton(
-                onPressed: loadLocations,
-                child: const Text('Повторить'),
-              ),
-            ] else if (locations.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('Для этого склада не настроены места хранения'),
-              )
-            else ...[
-              CheckboxListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              child: DefaultTextStyle(
+                style: theme.textTheme.titleMedium!.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
-                value: selectedLocations.length == locations.length,
-                title: const Text('Все места хранения'),
-                onChanged: (value) => setState(() {
-                  selectedLocations
-                    ..clear()
-                    ..addAll(
-                      value == true
-                          ? locations.map((row) => row['id'] as int)
-                          : const <int>[],
-                    );
-                }),
+                child: title,
               ),
-              ...locations.map((row) {
-                final id = row['id'] as int;
-                return CheckboxListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+            ),
+            Flexible(
+              // List tiles paint their ink on the nearest Material. Keep
+              // that Material inside the clip so it cannot draw over the
+              // title or footer when the tiles scroll.
+              child: ClipRect(
+                child: Material(
+                  color: surface,
+                  child: SingleChildScrollView(
+                    clipBehavior: Clip.hardEdge,
+                    // The dropdown label floats above the field. Leave room
+                    // for it inside the clipped scrolling viewport.
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                    child: form,
                   ),
-                  value: selectedLocations.contains(id),
-                  title: Text(row['name'] as String),
-                  onChanged: (value) => setState(() {
-                    if (value == true) {
-                      selectedLocations.add(id);
-                    } else {
-                      selectedLocations.remove(id);
-                    }
-                  }),
-                );
-              }),
-            ],
+                ),
+              ),
+            ),
+            // A separate, opaque footer occupies its own layout space.
+            // Scrolling checkboxes cannot paint or receive taps underneath it.
+            ColoredBox(
+              color: surface,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                    child: OverflowBar(
+                      alignment: MainAxisAlignment.end,
+                      spacing: 8,
+                      overflowSpacing: 4,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Отмена'),
+                        ),
+                        FilledButton(
+                          onPressed: canCreate ? create : null,
+                          child: const Text('Создать'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Отмена'),
-      ),
-      FilledButton(
-        onPressed: canCreate ? create : null,
-        child: const Text('Создать'),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 class InventorySessionScreen extends StatefulWidget {
@@ -737,6 +794,11 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     }).toList();
   }
 
+  String _locationLabel(Map<String, Object?> item) {
+    final name = item['storage_location_name']?.toString().trim() ?? '';
+    return 'Место хранения: ${name.isEmpty ? '—' : name}';
+  }
+
   String _countSummary(Map<String, Object?> item) {
     final actual = item['actual_quantity'] as num?;
     final book = item['expected_stock'] as num?;
@@ -746,7 +808,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
         : book != null && (actual - book).abs() > 0.00000001
         ? 'Расхождение'
         : 'Посчитано';
-    return 'Учёт: ${book == null ? '—' : _formatQuantity(book.toDouble())} • '
+    return '${_locationLabel(item)}\nУчёт: ${book == null ? '—' : _formatQuantity(book.toDouble())} • '
         'Факт: ${actual == null ? 'не внесён' : _formatQuantity(actual.toDouble())} $unit\n$status';
   }
 
@@ -769,16 +831,18 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
 
     final item = lines[itemIndex];
     return (measure(
-              item['product_name_snapshot'] as String,
-              theme.listTileTheme.titleTextStyle ?? theme.textTheme.titleMedium,
-            ) +
-            measure(
-              _countSummary(item),
-              theme.listTileTheme.subtitleTextStyle ??
-                  theme.textTheme.bodyMedium,
-            ) +
-            24)
-        .clamp(64.0, double.infinity);
+                  item['product_name_snapshot'] as String,
+                  theme.listTileTheme.titleTextStyle ??
+                      theme.textTheme.titleMedium,
+                ) +
+                measure(
+                  _countSummary(item),
+                  theme.listTileTheme.subtitleTextStyle ??
+                      theme.textTheme.bodyMedium,
+                ) +
+                24)
+            .clamp(64.0, double.infinity) +
+        4;
   }
 
   void _anchorCurrentListRow() {
@@ -1282,74 +1346,91 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
         body: Column(
           children: [
             if (listMode)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                child: Text(
-                  'Склад: ${session?['warehouse_name_snapshot'] ?? '—'}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            if (listMode)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                child: TextField(
-                  key: const ValueKey('inventory-list-search'),
-                  controller: listSearchController,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: 'Поиск товара',
-                    suffixIcon: listSearchController.text.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              listSearchController.clear();
-                              setState(() {});
-                              _anchorCurrentListRow();
-                            },
-                          ),
-                  ),
-                  onChanged: (_) {
-                    setState(() {});
-                    if (listScrollController.hasClients)
-                      listScrollController.jumpTo(0);
-                  },
+              ColoredBox(
+                color: Theme.of(context).colorScheme.surface,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                      child: Text(
+                        'Склад: ${session?['warehouse_name_snapshot'] ?? '—'}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                      child: TextField(
+                        key: const ValueKey('inventory-list-search'),
+                        controller: listSearchController,
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search),
+                          hintText: 'Поиск товара',
+                          suffixIcon: listSearchController.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.clear),
+                                  onPressed: () {
+                                    listSearchController.clear();
+                                    setState(() {});
+                                    _anchorCurrentListRow();
+                                  },
+                                ),
+                        ),
+                        onChanged: (_) {
+                          setState(() {});
+                          if (listScrollController.hasClients)
+                            listScrollController.jumpTo(0);
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ),
             Expanded(
               child: listMode
                   ? visible.isEmpty
                         ? const Center(child: Text('Товары не найдены'))
-                        : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                            controller: listScrollController,
-                            itemExtentBuilder: (visibleIndex, _) =>
-                                _listRowExtent(visible[visibleIndex]),
-                            itemCount: visible.length,
-                            itemBuilder: (context, visibleIndex) {
-                              final itemIndex = visible[visibleIndex];
-                              final item = lines[itemIndex];
-                              final actual = item['actual_quantity'];
-                              return ListTile(
-                                selected: itemIndex == index,
-                                leading: CircleAvatar(
-                                  child: Text('${itemIndex + 1}'),
-                                ),
-                                title: _productLink(item),
-                                subtitle: Text(_countSummary(item)),
-                                trailing: itemIndex == index
-                                    ? const Icon(Icons.edit)
-                                    : actual == null
-                                    ? const Icon(Icons.radio_button_unchecked)
-                                    : const Icon(
-                                        Icons.check_circle_outline,
-                                        color: Colors.green,
+                        : ClipRect(
+                            child: Material(
+                              color: Theme.of(context).colorScheme.surface,
+                              child: ListView.builder(
+                                clipBehavior: Clip.hardEdge,
+                                padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                                controller: listScrollController,
+                                itemExtentBuilder: (visibleIndex, _) =>
+                                    _listRowExtent(visible[visibleIndex]),
+                                itemCount: visible.length,
+                                itemBuilder: (context, visibleIndex) {
+                                  final itemIndex = visible[visibleIndex];
+                                  final item = lines[itemIndex];
+                                  final actual = item['actual_quantity'];
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: ListTile(
+                                      selected: itemIndex == index,
+                                      leading: CircleAvatar(
+                                        child: Text('${itemIndex + 1}'),
                                       ),
-                                onTap: !editable || busy
-                                    ? null
-                                    : () => _selectListItem(itemIndex),
-                              );
-                            },
+                                      title: _productLink(item),
+                                      subtitle: Text(_countSummary(item)),
+                                      trailing: itemIndex == index
+                                          ? const Icon(Icons.edit)
+                                          : actual == null
+                                          ? const Icon(
+                                              Icons.radio_button_unchecked,
+                                            )
+                                          : const Icon(
+                                              Icons.check_circle_outline,
+                                              color: Colors.green,
+                                            ),
+                                      onTap: !editable || busy
+                                          ? null
+                                          : () => _selectListItem(itemIndex),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
                           )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
@@ -1363,6 +1444,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                           'Склад: ${session?['warehouse_name_snapshot'] ?? '—'}',
                           textAlign: TextAlign.center,
                         ),
+                        Text(_locationLabel(line), textAlign: TextAlign.center),
                         const SizedBox(height: 6),
                         Text(
                           'Остаток по учёту: ${expected == null ? '—' : '${_formatQuantity((expected as num).toDouble())} ${line['uom_name_snapshot']}'}',

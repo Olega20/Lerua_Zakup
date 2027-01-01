@@ -362,8 +362,20 @@ class CalendarRepository {
     });
   }
 
-  Future<List<Map<String, Object?>>> exportRowsForDate(DateTime date) async {
-    final rows = await operationsForDate(date);
+  Future<List<Map<String, Object?>>> exportRowsForDate(
+    DateTime date, {
+    String? operationType,
+  }) async {
+    if (operationType != null &&
+        !{'purchase', 'order'}.contains(operationType)) {
+      throw ArgumentError.value(operationType, 'operationType');
+    }
+    final rows = (await operationsForDate(date))
+        .where(
+          (row) =>
+              operationType == null || row['operation_type'] == operationType,
+        )
+        .toList();
     final db = await database.database;
     final fallback = <String, String>{};
     if (rows.any((r) => r['storage_location_name_snapshot'] == null)) {

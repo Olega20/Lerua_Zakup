@@ -181,6 +181,35 @@ void main() {
     },
   );
 
+  testWidgets('week and calendar controls have a compact visual gap', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeScreen(
+            now: now,
+            onOpenCalendar: () {},
+            onOpenSettings: () {},
+            onShowPlaceholder: (_) {},
+          ),
+        ),
+      ),
+    );
+    final week = tester.getRect(find.byType(WeekStrip));
+    final calendar = tester.getRect(
+      find.byKey(const ValueKey('expand-calendar')),
+    );
+    final mic = tester.getRect(find.byTooltip('Включить голосовые команды'));
+    expect(calendar.top - week.bottom, greaterThanOrEqualTo(4));
+    expect(calendar.left - mic.right, greaterThanOrEqualTo(4));
+    expect(320 - calendar.right, greaterThanOrEqualTo(8));
+  });
+
   testWidgets('opens the inventory flow from the home action', (tester) async {
     var opened = false;
     var placeholderShown = false;

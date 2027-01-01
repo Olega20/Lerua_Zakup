@@ -222,6 +222,7 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
       ],
     ),
     floatingActionButton: WarehouseStart(
+      newAction: Command.order,
       open: creating || drafts.length >= 3 ? null : createDraft,
       child: FloatingActionButton.extended(
         onPressed: creating || drafts.length >= 3 ? null : createDraft,

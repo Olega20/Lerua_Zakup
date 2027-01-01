@@ -125,34 +125,41 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
               onDateSelected: _selectDate,
             ),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              VoiceTarget(
-                actions: {
-                  Command.purchase: widget.onOpenPurchase,
-                  Command.order: widget.onOpenOrder,
-                  Command.transfer: widget.onOpenTransfer,
-                  Command.inventory: widget.onOpenInventory,
-                },
-                child: const VoiceButton(),
-              ),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Tooltip(
-                    message: 'Открыть календарь',
-                    child: TextButton.icon(
-                      key: const ValueKey('expand-calendar'),
-                      onPressed: _openCalendar,
-                      icon: const Icon(Icons.expand_more),
-                      iconAlignment: IconAlignment.end,
-                      label: const Text('Календарь'),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.pageHorizontalPadding,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                VoiceTarget(
+                  actions: {
+                    Command.purchase: widget.onOpenPurchase,
+                    Command.order: widget.onOpenOrder,
+                    Command.transfer: widget.onOpenTransfer,
+                    Command.inventory: widget.onOpenInventory,
+                  },
+                  child: const VoiceButton(),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Tooltip(
+                      message: 'Открыть календарь',
+                      child: TextButton.icon(
+                        key: const ValueKey('expand-calendar'),
+                        onPressed: _openCalendar,
+                        icon: const Icon(Icons.expand_more),
+                        iconAlignment: IconAlignment.end,
+                        label: const Text('Календарь'),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           Expanded(
             child: Padding(

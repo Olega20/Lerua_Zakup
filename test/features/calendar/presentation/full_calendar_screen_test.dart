@@ -100,6 +100,21 @@ class _EmptyCalendarRepository extends CalendarRepository {
       [];
 }
 
+class _ExportCalendarRepository extends _EmptyCalendarRepository {
+  DateTime? exportedDate;
+  String? exportedType;
+
+  @override
+  Future<List<Map<String, Object?>>> exportRowsForDate(
+    DateTime date, {
+    String? operationType,
+  }) async {
+    exportedDate = date;
+    exportedType = operationType;
+    return [];
+  }
+}
+
 class _LinesCalendarRepository extends CalendarRepository {
   _LinesCalendarRepository(this.rows) : super(database: AppDatabase());
 
@@ -581,6 +596,41 @@ void main() {
     expect(divider.top - selectedDate.bottom, greaterThanOrEqualTo(8));
   });
 
+  testWidgets('export menu offers all and two independent operation types', (
+    tester,
+  ) async {
+    await pumpCalendar(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('calendar-export-excel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Всё'), findsOneWidget);
+    expect(find.text('Только заказы'), findsOneWidget);
+    expect(find.text('Только закупка'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(find.text('Только закупка'), findsNothing);
+  });
+
+  testWidgets('filtered export uses chosen calendar date, not today', (
+    tester,
+  ) async {
+    final repository = _ExportCalendarRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullCalendarScreen(now: now, repository: repository),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('calendar-date-2026-11-18')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('calendar-export-excel')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Только заказы'));
+    await tester.pumpAndSettle();
+    expect(repository.exportedDate, DateTime(2026, 11, 18));
+    expect(repository.exportedType, 'order');
+  });
+
   testWidgets('shows weekday headings and one compact week row by default', (
     tester,
   ) async {
@@ -738,10 +788,85 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('По способам оплаты'), findsOneWidget);
+    final purchase = find.byKey(const ValueKey('calendar-total-purchase'));
+    final order = find.byKey(const ValueKey('calendar-total-order'));
+    expect(purchase, findsOneWidget);
+    expect(order, findsOneWidget);
+    expect(
+      find.descendant(of: purchase, matching: find.text('Закупка')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: order, matching: find.text('Заказ')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: purchase, matching: find.text('Наличные')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: order, matching: find.text('Безналичные')),
+      findsOneWidget,
+    );
     expect(find.text('Наличные'), findsOneWidget);
     expect(find.text('20,00 ₽'), findsOneWidget);
     expect(find.text('Карта'), findsOneWidget);
     expect(find.text('15,00 ₽'), findsOneWidget);
+  });
+
+  testWidgets('keeps payment totals separate, unknown and missing explicit', (
+    tester,
+  ) async {
+    Map<String, Object?> row(
+      int id,
+      String type,
+      String? payment,
+      num? price,
+    ) => {
+      'operation_id': id,
+      'operation_type': type,
+      'calendar_date': '2026-11-19',
+      'supplier_calendar_date': '2026-11-19',
+      'line_id': id,
+      'receipt_status': 'not_accepted',
+      'product_name_snapshot': 'Товар $id',
+      'quantity': 1,
+      'calendar_quantity': 1,
+      'purchase_price_snapshot': price,
+      'payment_method_name': payment,
+      'warehouse_name_snapshot': 'Склад 1',
+      'warehouse_id': 1,
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullCalendarScreen(
+          now: now,
+          repository: _LinesCalendarRepository([
+            row(1, 'purchase', 'Наличные', 12),
+            row(2, 'purchase', 'Безналичные', 5),
+            row(3, 'purchase', 'Карта', 4),
+            row(4, 'purchase', 'Взаимозачёт', 6),
+            row(5, 'purchase', null, null),
+            row(6, 'order', 'Наличные', 23),
+            row(7, 'transfer', 'Наличные', 999),
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final purchase = find.byKey(const ValueKey('calendar-total-purchase'));
+    final order = find.byKey(const ValueKey('calendar-total-order'));
+    Finder inSection(Finder section, String text) =>
+        find.descendant(of: section, matching: find.text(text));
+    expect(inSection(purchase, '12,00 ₽'), findsOneWidget);
+    expect(inSection(purchase, '9,00 ₽'), findsOneWidget);
+    expect(inSection(purchase, 'Карта'), findsOneWidget);
+    expect(inSection(purchase, 'Взаимозачёт'), findsOneWidget);
+    expect(inSection(purchase, 'Без способа оплаты'), findsOneWidget);
+    expect(inSection(purchase, 'нет цены по 1 поз.'), findsOneWidget);
+    expect(inSection(order, '23,00 ₽'), findsOneWidget);
+    expect(inSection(order, '9,00 ₽'), findsNothing);
+    expect(inSection(order, '999,00 ₽'), findsNothing);
   });
 
   testWidgets(
@@ -1136,6 +1261,54 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('short narrow calendar keeps two operation totals compact', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Map<String, Object?> row(int id, String type, String? payment, int price) =>
+        {
+          'operation_id': id,
+          'operation_type': type,
+          'calendar_date': '2026-11-19',
+          'supplier_calendar_date': '2026-11-19',
+          'line_id': id,
+          'receipt_status': 'not_accepted',
+          'product_name_snapshot': 'Товар $id',
+          'quantity': 1,
+          'calendar_quantity': 1,
+          'purchase_price_snapshot': price,
+          'payment_method_name': payment,
+          'warehouse_name_snapshot': 'Склад 1',
+          'warehouse_id': 1,
+        };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullCalendarScreen(
+          now: now,
+          repository: _LinesCalendarRepository([
+            row(1, 'purchase', 'Наличные', 12),
+            row(2, 'order', 'Карта', 23),
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Закупка'), findsOneWidget);
+    expect(find.text('Заказ'), findsOneWidget);
+    expect(find.text('12,00 ₽'), findsOneWidget);
+    expect(find.text('23,00 ₽'), findsOneWidget);
+    expect(find.text('Наличные'), findsNothing);
+    expect(find.text('Карта'), findsNothing);
+    await tester.tap(find.text('По способам оплаты'));
+    await tester.pumpAndSettle();
+    expect(find.text('Наличные'), findsOneWidget);
+    expect(find.text('Карта'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'physical invoice clones share one visible card, separate physical groups stay separate',

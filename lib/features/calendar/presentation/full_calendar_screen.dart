@@ -275,10 +275,13 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
     }
   }
 
-  Future<void> _exportSelectedDateToExcel() async {
+  Future<void> _exportSelectedDateToExcel(String scope) async {
     try {
       final exportDate = CalendarDate.dateOnly(_selectedDate);
-      final rows = await widget.repository.exportRowsForDate(exportDate);
+      final rows = await widget.repository.exportRowsForDate(
+        exportDate,
+        operationType: scope == 'all' ? null : scope,
+      );
       if (rows.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -331,8 +334,9 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
       }
       final dateText =
           '${exportDate.year}-${exportDate.month.toString().padLeft(2, '0')}-${exportDate.day.toString().padLeft(2, '0')}';
+      final scopeSuffix = scope == 'all' ? '' : '_$scope';
       final file = File(
-        '${Directory.systemTemp.path}/lerua_zakup_calendar_$dateText.xlsx',
+        '${Directory.systemTemp.path}/lerua_zakup_calendar_$dateText$scopeSuffix.xlsx',
       );
       await file.writeAsBytes(bytes, flush: true);
       await Share.shareXFiles([
@@ -1190,11 +1194,26 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
                             final export = SizedBox(
                               width: 48,
                               height: 48,
-                              child: IconButton(
+                              child: PopupMenuButton<String>(
                                 key: const ValueKey('calendar-export-excel'),
                                 tooltip: 'Выгрузить выбранную дату в Excel',
-                                onPressed: _exportSelectedDateToExcel,
+                                padding: EdgeInsets.zero,
+                                onSelected: _exportSelectedDateToExcel,
                                 icon: const Icon(Icons.file_download_outlined),
+                                itemBuilder: (context) => const [
+                                  PopupMenuItem(
+                                    value: 'all',
+                                    child: Text('Всё'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'order',
+                                    child: Text('Только заказы'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'purchase',
+                                    child: Text('Только закупка'),
+                                  ),
+                                ],
                               ),
                             );
                             final add = FilledButton.icon(
@@ -3840,41 +3859,135 @@ class _RequestQuantityDialogState extends State<_RequestQuantityDialog> {
   );
 }
 
+typedef _PaymentGroups = Map<String, List<Map<String, Object?>>>;
+
 class _CalendarTotals extends StatelessWidget {
   const _CalendarTotals({required this.lines});
 
   final List<Map<String, Object?>> lines;
 
+  static const _operationNames = {'purchase': 'Закупка', 'order': 'Заказ'};
+
+  static const _cash = 'Наличные';
+  static const _noncash = 'Безналичные';
+  static const _missing = 'Без способа оплаты';
+
+  String _methodName(Map<String, Object?> line) =>
+      line['payment_method_name']?.toString().trim() ?? '';
+
+  // Payment methods are arbitrary configured names, with no typed payment
+  // category in the database. Only explicit aliases are safe to combine.
+  String _bucket(String method) {
+    final normalized = method
+        .toLowerCase()
+        .replaceAll('ё', 'е')
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (normalized.isEmpty) return _missing;
+    if (const {
+      'нал',
+      'наличные',
+      'наличными',
+      'наличный',
+      'наличный расчет',
+      'наличная оплата',
+      'оплата наличными',
+    }.contains(normalized)) {
+      return _cash;
+    }
+    if (const {
+      'безнал',
+      'безналичные',
+      'безналичный',
+      'безналичный расчет',
+      'безналичная оплата',
+      'безналичный платеж',
+      'безналом',
+      'карта',
+      'банковская карта',
+      'оплата картой',
+      'по карте',
+    }.contains(normalized)) {
+      return _noncash;
+    }
+    return method;
+  }
+
+  int _bucketRank(String name) => switch (name) {
+    _cash => 0,
+    _noncash => 1,
+    _missing => 3,
+    _ => 2,
+  };
+
+  List<String> _sortedNames(_PaymentGroups groups) =>
+      groups.keys.toList()..sort((a, b) {
+        final rank = _bucketRank(a).compareTo(_bucketRank(b));
+        return rank != 0 ? rank : a.toLowerCase().compareTo(b.toLowerCase());
+      });
+
   @override
   Widget build(BuildContext context) {
-    final groups = <String, List<Map<String, Object?>>>{};
+    final groupsByType = <String, _PaymentGroups>{};
     for (final line in lines) {
-      final rawName = line['payment_method_name']?.toString().trim() ?? '';
-      final name = rawName.isEmpty ? 'Без способа оплаты' : rawName;
+      final type = line['operation_type'];
+      if (!_operationNames.containsKey(type)) continue;
+      final groups = groupsByType.putIfAbsent(type as String, () => {});
+      final name = _bucket(_methodName(line));
       groups.putIfAbsent(name, () => []).add(line);
     }
-    final sortedNames = groups.keys.toList()
-      ..sort((a, b) {
-        if (a == 'Без способа оплаты') return 1;
-        if (b == 'Без способа оплаты') return -1;
-        return a.toLowerCase().compareTo(b.toLowerCase());
-      });
-    if (groups.isEmpty) return const SizedBox.shrink();
-    // On a narrow, enlarged-text screen, show the estimate immediately
-    // without pushing every supplier card below the viewport.
-    if (groups.length > 1 &&
-        MediaQuery.sizeOf(context).width <= 340 &&
-        MediaQuery.textScalerOf(context).scale(14) > 17) {
+    final types = _operationNames.keys.where(groupsByType.containsKey).toList();
+    if (types.isEmpty) return const SizedBox.shrink();
+
+    Widget sections({bool inlineSummaryTitle = false}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < types.length; index++) ...[
+          if (index > 0) const Divider(height: 12),
+          _section(
+            context,
+            types[index],
+            groupsByType[types[index]]!,
+            inlineSummaryTitle: inlineSummaryTitle && types.length == 1,
+          ),
+        ],
+      ],
+    );
+
+    // On a short/narrow screen keep the two operation estimates visible
+    // without pushing supplier statuses out of the first viewport. All
+    // individual payment buckets remain available in the expanded section.
+    final groupCount = groupsByType.values.fold<int>(
+      0,
+      (total, groups) => total + groups.length,
+    );
+    final screenSize = MediaQuery.sizeOf(context);
+    final enlarged = MediaQuery.textScalerOf(context).scale(14) > 17;
+    if (groupCount > 1 &&
+        screenSize.width <= 340 &&
+        (screenSize.height <= 620 || enlarged)) {
       return Card(
         clipBehavior: Clip.antiAlias,
         child: ExpansionTile(
-          title: const Text('По способам оплаты'),
-          subtitle: _totalRow(context, 'Итого', lines),
+          dense: !enlarged,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          minTileHeight: 48,
+          title: Text(
+            'По способам оплаты',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final type in types)
+                _totalRow(
+                  context,
+                  _operationNames[type]!,
+                  groupsByType[type]!.values.expand((rows) => rows).toList(),
+                ),
+            ],
+          ),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          children: [
-            for (final name in sortedNames)
-              _totalRow(context, name, groups[name]!),
-          ],
+          children: [sections()],
         ),
       );
     }
@@ -3884,24 +3997,76 @@ class _CalendarTotals extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'По способам оплаты',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: 6),
-            for (var index = 0; index < sortedNames.length; index++) ...[
-              if (index > 0) const SizedBox(height: 4),
-              _totalRow(
-                context,
-                sortedNames[index],
-                groups[sortedNames[index]]!,
+            if (types.length > 1) ...[
+              Text(
+                'По способам оплаты',
+                style: Theme.of(context).textTheme.titleSmall,
               ),
+              const SizedBox(height: 6),
             ],
+            sections(inlineSummaryTitle: true),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _section(
+    BuildContext context,
+    String type,
+    _PaymentGroups groups, {
+    required bool inlineSummaryTitle,
+  }) {
+    final names = _sortedNames(groups);
+    final titleStyle = Theme.of(context).textTheme.titleSmall;
+    return Column(
+      key: ValueKey('calendar-total-$type'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (inlineSummaryTitle)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              Text('По способам оплаты', style: titleStyle),
+              Text(_operationNames[type]!, style: titleStyle),
+            ],
+          )
+        else
+          Text(_operationNames[type]!, style: titleStyle),
+        const SizedBox(height: 4),
+        for (var index = 0; index < names.length; index++) ...[
+          if (index > 0) const SizedBox(height: 4),
+          _paymentRow(context, names[index], groups[names[index]]!),
+        ],
+      ],
+    );
+  }
+
+  Widget _paymentRow(
+    BuildContext context,
+    String label,
+    List<Map<String, Object?>> rows,
+  ) {
+    final aliases =
+        rows
+            .map(_methodName)
+            .where((name) => name.isNotEmpty && name != label)
+            .toSet()
+            .toList()
+          ..sort();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _totalRow(context, label, rows),
+        // Preserve actual configured names when an explicit alias is folded
+        // into a category, without duplicating money in the total.
+        for (final alias in aliases)
+          Text(alias, style: Theme.of(context).textTheme.bodySmall),
+      ],
     );
   }
 

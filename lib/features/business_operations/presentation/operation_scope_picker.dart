@@ -109,6 +109,12 @@ class OperationScopePicker {
               });
               return true;
             },
+            choose: () {
+              if (selected.length != 1 || selected.values.single.isEmpty)
+                return false;
+              finish(dialogContext);
+              return true;
+            },
             confirm: (ids) {
               for (final id in ids) {
                 selected[id] = locationsByWarehouse[id]!

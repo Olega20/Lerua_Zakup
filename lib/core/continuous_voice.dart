@@ -47,7 +47,11 @@ class _ContinuousScanner {
     _latest = -1;
   }
 
-  _NavBatch observe(String payload, {required bool committed}) {
+  _NavBatch observe(
+    String payload, {
+    required bool committed,
+    bool settled = false,
+  }) {
     if (payload.length > 16384) return const _NavBatch([], []);
     final words = <_NavWord>[];
     try {
@@ -136,10 +140,22 @@ class _ContinuousScanner {
       }
     }
 
+    if (settled &&
+        (words.length != 1 ||
+            (words.single.text != 'далее' && words.single.text != 'назад'))) {
+      return const _NavBatch([], []);
+    }
     final fresh = <_NavCandidate>[];
     for (final candidate in candidates) {
       final stable =
           committed ||
+          // Native sends settled only after a full-context exact open word
+          // and an independently detected pause. Tail guesses do not qualify.
+          (settled &&
+              words.length == 1 &&
+              (words.single.text == 'далее' || words.single.text == 'назад') &&
+              (candidate.command == Command.next ||
+                  candidate.command == Command.back)) ||
           _previous.any(
             (old) => old.sameAction(candidate) && old.sameOccurrence(candidate),
           );

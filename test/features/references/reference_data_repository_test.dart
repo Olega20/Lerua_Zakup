@@ -1291,6 +1291,22 @@ void main() {
       warehouseId,
       locationId,
     );
+    final otherWarehouseId =
+        (await sql.query(
+              'warehouses',
+              where: 'moysklad_id=?',
+              whereArgs: ['w-2'],
+            )).single['id']
+            as int;
+    await repository.saveStorageLocation(otherWarehouseId, 'Другой склад');
+    final otherLocationId =
+        (await repository.storageLocations(otherWarehouseId)).single['id']
+            as int;
+    await repository.assignProductsToStorageLocation(
+      [product1],
+      otherWarehouseId,
+      otherLocationId,
+    );
     await sql.insert('product_warehouse_stock', {
       'product_id': product1,
       'warehouse_moysklad_id': 'w-1',
@@ -1313,6 +1329,23 @@ void main() {
       (line) => line['product_name_snapshot'] == 'Товар второй',
     );
     expect(stockLine['expected_stock'], 7);
+    expect(stockLine['storage_location_name'], 'Зона А');
+    expect(skippedLine['storage_location_name'], 'Зона А');
+    await sql.delete(
+      'product_storage_assignments',
+      where: 'product_id=? AND warehouse_id=?',
+      whereArgs: [product1, warehouseId],
+    );
+    final refreshedLines = await repository.inventoryLines(sessionId);
+    expect(refreshedLines, hasLength(2));
+    expect(
+      refreshedLines.singleWhere(
+        (line) => line['id'] == stockLine['id'],
+      )['storage_location_name'],
+      isNull,
+      reason: 'Location on another warehouse must not leak into this draft',
+    );
+
     expect(
       lines.map((line) => line['product_name_snapshot']),
       containsAll(['Товар первый', 'Товар второй']),

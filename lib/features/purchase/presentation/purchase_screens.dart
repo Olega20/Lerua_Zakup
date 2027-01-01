@@ -222,6 +222,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
       ],
     ),
     floatingActionButton: WarehouseStart(
+      newAction: Command.purchase,
       open: creating || drafts.length >= 3 ? null : createDraft,
       child: FloatingActionButton.extended(
         onPressed: creating || drafts.length >= 3 ? null : createDraft,
@@ -945,11 +946,14 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
             icon: const Icon(Icons.arrow_back),
           ),
           actions: [
-            IconButton(
-              tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
-              onPressed: lines.isEmpty ? null : _toggleListMode,
-              icon: Icon(
-                listMode ? Icons.view_agenda_outlined : Icons.list_alt,
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: IconButton(
+                tooltip: listMode ? 'Поштучный режим' : 'Список товаров',
+                onPressed: lines.isEmpty ? null : _toggleListMode,
+                icon: Icon(
+                  listMode ? Icons.view_agenda_outlined : Icons.list_alt,
+                ),
               ),
             ),
           ],
@@ -1149,6 +1153,7 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
                               baseUnit: line['uom_name_snapshot'] as String,
                               selectedUnit: selectedCustomUnit,
                               onChanged: _changeSelectedUnit,
+                              buttonSpacing: 4,
                             )
                           else if (!inlineBaseUnit)
                             Text(

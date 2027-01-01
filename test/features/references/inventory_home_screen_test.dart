@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/core/storage/secure_token_store.dart';
 import 'package:lerua_zakup/features/connectivity/data/api_task_dispatcher.dart';
@@ -115,6 +116,27 @@ class _MemoryInventoryHomeRepository extends _MemoryInventoryRepository {
     required int warehouseId,
     required Iterable<int> storageLocationIds,
   }) async => 42;
+}
+
+class _ManyLocationsRepository extends _MemoryInventoryHomeRepository {
+  Iterable<int>? createdLocationIds;
+
+  @override
+  Future<List<Map<String, Object?>>> storageLocations(int warehouseId) async =>
+      List.generate(
+        30,
+        (i) => {'id': 100 + i, 'name': 'Место хранения номер ${i + 1}'},
+      );
+
+  @override
+  Future<int> createInventoryDraft({
+    required int organizationId,
+    required int warehouseId,
+    required Iterable<int> storageLocationIds,
+  }) async {
+    createdLocationIds = storageLocationIds.toList();
+    return 42;
+  }
 }
 
 class _FailingInventoryHomeRepository extends _MemoryInventoryHomeRepository {
@@ -254,6 +276,79 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'inventory setup keeps first label and actions visible with many locations',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final repository = _ManyLocationsRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: InventoryHomeScreen(repository: repository),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Новая'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final dialog = find.byType(InventorySetupDialog);
+      final scroll = find.descendant(
+        of: dialog,
+        matching: find.byType(SingleChildScrollView),
+      );
+      final label = find.text('Организация');
+      final create = find.widgetWithText(FilledButton, 'Создать');
+      final cancel = find.widgetWithText(TextButton, 'Отмена');
+      final viewport = tester.getRect(scroll);
+      final createBefore = tester.getRect(create);
+      final cancelBefore = tester.getRect(cancel);
+      expect(tester.getRect(label).top, greaterThanOrEqualTo(viewport.top));
+      expect(viewport.bottom, lessThanOrEqualTo(createBefore.top));
+      expect(viewport.bottom, lessThanOrEqualTo(cancelBefore.top));
+      expect(create.hitTestable(), findsOneWidget);
+      expect(cancel.hitTestable(), findsOneWidget);
+
+      final last = find.widgetWithText(
+        CheckboxListTile,
+        'Место хранения номер 30',
+      );
+      await tester.ensureVisible(last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(last.hitTestable(), findsOneWidget);
+      // Checkbox/ListTile fills are Ink features painted on their
+      // nearest Material. The viewport must own that Material.
+      expect(
+        tester.element(last).findAncestorWidgetOfExactType<Material>(),
+        isNot(
+          same(
+            tester.element(create).findAncestorWidgetOfExactType<Material>(),
+          ),
+        ),
+      );
+      expect(tester.getRect(last).bottom, lessThanOrEqualTo(viewport.bottom));
+      expect(tester.getRect(create), createBefore);
+      expect(tester.getRect(cancel), cancelBefore);
+      await tester.tap(last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(create);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(repository.createdLocationIds, hasLength(29));
+      expect(repository.createdLocationIds, isNot(contains(129)));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'inventory home distinguishes local load errors from an empty list',
     (tester) async {

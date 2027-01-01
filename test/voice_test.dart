@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:lerua_zakup/features/references/data/reference_data_repository.dart';
 import 'package:lerua_zakup/features/references/presentation/product_inventory_screens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -74,8 +76,11 @@ void main() {
       expect(voice.stage, contains('есть речь'));
       await mic.event('eou');
       await mic.event('timing', '1820', 1);
+      await mic.event('timing_detail', '1320,500', 1);
       await mic.event('final', 'частная фраза', 1);
       expect(voice.report, contains('1820 мс'));
+      expect(voice.report, contains('1320 мс'));
+      expect(voice.report, contains('500 мс'));
       expect(voice.phrase, 'частная фраза');
       expect(voice.report, contains('5432'));
       expect(voice.report, contains('Не команда'));
@@ -199,7 +204,129 @@ void main() {
     await mic.event('final', 'далее', ++seq);
     expect(called, isEmpty);
   });
-  testWidgets('partial, duplicate, debounce, stopped and last row', (
+  testWidgets(
+    'distinct identical finals advance successive items, replay does not',
+    (tester) async {
+      var index = 0;
+      var finished = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, change) => Scaffold(
+              body: Column(
+                children: [
+                  Text('Товар ${index + 1}'),
+                  VoiceNextButton(
+                    disabled: false,
+                    last: index == 3,
+                    next: () async {
+                      change(() => index++);
+                    },
+                    finish: () => finished++,
+                    child: const Text('Далее'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      for (final seq in [1, 2, 3]) {
+        await mic.event('final', 'далее', seq);
+        await mic.event('final', 'далее', seq);
+        await tester.pump();
+        expect(index, seq);
+        expect(find.text('Товар ${seq + 1}'), findsOneWidget);
+      }
+      await mic.event('final', 'далее', 4);
+      await tester.pump();
+      expect(index, 3);
+      expect(finished, 0);
+    },
+  );
+
+  testWidgets(
+    'ordinary final made of repeated next words advances only available rows',
+    (tester) async {
+      var index = 0;
+      var finished = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, change) => Scaffold(
+              body: VoiceNextButton(
+                disabled: false,
+                last: index == 2,
+                next: () async {
+                  change(() => index++);
+                },
+                finish: () => finished++,
+                child: const Text('Далее'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      await mic.event('final', 'далее по тексту далее', 1);
+      expect(index, 0);
+      await mic.event('final', 'далее далее далее', 2);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+      expect(index, 2);
+      expect(finished, 0);
+    },
+  );
+
+  for (final cancel in ['none', 'manual', 'background']) {
+    testWidgets('distinct next during async save waits, cancel=$cancel', (
+      tester,
+    ) async {
+      var index = 0;
+      final gate = Completer<void>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, change) => Scaffold(
+              body: VoiceNextButton(
+                disabled: false,
+                last: index == 2,
+                next: () async {
+                  if (index == 0) await gate.future;
+                  change(() => index++);
+                },
+                finish: () => fail('Voice may never finish a document'),
+                child: const Text('Далее'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      await mic.event('final', 'далее', 1);
+      await mic.event('final', 'далее', 2);
+      expect(index, 0);
+      if (cancel == 'manual') voice.resetContext();
+      if (cancel == 'background') {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      gate.complete();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+      expect(index, cancel == 'none' ? 2 : 1);
+    });
+  }
+
+  testWidgets('partial, duplicate, distinct final, stopped and last row', (
     tester,
   ) async {
     int index = 0, finished = 0;
@@ -225,14 +352,15 @@ void main() {
     expect(index, 0);
     await mic.event('final', 'далее');
     await mic.event('final', 'далее');
+    await tester.pump();
     await mic.event('final', 'далее', 2);
-    expect(index, 1);
+    expect(index, 2);
     await mic.event('off');
     expect(voice.enabled, isFalse);
     await show(true);
     await mic.start();
     await mic.event('final', 'далее');
-    expect(index, 1);
+    expect(index, 2);
     expect(finished, 0);
     await tester.tap(find.text('go'));
     expect(finished, 1);

@@ -895,11 +895,23 @@ class ReferenceDataRepository {
   }
 
   Future<List<Map<String, Object?>>> inventoryLines(int sessionId) async {
-    return (await _db).query(
-      'inventory_lines',
-      where: 'session_id=?',
-      whereArgs: [sessionId],
-      orderBy: 'sort_order',
+    // Locations are current local reference data, not a stored line snapshot.
+    // Keep every original draft line, including products later reassigned or
+    // removed from the selected warehouse, without changing its saved count.
+    return (await _db).rawQuery(
+      '''
+      SELECT l.*, sl.name AS storage_location_name
+      FROM inventory_lines l
+      JOIN inventory_sessions s ON s.id=l.session_id
+      LEFT JOIN product_storage_assignments psa
+        ON psa.product_id=l.product_id AND psa.warehouse_id=s.warehouse_id
+      LEFT JOIN storage_locations sl
+        ON sl.id=psa.storage_location_id AND sl.warehouse_id=s.warehouse_id
+        AND sl.is_active=1
+      WHERE l.session_id=?
+      ORDER BY l.sort_order
+      ''',
+      [sessionId],
     );
   }
 

@@ -97,6 +97,53 @@ void main() {
   );
 
   testWidgets(
+    'a settled full-context standalone next is fast but never repeats at final',
+    (tester) async {
+      var moves = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VoiceTarget(
+            actions: {
+              Command.next: () async {
+                moves++;
+              },
+            },
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      final next = words([('далее', 0.1, 0.45)]);
+      await mic.event('settled_nav', next, 0);
+      await tester.pump();
+      expect(moves, 0);
+      await voice.setContinuousNavigation(true);
+      await mic.event('partial_nav', next, 0);
+      await tester.pump();
+      expect(moves, 0);
+      await mic.event('settled_nav', next, 0);
+      await tester.pump();
+      expect(moves, 1);
+      await mic.event('settled_nav', next, 0);
+      await mic.event('commit_nav', next, 1);
+      await mic.event('final', 'далее', 1);
+      await tester.pump();
+      expect(moves, 1);
+      final bad = words([('не', 1.0, 1.2), ('далее', 1.3, 1.6)]);
+      await mic.event('settled_nav', bad, 0);
+      await tester.pump();
+      expect(moves, 1);
+      await mic.event('settled_nav', words([('далее', 2.0, 2.3)]), 0);
+      await tester.pump();
+      expect(moves, 2);
+      await mic.event('settled_nav', words([('наза', 3.0, 3.3)]), 0);
+      await tester.pump();
+      expect(moves, 2);
+    },
+  );
+
+  testWidgets(
     'experimental warehouse trigger waits for full names and exact final yes',
     (tester) async {
       Set<int>? selected, approved;

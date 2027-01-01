@@ -328,6 +328,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
       ],
     ),
     floatingActionButton: WarehouseStart(
+      newAction: Command.transfer,
       open: creating || drafts.length >= 3 ? null : createDraft,
       child: FloatingActionButton.extended(
         onPressed: creating || drafts.length >= 3 ? null : createDraft,

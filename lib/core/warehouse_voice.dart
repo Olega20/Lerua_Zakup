@@ -243,6 +243,25 @@ Set<int>? resolveWarehouses(
   return budget >= 0 && solutions.length == 1 ? solutions.single : null;
 }
 
+// Exact whole-phrase aliases; never fuzzy-match a new-operation button.
+const _newOperationLabels = {
+  Command.purchase: {'новая закупка', 'новую закупку'},
+  Command.order: {'новый заказ'},
+  Command.transfer: {'новое перемещение'},
+  Command.inventory: {
+    'новая',
+    'новая инвента',
+    'новая инвентаризация',
+    'новую инвентаризацию',
+  },
+};
+final _warehousePrefix = RegExp(
+  r'^(?:(?:открой|откройте|открыть|выбери|выберите|выбрать) )?склады?(?: |$)',
+);
+final _allLocationsSuffix = RegExp(
+  r'(?:^| )(?:выбрать |выбери |выберите )?все места хранения$',
+);
+
 class VoiceRequest {
   VoiceRequest(this.text) : generation = voice.generation;
   final int generation;
@@ -257,6 +276,8 @@ class VoiceRoutes extends NavigatorObserver {
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
     voice.navigation = navigator;
+    voice._routeEpoch++;
+    voice._resetExact();
     voice.cancelPrompt();
     voice._continuousScreenChanged();
     voice._publishBias('');
@@ -273,6 +294,7 @@ class WarehouseTitle extends StatefulWidget {
     this.initial,
     this.multiple = false,
     this.confirm,
+    this.choose,
   });
   final String title;
   final List<Map<String, Object?>> rows;
@@ -280,13 +302,15 @@ class WarehouseTitle extends StatefulWidget {
   final bool multiple;
   final FutureOr<bool> Function(Set<int>) select;
   final void Function(Set<int>)? confirm;
+  // Only a picker with an unambiguous current manual choice supplies this.
+  final bool Function()? choose;
   @override
   State<WarehouseTitle> createState() => _WarehouseTitleState();
 }
 
 class _WarehouseTitleState extends State<WarehouseTitle> {
   String message = '';
-  bool listening = false, pending = false;
+  bool listening = false, pending = false, allowYesNo = false;
   Set<int>? answer;
   int revision = 0;
   Timer? timeout;
@@ -309,7 +333,7 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
     revision++;
     timeout?.cancel();
     if (voice.cancel == clear) voice.cancel = null;
-    listening = pending = false;
+    listening = pending = allowYesNo = false;
     answer = null;
     if (message.isNotEmpty && mounted) {
       message = '';
@@ -335,16 +359,32 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
   bool receive(String text) {
     if (pending) return true;
     final current = answer;
-    if (current != null && (text == 'да' || text == 'нет')) {
+    final explicitAll = _allLocationsSuffix.firstMatch(text);
+    final onlyAll = explicitAll?.start == 0;
+    if (current != null &&
+        (onlyAll || (allowYesNo && (text == 'да' || text == 'нет')))) {
       clear();
-      if (text == 'да') widget.confirm!(current);
+      if (onlyAll || text == 'да') widget.confirm!(current);
       return true;
     }
-    final prefix = RegExp(r'^склады?(?: |$)').firstMatch(text);
+    if (text == 'выбрать' && widget.choose?.call() == true) {
+      clear();
+      return true;
+    }
+    final prefix = _warehousePrefix.firstMatch(text);
     if (prefix == null && !listening) return false;
-    final names = text.substring(prefix?.end ?? 0);
+    if (explicitAll != null && (widget.confirm == null || onlyAll))
+      return false;
+    final start = prefix?.end ?? 0;
+    final end = explicitAll?.start ?? text.length;
     clear();
+    if (end < start) {
+      display('Уточните склад или выберите вручную');
+      return true;
+    }
+    final names = text.substring(start, end).trim();
     if (names.isEmpty) {
+      if (explicitAll != null) return true;
       listening = true;
       display('Назовите склад');
       return true;
@@ -360,11 +400,15 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
     }
     pending = true;
     display('Выбор склада…');
-    unawaited(prepare(ids, revision));
+    unawaited(prepare(ids, revision, explicitAll: explicitAll != null));
     return true;
   }
 
-  Future<void> prepare(Set<int> ids, int token) async {
+  Future<void> prepare(
+    Set<int> ids,
+    int token, {
+    required bool explicitAll,
+  }) async {
     bool valid() =>
         mounted &&
         token == revision &&
@@ -375,6 +419,11 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
     if (!valid()) return;
     if (!ok || widget.confirm == null) {
       clear();
+      return;
+    }
+    if (explicitAll) {
+      clear();
+      widget.confirm!(ids);
       return;
     }
     display('Все места хранения?');
@@ -390,12 +439,11 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
     }
     if (!valid()) return;
     pending = false;
-    if (!played) {
-      display('Все места хранения? Выберите вручную');
-      return;
-    }
     answer = ids;
-    display('Все места хранения? Да / нет');
+    allowYesNo = played;
+    display(
+      played ? 'Все места хранения? Да / нет' : 'Все места хранения? Скажите «все места хранения» или выберите вручную',
+    );
   }
 
   @override
@@ -408,16 +456,25 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
 }
 
 class WarehouseStart extends StatelessWidget {
-  const WarehouseStart({super.key, required this.open, required this.child});
+  const WarehouseStart({
+    super.key,
+    required this.open,
+    required this.child,
+    this.newAction,
+  });
   final Future<void> Function([VoiceRequest?])? open;
+  final Command? newAction;
   final Widget child;
   @override
   Widget build(BuildContext context) => VoiceTarget(
     actions: const {},
     onWords: (words) {
-      if (open == null || !RegExp(r'^склады?( |$)').hasMatch(words)) {
-        return false;
+      if (open == null) return false;
+      if (_newOperationLabels[newAction]?.contains(words) == true) {
+        unawaited(open!(VoiceRequest('')));
+        return true;
       }
+      if (!_warehousePrefix.hasMatch(words)) return false;
       unawaited(open!(VoiceRequest(words)));
       return true;
     },

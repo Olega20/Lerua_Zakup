@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lerua_zakup/app/app_theme.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/core/widgets/quantity_keyboard.dart';
 import 'package:lerua_zakup/core/storage/secure_token_store.dart';
@@ -194,6 +195,69 @@ class _RemotePositionRepository extends _MemoryInventoryRepository {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'inventory shows current storage location in editor and list and spaces rows',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _MemoryInventoryRepository();
+      repository.lines[0]['storage_location_name'] = 'Верхняя полка';
+      repository.lines.add({
+        ...repository.lines.single,
+        'id': 2,
+        'product_name_snapshot': 'Лосось на киш',
+        'storage_location_name': 'Холодильник',
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: InventorySessionScreen(repository: repository, sessionId: 42),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('Верхняя полка'), findsOneWidget);
+      expect(find.textContaining('Склад UI'), findsWidgets);
+      await tester.tap(find.byTooltip('Список товаров'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('Верхняя полка'), findsOneWidget);
+      expect(find.textContaining('Холодильник'), findsOneWidget);
+      final first = find.widgetWithText(ListTile, 'Товар UI');
+      final second = find.widgetWithText(ListTile, 'Лосось на киш');
+      expect(
+        tester.getRect(second).top - tester.getRect(first).bottom,
+        greaterThanOrEqualTo(3.9),
+      );
+      final search = find.byKey(const ValueKey('inventory-list-search'));
+      expect(
+        tester.element(first).findAncestorWidgetOfExactType<Material>(),
+        isNot(
+          same(
+            tester.element(search).findAncestorWidgetOfExactType<Material>(),
+          ),
+        ),
+        reason: 'List tile Ink must be clipped inside its own viewport',
+      );
+      await tester.enterText(search, 'ло ки');
+      await tester.pump();
+      expect(first, findsNothing);
+      expect(second, findsOneWidget);
+      await tester.tap(second);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('Холодильник'), findsOneWidget);
+      await tester.tap(find.byTooltip('Список товаров'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<ListTile>(second).selected, isTrue);
+      expect(second.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'inventory list permits wrapping beyond two lines with accurate status',

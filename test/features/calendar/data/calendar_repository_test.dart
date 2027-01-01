@@ -10,6 +10,57 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
 
+  test('calendar export scopes keep selected day and original rows', () async {
+    final database = AppDatabase(
+      databaseFactory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    addTearDown(database.close);
+    final db = await database.database;
+    Future<void> put(String type, String day, double quantity) async {
+      final id = await db.insert('business_operations', {
+        'operation_uid': 'export-$type-$day',
+        'operation_type': type,
+        'business_status': 'completed',
+        'calendar_date': day,
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      await db.insert('business_operation_lines', {
+        'operation_id': id,
+        'product_moysklad_id_snapshot': 'export-$type',
+        'product_name_snapshot': 'Товар $type',
+        'quantity': quantity,
+        'uom_name_snapshot': 'кг',
+        'warehouse_name_snapshot': 'Склад 1',
+        'storage_location_name_snapshot': 'Полка 1',
+      });
+    }
+
+    await put('purchase', '2090-02-01', 1.5);
+    await put('order', '2090-02-01', 2.5);
+    await put('transfer', '2090-02-01', 3.5);
+    await put('order', '2090-02-02', 4.5);
+    final date = DateTime(2090, 2, 1);
+    final repository = CalendarRepository(database: database);
+    final all = await repository.exportRowsForDate(date);
+    expect(all, hasLength(3));
+    final orders = await repository.exportRowsForDate(
+      date,
+      operationType: 'order',
+    );
+    final purchases = await repository.exportRowsForDate(
+      date,
+      operationType: 'purchase',
+    );
+    expect(orders, hasLength(1));
+    expect(purchases, hasLength(1));
+    expect(orders.single['quantity'], 2.5);
+    expect(purchases.single['quantity'], 1.5);
+    expect(orders.single['storage_location_name'], 'Полка 1');
+    expect(purchases.single['calendar_date'], '2090-02-01');
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
   test('selected request lines retain identity and move atomically', () async {
     final database = AppDatabase(
       databaseFactory: databaseFactoryFfi,
