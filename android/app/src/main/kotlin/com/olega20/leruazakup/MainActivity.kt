@@ -43,7 +43,7 @@ class MainActivity : FlutterActivity() {
     private var backupFileResult: MethodChannel.Result? = null
     private var smsSubscriptionsResult: MethodChannel.Result? = null
 
-    private var voice: VoiceInput? = null
+    private var voice: VoiceBridge? = null
 
     override fun onResume() {
         super.onResume()
@@ -55,14 +55,19 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        voice?.destroy()
+        super.onDestroy()
+    }
+
     override fun onStop() {
-        voice?.stop()
+        voice?.cancelPrompt()
         super.onStop()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        voice = VoiceInput(this, flutterEngine.dartExecutor.binaryMessenger)
+        voice = VoiceBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, platformChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

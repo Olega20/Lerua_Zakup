@@ -71,6 +71,8 @@ class VoiceController extends ChangeNotifier {
         notifyListeners();
       case 'off':
         _end();
+      case 'notifications':
+        _end('Разрешите уведомления для управления микрофоном в фоне');
       case 'denied':
         _end('Разрешите доступ к микрофону в настройках приложения');
       case 'model':
@@ -148,8 +150,33 @@ class VoiceButton extends StatelessWidget {
     builder: (context, _) => IconButton(
       tooltip: voice.enabled
           ? 'Выключить микрофон'
-          : 'Включить голосовые команды до сворачивания',
-      onPressed: voice.enabled ? voice.stop : voice.start,
+          : 'Включить голосовые команды',
+      onPressed: voice.enabled
+          ? voice.stop
+          : () async {
+              final start = await showDialog<bool>(
+                context: context,
+                builder: (dialog) => AlertDialog(
+                  title: const Text('Включить микрофон?'),
+                  content: const SingleChildScrollView(
+                    child: Text(
+                      'Распознавание работает на телефоне, даже когда приложение свёрнуто. Звук не сохраняется. Для команды откройте приложение и повторите фразу. Выключить микрофон можно здесь или в уведомлении.',
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('Отмена'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: const Text('Включить'),
+                    ),
+                  ],
+                ),
+              );
+              if (start == true && context.mounted) await voice.start();
+            },
       icon: Icon(voice.enabled ? Icons.mic : Icons.mic_none),
     ),
   );

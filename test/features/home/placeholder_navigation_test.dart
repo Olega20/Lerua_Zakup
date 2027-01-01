@@ -94,6 +94,22 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+  testWidgets('cancel confirmation leaves microphone off', (tester) async {
+    await tester.pumpWidget(
+      LeruaZakupApp(
+        appDatabase: _testAppDatabase(),
+        calendarRepository: _EmptyCalendarRepository(),
+        settingsRepository: _testRepository(),
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.mic_none));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('свёрнуто'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.mic_none), findsOneWidget);
+    expect(find.byIcon(Icons.mic_off), findsNothing);
+  });
   for (final (label, destination) in [
     ('закупку', PurchaseHomeScreen),
     ('заказ', OrderHomeScreen),
@@ -110,7 +126,14 @@ void main() {
         ),
       );
       final mic = MockVoice();
-      await mic.start(enable: () => tester.tap(find.byIcon(Icons.mic_none)));
+      await mic.start(
+        enable: () async {
+          await tester.tap(find.byIcon(Icons.mic_none));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Включить'));
+          await tester.pumpAndSettle();
+        },
+      );
       await tester.pump();
       expect(find.byIcon(Icons.mic_off), findsOneWidget);
       await mic.event('final', 'Открой $label');

@@ -25,8 +25,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "Lerua Zakup — Тестовая"
+            applicationIdSuffix = if (flutter.versionName.endsWith("-voicebg")) ".voicebg" else ".debug"
+            manifestPlaceholders["appLabel"] = if (flutter.versionName.endsWith("-voicebg")) "Lerua Voice BG" else "Lerua Zakup — Тестовая"
         }
         release {
             signingConfig = signingConfigs.getByName("debug")

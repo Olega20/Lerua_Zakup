@@ -21,6 +21,45 @@ class _Catalog extends Fake implements ReferenceDataRepository {
 }
 
 void main() {
+  testWidgets(
+    'background speech never navigates, even on resume or a late callback',
+    (tester) async {
+      int calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VoiceTarget(
+            actions: {
+              Command.next: () {
+                calls++;
+              },
+            },
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await mic.event('final', 'Далее', 1);
+      expect(voice.enabled, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await mic.event('final', 'Далее', 1);
+      expect(calls, 0);
+      await mic.event('final', 'Далее', 2);
+      expect(calls, 1);
+      await mic.event('off');
+      expect(voice.enabled, isFalse);
+      final old = MockVoice()..id = mic.id;
+      await mic.start();
+      await old.event('final', 'Далее', 3);
+      await old.event('off');
+      expect(calls, 1);
+      expect(voice.enabled, isTrue);
+      await voice.stop();
+      expect(voice.enabled, isFalse);
+    },
+  );
   testWidgets('catalog next stays on last item', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -136,7 +175,7 @@ void main() {
     tester,
   ) async {
     final mic = MockVoice();
-    for (final failure in ['denied', 'model']) {
+    for (final failure in ['denied', 'notifications', 'model', 'microphone']) {
       await mic.start(ready: false);
       await mic.event(failure);
       expect(voice.enabled, isFalse);

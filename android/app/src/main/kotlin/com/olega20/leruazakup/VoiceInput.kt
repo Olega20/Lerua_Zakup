@@ -1,92 +1,33 @@
 package com.olega20.leruazakup
 
 import android.Manifest
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.annotation.Keep
-import io.flutter.plugin.common.BinaryMessenger
-import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import kotlin.concurrent.thread
 import org.json.JSONArray
 
 @Keep
-class VoiceInput(private val activity: Activity, messenger: BinaryMessenger) {
-    private val channel = MethodChannel(messenger, "lerua_zakup/voice")
+class VoiceInput(
+    private val context: android.content.Context,
+    private val foregroundSince: () -> Long,
+    private val emit: (String, Int, String) -> Unit
+) {
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var active = true
+    fun stop() { active = false }
     private external fun openModel(model: String, vad: String): Long
     private external fun push(handle: Long, samples: ShortArray, count: Int): String?
     private external fun closeModel(handle: Long)
 
-    @Volatile private var active: Int? = null
-    private var waiting: Int? = null
-    private var resumed = false
-    private var running = false
-
-    init {
-        channel.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "start" -> {
-                    val id = call.arguments as Int
-                    if (!resumed || running || waiting != null) {
-                        result.error("busy", null, null)
-                        return@setMethodCallHandler
-                    }
-                    if (permitted()) start(id) else {
-                        waiting = id
-                        activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 4812)
-                    }
-                }
-                "stop" -> stop()
-                else -> return@setMethodCallHandler result.notImplemented()
-            }
-            result.success(null)
-        }
-    }
-
-    private fun permitted() = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-        PackageManager.PERMISSION_GRANTED
-
-    fun permissionResult() {
-        val id = waiting ?: return
-        if (!permitted()) {
-            waiting = null
-            emit("denied", id)
-        } else if (resumed) resume()
-    }
-
-    fun resume() {
-        resumed = true
-        val id = waiting ?: return
-        if (permitted()) {
-            waiting = null
-            start(id)
-        }
-    }
-
-    fun pause() {
-        resumed = false
-        active?.let { emit("off", it) }
-        active = null
-    }
-
-    fun stop() {
-        waiting?.let { emit("off", it) }
-        waiting = null
-        active = null
-    }
-
-    private fun emit(event: String, id: Int, seq: Int = 0, text: String = "") {
-        channel.invokeMethod(event, listOf(id, seq, text))
-    }
-
     private fun unpack(name: String): File {
-        val file = File.createTempFile("tiny", ".model", activity.cacheDir)
+        val file = File.createTempFile("tiny", ".model", context.cacheDir)
         try {
             // Android asset merger expands .gz files and strips the suffix during packaging.
-            activity.assets.open("tiny/$name").use { stream ->
+            context.assets.open("tiny/$name").use { stream ->
                 file.outputStream().use { stream.copyTo(it) }
             }
             return file
@@ -107,16 +48,14 @@ class VoiceInput(private val activity: Activity, messenger: BinaryMessenger) {
         } finally { model.delete() }
     }
 
-    private fun start(id: Int) {
-        active = id
-        running = true
+    fun start() {
         thread(name = "TinyASR") {
             var handle = 0L
             var recorder: AudioRecord? = null
             try {
                 handle = load()
                 check(handle != 0L)
-                if (active != id || !permitted()) return@thread
+                if (!active || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return@thread
                 val mono = AudioFormat.CHANNEL_IN_MONO
                 val pcm = AudioFormat.ENCODING_PCM_16BIT
                 val minimum = AudioRecord.getMinBufferSize(16000, mono, pcm)
@@ -124,13 +63,14 @@ class VoiceInput(private val activity: Activity, messenger: BinaryMessenger) {
                 val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     16000, mono, pcm, maxOf(64000, minimum))
                 recorder = mic
-                if (active != id) return@thread
+                if (!active) return@thread
+                val started = android.os.SystemClock.elapsedRealtime()
                 mic.startRecording()
                 check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                activity.runOnUiThread { if (active == id) emit("ready", id) }
+                main.post { if (active) emit("ready", 0, "") }
                 val buffer = ShortArray(1600)
                 var sequence = 0
-                while (active == id) {
+                while (active) {
                     val n = mic.read(buffer, 0, buffer.size)
                     check(n > 0)
                     val events = JSONArray(push(handle, buffer, n) ?: continue)
@@ -138,11 +78,16 @@ class VoiceInput(private val activity: Activity, messenger: BinaryMessenger) {
                         val event = events.getJSONObject(i)
                         if (event.getString("type") != "commit") continue
                         val words = event.getJSONArray("words")
+                        // Session timestamps are relative to the first PCM frame. Reject
+                        // buffered speech from a previous foreground interval as well.
+                        val first = words.optJSONObject(0)?.optDouble("start", -1.0) ?: continue
+                        if (first < 0) continue
+                        val spoken = started + (first * 1000).toLong()
                         val phrase = (0 until words.length()).joinToString(" ") {
                             words.getJSONObject(it).getString("text")
                         }
                         val seq = ++sequence
-                        activity.runOnUiThread { if (active == id) emit("final", id, seq, phrase) }
+                        main.post { if (active && spoken >= foregroundSince()) emit("final", seq, phrase) }
                     }
                 }
             } catch (_: Exception) {
@@ -153,11 +98,11 @@ class VoiceInput(private val activity: Activity, messenger: BinaryMessenger) {
                 recorder?.release()
                 if (handle != 0L) closeModel(handle)
                 val error = if (handle == 0L) "model" else "microphone"
-                activity.runOnUiThread {
-                    running = false
-                    if (active == id) {
-                        active = null
-                        emit(error, id)
+                main.post {
+
+                    if (active) {
+                        active = false
+                        emit(error, 0, "")
                     }
                 }
             }
