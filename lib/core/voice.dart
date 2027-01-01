@@ -5,15 +5,28 @@ import 'package:material_ui/material_ui.dart';
 
 enum Command { purchase, order, transfer, inventory, next }
 
+const _sections = {
+  Command.purchase: ['закупку', 'закупка', 'закупки', 'закупок'],
+  Command.order: ['заказ', 'заказы', 'заказа', 'заказов'],
+  Command.transfer: ['перемещение', 'перемещения', 'перемещений'],
+  Command.inventory: [
+    'инвентаризацию',
+    'инвентаризация',
+    'инвентаризации',
+    'инвентаризаций',
+  ],
+};
+
+final _commands = {
+  'далее': Command.next,
+  for (final section in _sections.entries)
+    for (final noun in section.value)
+      for (final prefix in ['', 'открой ', 'открыть ', 'откройте '])
+        '$prefix$noun': section.key,
+};
+
 Command? parseCommand(String text) {
-  const commands = {
-    'открой закупку': Command.purchase,
-    'открой заказ': Command.order,
-    'открой перемещение': Command.transfer,
-    'открой инвентаризацию': Command.inventory,
-    'далее': Command.next,
-  };
-  return commands[text
+  return _commands[text
       .toLowerCase()
       .replaceAll(RegExp(r'[\p{P}\s]+', unicode: true), ' ')
       .trim()];
@@ -32,7 +45,7 @@ class VoiceController extends ChangeNotifier {
   int maxPeak = 0, finals = 0;
   bool copied = false;
   String get report =>
-      'VoiceBG 77 · $stage · $signal · пик $maxPeak · финалов $finals · $result';
+      'VoiceBG 78 · $stage · $signal · пик $maxPeak · финалов $finals · $result';
   void update(String value) {
     stage = value;
     notifyListeners();

@@ -110,40 +110,42 @@ void main() {
     expect(find.byIcon(Icons.mic_none), findsOneWidget);
     expect(find.byIcon(Icons.mic_off), findsNothing);
   });
-  for (final (label, destination) in [
-    ('закупку', PurchaseHomeScreen),
-    ('заказ', OrderHomeScreen),
-    ('перемещение', TransferHomeScreen),
-    ('инвентаризацию', InventoryHomeScreen),
-  ]) {
-    testWidgets('voice from main menu opens $label', (tester) async {
-      await tester.pumpWidget(
-        LeruaZakupApp(
-          appDatabase: _testAppDatabase(),
-          settingsRepository: _testRepository(),
-          calendarRepository: _EmptyCalendarRepository(),
-          appVersionOverride: '1.0.0+1',
-        ),
-      );
-      final mic = MockVoice();
-      await mic.start(
-        enable: () async {
-          await tester.tap(find.byIcon(Icons.mic_none));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Включить'));
-          await tester.pumpAndSettle();
-        },
-      );
-      await tester.pump();
-      expect(find.byIcon(Icons.mic_off), findsOneWidget);
-      await mic.event('final', 'Открой $label');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(destination), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.mic_off));
-      await tester.pump();
-      expect(find.byIcon(Icons.mic_off), findsNothing);
-    });
+  for (final verb in ['', 'Открой ', 'Открыть ', 'Откройте ']) {
+    for (final (label, destination) in [
+      ('закупку', PurchaseHomeScreen),
+      ('заказ', OrderHomeScreen),
+      ('перемещение', TransferHomeScreen),
+      ('инвентаризацию', InventoryHomeScreen),
+    ]) {
+      testWidgets('voice from main menu $verb$label', (tester) async {
+        await tester.pumpWidget(
+          LeruaZakupApp(
+            appDatabase: _testAppDatabase(),
+            settingsRepository: _testRepository(),
+            calendarRepository: _EmptyCalendarRepository(),
+            appVersionOverride: '1.0.0+1',
+          ),
+        );
+        final mic = MockVoice();
+        await mic.start(
+          enable: () async {
+            await tester.tap(find.byIcon(Icons.mic_none));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Включить'));
+            await tester.pumpAndSettle();
+          },
+        );
+        await tester.pump();
+        expect(find.byIcon(Icons.mic_off), findsOneWidget);
+        await mic.event('final', '$verb$label.');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(destination), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.mic_off));
+        await tester.pump();
+        expect(find.byIcon(Icons.mic_off), findsNothing);
+      });
+    }
   }
   testWidgets(
     'remaining placeholder business button shows the exact development message',

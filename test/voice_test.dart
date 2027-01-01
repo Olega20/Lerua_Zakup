@@ -21,6 +21,44 @@ class _Catalog extends Fake implements ReferenceDataRepository {
 }
 
 void main() {
+  test('Android 77 final and exact menu equivalents', () {
+    expect(parseCommand('Открыть закупку.'), Command.purchase);
+    for (final (expected, forms) in [
+      (Command.purchase, 'закупка закупку закупки закупок'),
+      (Command.order, 'заказ заказы заказа заказов'),
+      (Command.transfer, 'перемещение перемещения перемещений'),
+      (
+        Command.inventory,
+        'инвентаризация инвентаризацию инвентаризации инвентаризаций',
+      ),
+    ]) {
+      for (final noun in forms.split(' ')) {
+        for (final prefix in ['', 'Открой ', 'Открыть ', 'Откройте ']) {
+          final words = '$prefix$noun';
+          expect(
+            parseCommand('«${words.toUpperCase()}!»'),
+            expected,
+            reason: words,
+          );
+          expect(parseCommand('надо $words'), isNull);
+          expect(parseCommand('$words завтра'), isNull);
+        }
+      }
+    }
+    for (final phrase in [
+      'открой',
+      'открыть',
+      'откройте',
+      'не открывай закупку',
+      'не открывать заказ',
+      'открой склад',
+      'закупка или заказ',
+      'пожалуйста, откройте перемещение завтра',
+    ]) {
+      expect(parseCommand(phrase), isNull, reason: phrase);
+    }
+    expect(parseCommand('открыть далее'), isNull);
+  });
   testWidgets(
     'PCM, speech and final diagnostics never copy words or retain them on stop',
     (tester) async {
