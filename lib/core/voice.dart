@@ -38,7 +38,7 @@ Command? parseCommand(String text) {
 
 final voice = VoiceController();
 
-class VoiceController extends ChangeNotifier {
+class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
   static const channel = MethodChannel('lerua_zakup/voice');
   int _id = 0, _sequence = 0;
   final _elapsed = Stopwatch();
@@ -49,7 +49,7 @@ class VoiceController extends ChangeNotifier {
   int maxPeak = 0, finals = 0;
   bool copied = false;
   String get report =>
-      'Леруа 79 · $stage · $signal · пик $maxPeak · финалов $finals · $result';
+      'Леруа 80 · $stage · $signal · пик $maxPeak · финалов $finals · $result';
   void update(String value) {
     stage = value;
     notifyListeners();
@@ -78,6 +78,55 @@ class VoiceController extends ChangeNotifier {
   }
 
   final _targets = <_VoiceTargetState>{};
+  String _bias = '';
+  bool _biasScheduled = false;
+
+  void _publishBias(String text) {
+    if (!enabled || text == _bias) return;
+    _bias = text;
+    // MethodChannel preserves invocation order. Native also validates session ID.
+    unawaited(
+      channel
+          .invokeMethod<void>('context', [_id, text])
+          .catchError(
+            (Object _) {}, // Selection still works if bias is unavailable.
+          ),
+    );
+  }
+
+  void _scheduleBias() {
+    if (_biasScheduled || !enabled) return;
+    _biasScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _biasScheduled = false;
+      if (!ready ||
+          !enabled ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        _publishBias('');
+        return;
+      }
+      for (final target in _targets.toList().reversed) {
+        if (target.mounted &&
+            target.widget.warehouseRows != null &&
+            ModalRoute.of(target.context)?.isCurrent == true &&
+            TickerMode.valuesOf(target.context).enabled) {
+          _publishBias(_warehouseBias(target.widget.warehouseRows!));
+          return;
+        }
+      }
+      _publishBias('');
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _scheduleBias();
+    } else {
+      _publishBias('');
+    }
+  }
 
   Future<void> start() async {
     if (enabled) return;
@@ -87,6 +136,7 @@ class VoiceController extends ChangeNotifier {
     _last = null;
     error = null;
     enabled = true;
+    WidgetsBinding.instance.addObserver(this);
     channel.setMethodCallHandler(_event);
     notifyListeners();
     try {
@@ -99,6 +149,8 @@ class VoiceController extends ChangeNotifier {
   }
 
   void _end([String? message]) {
+    _publishBias('');
+    WidgetsBinding.instance.removeObserver(this);
     resetContext();
     _id++;
     enabled = ready = false;
@@ -136,6 +188,7 @@ class VoiceController extends ChangeNotifier {
       case 'ready':
         stage = 'RU · запись включена';
         ready = true;
+        _scheduleBias();
         notifyListeners();
       case 'off':
         _end();
@@ -220,8 +273,10 @@ class VoiceTarget extends StatefulWidget {
     required this.actions,
     required this.child,
     this.onWords,
+    this.warehouseRows,
   });
   final bool Function(String)? onWords;
+  final List<Map<String, Object?>>? warehouseRows;
   final Map<Command, FutureOr<void> Function()?> actions;
   final Widget child;
   @override
@@ -234,11 +289,27 @@ class _VoiceTargetState extends State<VoiceTarget> {
   void initState() {
     super.initState();
     voice._targets.add(this);
+    voice._scheduleBias();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    voice._scheduleBias();
+  }
+
+  @override
+  void didUpdateWidget(VoiceTarget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.warehouseRows != null || oldWidget.warehouseRows != null) {
+      voice._scheduleBias();
+    }
   }
 
   @override
   void dispose() {
     voice._targets.remove(this);
+    if (widget.warehouseRows != null) voice._scheduleBias();
     super.dispose();
   }
 

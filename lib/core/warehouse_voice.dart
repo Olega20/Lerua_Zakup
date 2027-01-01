@@ -20,6 +20,160 @@ String _alias(String text) => _key(text)
       text.toLowerCase().startsWith('лин') ? 'линейная 2к2' : '2к2',
     );
 
+// Expand compact identifiers from the current catalog, not a fixed list of
+// warehouses. Use the same aliases for context and exact-ID resolution.
+const _digitNames = [
+  'ноль',
+  'один',
+  'два',
+  'три',
+  'четыре',
+  'пять',
+  'шесть',
+  'семь',
+  'восемь',
+  'девять',
+];
+const _letterNames = {
+  'а': 'а',
+  'б': 'бэ',
+  'в': 'вэ',
+  'г': 'гэ',
+  'д': 'дэ',
+  'е': 'е',
+  'ж': 'жэ',
+  'з': 'зэ',
+  'и': 'и',
+  'й': 'и краткое',
+  'к': 'ка',
+  'л': 'эль',
+  'м': 'эм',
+  'н': 'эн',
+  'о': 'о',
+  'п': 'пэ',
+  'р': 'эр',
+  'с': 'эс',
+  'т': 'тэ',
+  'у': 'у',
+  'ф': 'эф',
+  'х': 'ха',
+  'ц': 'цэ',
+  'ч': 'че',
+  'ш': 'ша',
+  'щ': 'ща',
+  'ы': 'ы',
+  'э': 'э',
+  'ю': 'ю',
+  'я': 'я',
+  'a': 'эй',
+  'b': 'би',
+  'c': 'си',
+  'd': 'ди',
+  'e': 'и',
+  'f': 'эф',
+  'g': 'джи',
+  'h': 'эйч',
+  'i': 'ай',
+  'j': 'джей',
+  'k': 'кей',
+  'l': 'эль',
+  'm': 'эм',
+  'n': 'эн',
+  'o': 'оу',
+  'p': 'пи',
+  'q': 'кью',
+  'r': 'ар',
+  's': 'эс',
+  't': 'ти',
+  'u': 'ю',
+  'v': 'ви',
+  'w': 'дабл ю',
+  'x': 'икс',
+  'y': 'уай',
+  'z': 'зет',
+};
+// Cyrillic codes sometimes arrive from the Russian model in transliterated
+// Latin characters (e.g. the spoken letter дэ). Normalize only compact
+// digit-containing tokens, never ordinary words or partial names.
+const _latinCodeLetters = {
+  'a': 'а',
+  'b': 'б',
+  'd': 'д',
+  'e': 'е',
+  'f': 'ф',
+  'g': 'г',
+  'i': 'и',
+  'k': 'к',
+  'l': 'л',
+  'm': 'м',
+  'n': 'н',
+  'o': 'о',
+  'p': 'п',
+  'r': 'р',
+  's': 'с',
+  't': 'т',
+  'u': 'у',
+  'v': 'в',
+  'z': 'з',
+};
+
+String _canonicalCode(String name) => name
+    .split(' ')
+    .map((word) {
+      if (word.length > 12 ||
+          !RegExp(r'[0-9]').hasMatch(word) ||
+          !RegExp(r'^[0-9a-zа-я]+$').hasMatch(word)) {
+        return word;
+      }
+      return word
+          .split('')
+          .map((letter) => _latinCodeLetters[letter] ?? letter)
+          .join();
+    })
+    .join(' ');
+
+String _spokenCode(String name) => name
+    .split(' ')
+    .map((word) {
+      if (word.length > 12 ||
+          !RegExp(r'[0-9]').hasMatch(word) ||
+          !RegExp(r'^[0-9a-zа-я]+$').hasMatch(word))
+        return word;
+      return word
+          .split('')
+          .map((character) {
+            final digit = int.tryParse(character);
+            return digit == null
+                ? (_letterNames[character] ?? character)
+                : _digitNames[digit];
+          })
+          .join(' ');
+    })
+    .join(' ');
+
+String _warehouseBias(List<Map<String, Object?>> rows) {
+  final names = <String>{};
+  for (final row in rows) {
+    final name = row['name'];
+    if (row['id'] is! int || name is! String) continue;
+    final key = _key(name);
+    if (key.isNotEmpty && key.length <= 96) names.add(key);
+    if (names.length == 48) break;
+  }
+  final variants = <String>{
+    ...names,
+    ...names.map(_spokenCode),
+    ...names.map(_canonicalCode).map(_spokenCode),
+  };
+  // Never truncate an individual phrase. UTF-16 limit also bounds native UTF-8.
+  var text = '';
+  for (final name in variants) {
+    if (text.length + name.length + 1 > 1024) break;
+    text += '${text.isEmpty ? '' : '\n'}$name';
+  }
+  return text;
+}
+
 // Match complete names only. Reject ambiguous IDs and alternative splits.
 Set<int>? resolveWarehouses(
   String input,
@@ -32,8 +186,11 @@ Set<int>? resolveWarehouses(
     final name = row['name'];
     if (id is! int || name is! String || name.trim().isEmpty) continue;
     final key = _alias(name);
-    void add(String alias) => names.putIfAbsent(alias, () => {}).add(id);
+    void add(String alias) =>
+        names.putIfAbsent(_canonicalCode(alias), () => {}).add(id);
     add(key);
+    add(_alias(_spokenCode(_key(name))));
+    add(_alias(_spokenCode(_canonicalCode(_key(name)))));
     for (final code in ['2ф', '2к2']) {
       if (key == code || key == 'линейная $code') {
         add(code);
@@ -55,7 +212,8 @@ Set<int>? resolveWarehouses(
     if (start > 0 && words[start] == 'и') start++;
     for (var end = start + 1; end <= words.length; end++) {
       if (!multiple && end != words.length) continue;
-      final matches = names[_alias(words.sublist(start, end).join(' '))];
+      final matches =
+          names[_canonicalCode(_alias(words.sublist(start, end).join(' ')))];
       if (matches == null) continue;
       for (final id in matches) {
         if (!ids.contains(id)) visit(end, {...ids, id});
@@ -82,6 +240,8 @@ class VoiceRoutes extends NavigatorObserver {
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
     voice.navigation = navigator;
     voice.cancelPrompt();
+    voice._publishBias('');
+    voice._scheduleBias();
   }
 }
 
@@ -223,6 +383,7 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
   Widget build(BuildContext context) => VoiceTarget(
     actions: const {},
     onWords: receive,
+    warehouseRows: widget.rows,
     child: Text(message.isEmpty ? widget.title : message),
   );
 }

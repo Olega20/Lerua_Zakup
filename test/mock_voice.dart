@@ -8,6 +8,7 @@ class MockVoice {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   int id = -1;
+  final bias = <String>[];
   Future<void> start({
     bool ready = true,
     bool play = true,
@@ -17,6 +18,8 @@ class MockVoice {
       AppLifecycleState.resumed,
     );
     messenger.setMockMethodCallHandler(VoiceController.channel, (call) async {
+      if (call.method == 'context')
+        bias.add((call.arguments as List)[1] as String);
       if (call.method == 'question') return play;
       if (call.method == 'start') id = call.arguments as int;
       return null;

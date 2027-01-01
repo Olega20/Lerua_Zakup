@@ -14,6 +14,7 @@ import org.json.JSONArray
 class VoiceInput(
     private val context: android.content.Context,
     private val foregroundSince: () -> Long,
+    private val contextBias: () -> VoiceBridge.Bias,
     private val emit: (String, Int, String) -> Unit
 ) {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -22,6 +23,7 @@ class VoiceInput(
     private external fun openModel(model: String, vad: String): Long
     private external fun push(handle: Long, samples: ShortArray, count: Int): String?
     private external fun closeModel(handle: Long)
+    private external fun setContext(handle: Long, text: ByteArray)
 
     private fun unpack(name: String): File {
         val file = File.createTempFile("tiny", ".model", context.cacheDir)
@@ -75,6 +77,7 @@ class VoiceInput(
                 var peak = 0
                 var frames = 0L
                 var lastMeter = 0L
+                var applied: VoiceBridge.Bias? = null
                 while (active) {
                     val n = mic.read(buffer, 0, buffer.size)
                     check(n > 0)
@@ -86,6 +89,12 @@ class VoiceInput(
                         main.post { if (active) emit("meter", ticks, level.toString()) }
                         peak = 0
                         lastMeter = frames
+                    }
+                    if (!active) break
+                    val snapshot = contextBias()
+                    if (applied !== snapshot) {
+                        setContext(handle, snapshot.text.toByteArray(Charsets.UTF_8))
+                        applied = snapshot
                     }
                     val events = JSONArray(checkNotNull(push(handle, buffer, n)))
                     for (i in 0 until events.length()) {
@@ -111,7 +120,8 @@ class VoiceInput(
                         val seq = ++sequence
                         main.post {
                             if (!active) return@post
-                            if (spoken >= foregroundSince()) emit("final", seq, phrase)
+                            if (snapshot === contextBias() &&
+                                spoken >= maxOf(foregroundSince(), snapshot.since)) emit("final", seq, phrase)
                             else emit("stale", seq, "")
                         }
                     }
@@ -122,7 +132,10 @@ class VoiceInput(
                 // Unsupported ABI or missing native library.
             } finally {
                 recorder?.release()
-                if (handle != 0L) closeModel(handle)
+                if (handle != 0L) {
+                    setContext(handle, ByteArray(0))
+                    closeModel(handle)
+                }
                 val error = if (handle == 0L) "model" else "microphone"
                 main.post {
 

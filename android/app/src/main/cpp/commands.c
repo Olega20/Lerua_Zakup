@@ -40,6 +40,19 @@ JNIEXPORT jstring JNICALL JNI(push)(JNIEnv *env, jobject self, jlong handle, jsh
     return events ? (*env)->NewStringUTF(env, events) : NULL;
 }
 
+/* Only called by the audio worker, between pushes. Standard UTF-8 rather
+ * than JNI modified UTF-8, and never hold a reference after set_context. */
+JNIEXPORT void JNICALL JNI(setContext)(JNIEnv *env, jobject self, jlong handle, jbyteArray text) {
+    Commands *c = (Commands *)handle;
+    char title[4097];
+    jsize n = (*env)->GetArrayLength(env, text);
+    if (n < 0 || n > 4096) n = 0;
+    if (n) (*env)->GetByteArrayRegion(env, text, 0, n, (jbyte *)title);
+    if ((*env)->ExceptionCheck(env)) return;
+    title[n] = '\0';
+    tinyasr_session_set_context(c->session, title, NULL, NULL, 0.f);
+}
+
 JNIEXPORT void JNICALL JNI(closeModel)(JNIEnv *env, jobject self, jlong handle) {
     Commands *c = (Commands *)handle;
     tinyasr_session_free(c->session);

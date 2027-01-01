@@ -17,6 +17,14 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
     private var waiting: Int? = null
     private var granted = false
     private var active: Int? = null
+    // Immutable snapshot; the audio thread is the only TinyASR session owner.
+    data class Bias(val text: String, val since: Long)
+    @Volatile var bias = Bias("", 0L)
+        private set
+
+    private fun updateBias(text: String) {
+        if (text != bias.text) bias = Bias(text, android.os.SystemClock.elapsedRealtime())
+    }
     var resumed = false
         private set
 
@@ -43,6 +51,14 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
                     val missing = permissions.filterNot(::allowed)
                     if (missing.isEmpty()) permissionResult()
                     else activity.requestPermissions(missing.toTypedArray(), 4812)
+                }
+                "context" -> {
+                    val args = call.arguments as? List<*>
+                    val text = args?.getOrNull(1) as? String
+                    if (args?.getOrNull(0) == active && active != null && resumed &&
+                        text != null && text.length <= 1024 && !text.contains('\u0000')) {
+                        updateBias(text)
+                    }
                 }
                 "stop" -> stop()
                 else -> return@setMethodCallHandler result.notImplemented()
@@ -131,6 +147,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
 
     fun pause() {
         resumed = false
+        updateBias("")
         completeQuestion(false)
     }
 
@@ -160,6 +177,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
     fun end(event: String, id: Int) {
         if (active != id && waiting != id) return
         completeQuestion(false)
+        updateBias("")
         active = null
         waiting = null
         granted = false
