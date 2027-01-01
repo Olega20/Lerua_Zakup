@@ -109,7 +109,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
         reply = result
         foregroundSince = Long.MAX_VALUE
         try {
-            val audio = getSystemService(android.media.AudioManager::class.java)
+            val audio = activity.getSystemService(android.media.AudioManager::class.java) ?: return completeQuestion(false)
             if (audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) {
                 completeQuestion(false)
                 return
