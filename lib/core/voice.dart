@@ -28,11 +28,29 @@ class VoiceController extends ChangeNotifier {
   Command? _last;
   bool enabled = false, ready = false;
   String? error;
+  String stage = 'Запрос разрешений', phrase = '', result = '', signal = '';
+  int maxPeak = 0, finals = 0;
+  bool copied = false;
+  String get report =>
+      'VoiceBG 77 · $stage · $signal · пик $maxPeak · финалов $finals · $result';
+  void update(String value) {
+    stage = value;
+    notifyListeners();
+  }
+
+  void clearTrace() {
+    stage = 'Запрос разрешений';
+    phrase = result = signal = '';
+    maxPeak = finals = 0;
+    copied = false;
+  }
+
   final _targets = <_VoiceTargetState>{};
 
   Future<void> start() async {
     if (enabled) return;
     final id = ++_id;
+    clearTrace();
     _sequence = 0;
     _last = null;
     error = null;
@@ -51,6 +69,7 @@ class VoiceController extends ChangeNotifier {
   void _end([String? message]) {
     _id++;
     enabled = ready = false;
+    clearTrace();
     error = message;
     channel.setMethodCallHandler(null);
     notifyListeners();
@@ -66,7 +85,23 @@ class VoiceController extends ChangeNotifier {
     final args = call.arguments as List;
     if (!enabled || args[0] != _id) return;
     switch (call.method) {
+      case 'loading':
+        update('Доступ есть · загрузка RU');
+      case 'loaded':
+        update('RU готова · запуск микрофона');
+      case 'meter':
+        final level = int.tryParse(args[2] as String) ?? 0;
+        if (level > maxPeak) maxPeak = level;
+        signal = 'PCM ${(args[1] as int) ~/ 10} с · $level/32768';
+        notifyListeners();
+      case 'partial':
+        update('RU · есть речь');
+      case 'eou':
+        update('RU · пауза');
+      case 'stale':
+        update('Фраза до возврата · повторите');
       case 'ready':
+        stage = 'RU · запись включена';
         ready = true;
         notifyListeners();
       case 'off':
@@ -87,11 +122,17 @@ class VoiceController extends ChangeNotifier {
             AppLifecycleState.resumed) {
           return;
         }
-        final command = parseCommand(args[2] as String);
+        phrase = args[2] as String;
+        finals++;
+        copied = false;
+        final command = parseCommand(phrase);
+        result = command == null ? 'Не команда' : 'Повтор';
+        update('RU · финал');
         if (command == null ||
             (command == _last && _elapsed.elapsedMilliseconds < 1200)) {
           return;
         }
+        result = 'Недоступно на экране';
         _last = command;
         _elapsed
           ..reset()
@@ -101,6 +142,8 @@ class VoiceController extends ChangeNotifier {
               ModalRoute.of(target.context)?.isCurrent == true &&
               TickerMode.valuesOf(target.context).enabled &&
               target.run(command)) {
+            result = 'Принято';
+            notifyListeners();
             return;
           }
         }
@@ -202,11 +245,33 @@ class VoiceBanner extends StatelessWidget {
                   Expanded(
                     child: Text(
                       voice.error ??
-                          (voice.ready
-                              ? 'Микрофон включён · офлайн'
-                              : 'Подготовка TinyASR…'),
+                          [
+                            voice.stage,
+                            if (voice.signal.isNotEmpty) voice.signal,
+                            if (voice.phrase.isNotEmpty)
+                              '«${voice.phrase}» · ${voice.result}',
+                          ].join('\n'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (voice.enabled)
+                    IconButton(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: voice.report),
+                        );
+                        if (voice.enabled) {
+                          voice.copied = true;
+                          voice.update(voice.stage);
+                        }
+                      },
+                      icon: Icon(
+                        voice.copied ? Icons.check : Icons.copy,
+                        semanticLabel: 'Копировать диагностику без текста речи',
+                      ),
+                    ),
                   IconButton(
                     onPressed: voice.enabled ? voice.stop : voice._end,
                     icon: Icon(

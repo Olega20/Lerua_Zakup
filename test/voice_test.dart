@@ -22,6 +22,27 @@ class _Catalog extends Fake implements ReferenceDataRepository {
 
 void main() {
   testWidgets(
+    'PCM, speech and final diagnostics never copy words or retain them on stop',
+    (tester) async {
+      final mic = MockVoice();
+      await mic.start();
+      await mic.event('meter', '5432', 15);
+      await mic.event('partial');
+      expect(voice.stage, contains('есть речь'));
+      await mic.event('eou');
+      await mic.event('final', 'частная фраза', 1);
+      expect(voice.phrase, 'частная фраза');
+      expect(voice.report, contains('5432'));
+      expect(voice.report, contains('Не команда'));
+      expect(voice.report, isNot(contains('частная')));
+      await mic.event('final', 'Открой закупку.', 2);
+      expect(voice.result, 'Недоступно на экране');
+      await voice.stop();
+      expect(voice.phrase, isEmpty);
+      expect(voice.maxPeak, 0);
+    },
+  );
+  testWidgets(
     'background speech never navigates, even on resume or a late callback',
     (tester) async {
       int calls = 0;

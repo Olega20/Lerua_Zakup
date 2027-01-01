@@ -49,12 +49,14 @@ class VoiceInput(
     }
 
     fun start() {
+        emit("loading", 0, "")
         thread(name = "TinyASR") {
             var handle = 0L
             var recorder: AudioRecord? = null
             try {
                 handle = load()
                 check(handle != 0L)
+                main.post { if (active) emit("loaded", 0, "") }
                 if (!active || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return@thread
                 val mono = AudioFormat.CHANNEL_IN_MONO
                 val pcm = AudioFormat.ENCODING_PCM_16BIT
@@ -70,13 +72,33 @@ class VoiceInput(
                 main.post { if (active) emit("ready", 0, "") }
                 val buffer = ShortArray(1600)
                 var sequence = 0
+                var peak = 0
+                var frames = 0L
+                var lastMeter = 0L
                 while (active) {
                     val n = mic.read(buffer, 0, buffer.size)
                     check(n > 0)
-                    val events = JSONArray(push(handle, buffer, n) ?: continue)
+                    for (j in 0 until n) peak = maxOf(peak, kotlin.math.abs(buffer[j].toInt()))
+                    frames += n
+                    if (frames - lastMeter >= 8000) {
+                        val level = peak
+                        val ticks = (frames / 1600).toInt()
+                        main.post { if (active) emit("meter", ticks, level.toString()) }
+                        peak = 0
+                        lastMeter = frames
+                    }
+                    val events = JSONArray(checkNotNull(push(handle, buffer, n)))
                     for (i in 0 until events.length()) {
                         val event = events.getJSONObject(i)
-                        if (event.getString("type") != "commit") continue
+                        val kind = event.getString("type")
+                        if (kind != "commit") {
+                            if (kind == "eou" || (kind == "partial" &&
+                                (event.optJSONArray("open")?.length() ?: 0) +
+                                (event.optJSONArray("tail")?.length() ?: 0) > 0)) {
+                                main.post { if (active) emit(kind, 0, "") }
+                            }
+                            continue
+                        }
                         val words = event.getJSONArray("words")
                         // Session timestamps are relative to the first PCM frame. Reject
                         // buffered speech from a previous foreground interval as well.
@@ -87,7 +109,11 @@ class VoiceInput(
                             words.getJSONObject(it).getString("text")
                         }
                         val seq = ++sequence
-                        main.post { if (active && spoken >= foregroundSince()) emit("final", seq, phrase) }
+                        main.post {
+                            if (!active) return@post
+                            if (spoken >= foregroundSince()) emit("final", seq, phrase)
+                            else emit("stale", seq, "")
+                        }
                     }
                 }
             } catch (_: Exception) {

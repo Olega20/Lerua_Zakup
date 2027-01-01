@@ -102,7 +102,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
     fun owns(id: Int) = active == id
 
     fun emit(event: String, id: Int, seq: Int = 0, text: String = "") {
-        if (!owns(id) || (event == "final" && !resumed)) return
+        if (!owns(id) || (!resumed && event !in listOf("loading", "loaded", "ready"))) return
         channel.invokeMethod(event, listOf(id, seq, text))
     }
 
