@@ -1,3 +1,4 @@
+import '../../mock_voice.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -387,7 +388,7 @@ void main() {
         'actual_quantity': 4.0,
       });
       await pumpInventory(tester, repo);
-      await tester.tap(find.widgetWithText(FilledButton, 'Далее'));
+      await speakNext();
       await advance(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Синхронизировать'));
       await advance(tester);

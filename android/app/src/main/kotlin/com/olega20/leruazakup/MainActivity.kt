@@ -43,8 +43,26 @@ class MainActivity : FlutterActivity() {
     private var backupFileResult: MethodChannel.Result? = null
     private var smsSubscriptionsResult: MethodChannel.Result? = null
 
+    private var voice: VoiceInput? = null
+
+    override fun onResume() {
+        super.onResume()
+        voice?.resume()
+    }
+
+    override fun onPause() {
+        voice?.pause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        voice?.stop()
+        super.onStop()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        voice = VoiceInput(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, platformChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -900,6 +918,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4812) voice?.permissionResult()
         if (requestCode == permissionRequestCode) {
             permissionResult?.success(
                 grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED

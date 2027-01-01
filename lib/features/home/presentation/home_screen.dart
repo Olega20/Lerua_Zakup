@@ -1,3 +1,5 @@
+import '../../../core/voice.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_theme.dart';
@@ -127,15 +129,34 @@ class _HomeScreenState extends State<HomeScreen> with RestorationMixin {
               onDateSelected: _selectDate,
             ),
           ),
-          Tooltip(
-            message: 'Открыть календарь',
-            child: TextButton.icon(
-              key: const ValueKey('expand-calendar'),
-              onPressed: _openCalendar,
-              icon: const Icon(Icons.expand_more),
-              iconAlignment: IconAlignment.end,
-              label: const Text('Календарь'),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              VoiceTarget(
+                actions: {
+                  Command.purchase: widget.onOpenPurchase,
+                  Command.order: widget.onOpenOrder,
+                  Command.transfer: widget.onOpenTransfer,
+                  Command.inventory: widget.onOpenInventory,
+                },
+                child: const VoiceButton(),
+              ),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Tooltip(
+                    message: 'Открыть календарь',
+                    child: TextButton.icon(
+                      key: const ValueKey('expand-calendar'),
+                      onPressed: _openCalendar,
+                      icon: const Icon(Icons.expand_more),
+                      iconAlignment: IconAlignment.end,
+                      label: const Text('Календарь'),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
           Expanded(
             child: Padding(

@@ -1,3 +1,5 @@
+import '../../../core/voice.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -1318,12 +1320,11 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                       if (index > 0) const SizedBox(width: 6),
                       Expanded(
                         flex: 2,
-                        child: FilledButton(
-                          onPressed: busy
-                              ? null
-                              : index == lines.length - 1
-                              ? _finish
-                              : () => _move(1),
+                        child: VoiceNextButton(
+                          disabled: busy,
+                          last: index == lines.length - 1,
+                          next: () => _move(1),
+                          finish: _finish,
                           child: Text(
                             index == lines.length - 1
                                 ? 'Синхронизировать'

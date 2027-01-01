@@ -1,3 +1,9 @@
+import '../../mock_voice.dart';
+
+import 'package:lerua_zakup/features/order/presentation/order_screens.dart';
+import 'package:lerua_zakup/features/transfer/presentation/transfer_screens.dart';
+import 'package:lerua_zakup/features/purchase/presentation/purchase_screens.dart';
+import 'package:lerua_zakup/features/references/presentation/inventory_screens.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/app/app.dart';
@@ -88,6 +94,34 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+  for (final (label, destination) in [
+    ('закупку', PurchaseHomeScreen),
+    ('заказ', OrderHomeScreen),
+    ('перемещение', TransferHomeScreen),
+    ('инвентаризацию', InventoryHomeScreen),
+  ]) {
+    testWidgets('voice from main menu opens $label', (tester) async {
+      await tester.pumpWidget(
+        LeruaZakupApp(
+          appDatabase: _testAppDatabase(),
+          settingsRepository: _testRepository(),
+          calendarRepository: _EmptyCalendarRepository(),
+          appVersionOverride: '1.0.0+1',
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start(enable: () => tester.tap(find.byIcon(Icons.mic_none)));
+      await tester.pump();
+      expect(find.byIcon(Icons.mic_off), findsOneWidget);
+      await mic.event('final', 'Открой $label');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(destination), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.mic_off));
+      await tester.pump();
+      expect(find.byIcon(Icons.mic_off), findsNothing);
+    });
+  }
   testWidgets(
     'remaining placeholder business button shows the exact development message',
     (tester) async {

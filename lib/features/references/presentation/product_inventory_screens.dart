@@ -1,3 +1,5 @@
+import '../../../core/voice.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -1364,10 +1366,10 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: FilledButton(
-                    onPressed: saving || index == widget.items.length - 1
-                        ? null
-                        : () => moveTo(index + 1),
+                  child: VoiceNextButton(
+                    disabled: saving,
+                    last: index == widget.items.length - 1,
+                    next: () => moveTo(index + 1),
                     child: const Text('Далее'),
                   ),
                 ),

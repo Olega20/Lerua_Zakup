@@ -1,3 +1,4 @@
+import '../../mock_voice.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
@@ -142,7 +143,7 @@ void main() {
       await tester.tap(find.text('5'));
       await tester.pump();
 
-      await tester.tap(find.text('Далее'));
+      await speakNext();
       await _pumpSeveral(tester);
       expect(find.text('2 из 2'), findsOneWidget);
       expect(repository.savedQuantities[101], 7.5);

@@ -1,3 +1,5 @@
+import '../../../core/voice.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -1260,12 +1262,11 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
                     if (index > 0) const SizedBox(width: 6),
                     Expanded(
                       flex: 2,
-                      child: FilledButton(
-                        onPressed: saving || leaving
-                            ? null
-                            : index == lines.length - 1
-                            ? complete
-                            : () => _move(1),
+                      child: VoiceNextButton(
+                        disabled: saving || leaving,
+                        last: index == lines.length - 1,
+                        next: () => _move(1),
+                        finish: complete,
                         child: Text(
                           index == lines.length - 1
                               ? widget.isCompletedRecord

@@ -1,3 +1,5 @@
+import '../core/voice.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -563,7 +565,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
               child: Listener(
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: (_) => _snackbarService.dismiss(),
-                child: child ?? const SizedBox.shrink(),
+                child: VoiceBanner(child: child ?? const SizedBox.shrink()),
               ),
             ),
           ),
