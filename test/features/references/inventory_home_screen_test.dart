@@ -1,3 +1,7 @@
+import '../../mock_voice.dart';
+
+import 'package:lerua_zakup/core/voice.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -157,6 +161,30 @@ class _CatalogSelectionRepository extends _MemoryInventoryHomeRepository {
 }
 
 void main() {
+  testWidgets('voice warehouse to inventory entry uses cached data', (
+    tester,
+  ) async {
+    final mic = MockVoice();
+    await mic.start();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [VoiceRoutes()],
+        home: InventoryHomeScreen(repository: _MemoryInventoryHomeRepository()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await mic.event('final', 'Склад Склад из локальной базы', 1);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+    expect(find.textContaining('Все места хранения?'), findsOneWidget);
+    await mic.event('final', 'да', 2);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+    expect(find.text('Товар UI'), findsOneWidget);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(

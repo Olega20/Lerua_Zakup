@@ -66,13 +66,17 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
     }
   }
 
-  Future<void> createDraft() async {
+  Future<void> createDraft([VoiceRequest? request]) async {
     if (creating || drafts.length >= 3) return;
     setState(() => creating = true);
     try {
       final organizations = await widget.repository.organizations();
       final warehouses = await widget.repository.warehouses();
       if (!mounted) return;
+      if (request != null &&
+          (!request.valid || ModalRoute.of(context)?.isCurrent != true)) {
+        return;
+      }
       if (organizations.isEmpty) {
         throw StateError('Нет доступных организаций МойСклад.');
       }
@@ -87,7 +91,15 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (context, setDialogState) => AlertDialog(
-            title: const Text('Параметры перемещения'),
+            title: WarehouseTitle(
+              title: 'Параметры перемещения',
+              initial: request,
+              rows: warehouses,
+              select: (ids) {
+                setDialogState(() => destinationWarehouseId = ids.single);
+                return true;
+              },
+            ),
             content: SizedBox(
               width: 420,
               child: Column(
@@ -118,6 +130,7 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
                   DropdownButtonFormField<int>(
                     itemHeight: null,
                     isExpanded: true,
+                    key: ValueKey(destinationWarehouseId),
                     value: destinationWarehouseId,
                     decoration: const InputDecoration(
                       labelText: 'Склад назначения',
@@ -306,16 +319,19 @@ class _TransferHomeScreenState extends State<TransferHomeScreen> {
         ),
       ],
     ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: creating || drafts.length >= 3 ? null : createDraft,
-      icon: creating
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.add),
-      label: const Text('Новое перемещение'),
+    floatingActionButton: WarehouseStart(
+      open: creating || drafts.length >= 3 ? null : createDraft,
+      child: FloatingActionButton.extended(
+        onPressed: creating || drafts.length >= 3 ? null : createDraft,
+        icon: creating
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.add),
+        label: const Text('Новое перемещение'),
+      ),
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
@@ -608,7 +624,14 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     final selectedId = await showDialog<int>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
-        title: Text('Склад-источник: ${line['product_name_snapshot']}'),
+        title: WarehouseTitle(
+          title: 'Склад-источник: ${line['product_name_snapshot']}',
+          rows: choices,
+          select: (ids) {
+            Navigator.pop(dialogContext, ids.single);
+            return true;
+          },
+        ),
         children: [
           for (final warehouse in choices)
             SimpleDialogOption(

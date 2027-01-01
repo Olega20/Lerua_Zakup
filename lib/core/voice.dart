@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum Command { purchase, order, transfer, inventory, next }
+part 'warehouse_voice.dart';
+
+enum Command { back, purchase, order, transfer, inventory, next }
 
 const _sections = {
   Command.purchase: ['закупку', 'закупка', 'закупки', 'закупок'],
@@ -18,6 +20,8 @@ const _sections = {
 };
 
 final _commands = {
+  'назад': Command.back,
+  'вернуться назад': Command.back,
   'далее': Command.next,
   for (final section in _sections.entries)
     for (final noun in section.value)
@@ -45,7 +49,7 @@ class VoiceController extends ChangeNotifier {
   int maxPeak = 0, finals = 0;
   bool copied = false;
   String get report =>
-      'VoiceBG 78 · $stage · $signal · пик $maxPeak · финалов $finals · $result';
+      'Леруа 79 · $stage · $signal · пик $maxPeak · финалов $finals · $result';
   void update(String value) {
     stage = value;
     notifyListeners();
@@ -56,6 +60,21 @@ class VoiceController extends ChangeNotifier {
     phrase = result = signal = '';
     maxPeak = finals = 0;
     copied = false;
+  }
+
+  NavigatorState? navigation;
+  int generation = 0;
+  String? _lastWords;
+  final _wordsTimer = Stopwatch();
+  VoidCallback? cancel;
+  void cancelPrompt() {
+    cancel?.call();
+  }
+
+  void resetContext() {
+    generation++;
+    _lastWords = null;
+    cancelPrompt();
   }
 
   final _targets = <_VoiceTargetState>{};
@@ -80,6 +99,7 @@ class VoiceController extends ChangeNotifier {
   }
 
   void _end([String? message]) {
+    resetContext();
     _id++;
     enabled = ready = false;
     clearTrace();
@@ -141,8 +161,29 @@ class VoiceController extends ChangeNotifier {
         final command = parseCommand(phrase);
         result = command == null ? 'Не команда' : 'Повтор';
         update('RU · финал');
-        if (command == null ||
-            (command == _last && _elapsed.elapsedMilliseconds < 1200)) {
+        if (command == null) {
+          final words = _key(phrase);
+          if (words == _lastWords && _wordsTimer.elapsedMilliseconds < 1200) {
+            result = "Повтор";
+            return;
+          }
+          for (final target in _targets.toList().reversed) {
+            if (target.mounted &&
+                ModalRoute.of(target.context)?.isCurrent == true &&
+                TickerMode.valuesOf(target.context).enabled &&
+                target.widget.onWords?.call(words) == true) {
+              _lastWords = words;
+              _wordsTimer
+                ..reset()
+                ..start();
+              result = 'Выбор склада';
+              notifyListeners();
+              return;
+            }
+          }
+          return;
+        }
+        if (command == _last && _elapsed.elapsedMilliseconds < 1200) {
           return;
         }
         result = 'Недоступно на экране';
@@ -150,6 +191,15 @@ class VoiceController extends ChangeNotifier {
         _elapsed
           ..reset()
           ..start();
+        if (command == Command.back) {
+          resetContext();
+          final nav = navigation;
+          if (nav != null && nav.mounted && nav.canPop()) {
+            result = 'Назад';
+            await nav.maybePop();
+          }
+          return;
+        }
         for (final target in _targets.toList().reversed) {
           if (target.mounted &&
               ModalRoute.of(target.context)?.isCurrent == true &&
@@ -165,7 +215,13 @@ class VoiceController extends ChangeNotifier {
 }
 
 class VoiceTarget extends StatefulWidget {
-  const VoiceTarget({super.key, required this.actions, required this.child});
+  const VoiceTarget({
+    super.key,
+    required this.actions,
+    required this.child,
+    this.onWords,
+  });
+  final bool Function(String)? onWords;
   final Map<Command, FutureOr<void> Function()?> actions;
   final Widget child;
   @override

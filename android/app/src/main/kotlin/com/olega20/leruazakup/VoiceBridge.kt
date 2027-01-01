@@ -30,6 +30,10 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
     init {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "question" -> {
+                    ask(result)
+                    return@setMethodCallHandler
+                }
                 "start" -> {
                     if (!resumed || active != null || waiting != null) {
                         result.error("busy", null, null)
@@ -81,7 +85,54 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
         launch()
     }
 
-    fun pause() { resumed = false }
+    private var player: android.media.MediaPlayer? = null
+    private var reply: MethodChannel.Result? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val timeout = Runnable { completeQuestion(false) }
+
+    private fun completeQuestion(success: Boolean) {
+        val callback = reply ?: return
+        handler.removeCallbacks(timeout)
+        reply = null
+        player?.release()
+        player = null
+        // Discard recognition from the speaker and the trailing audio buffer.
+        foregroundSince = android.os.SystemClock.elapsedRealtime() + 180
+        callback.success(success && resumed && active != null)
+    }
+
+    private fun ask(result: MethodChannel.Result) {
+        if (!resumed || active == null || reply != null) {
+            result.success(false)
+            return
+        }
+        reply = result
+        foregroundSince = Long.MAX_VALUE
+        try {
+            val audio = getSystemService(android.media.AudioManager::class.java)
+            if (audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) {
+                completeQuestion(false)
+                return
+            }
+            val sound = android.media.MediaPlayer.create(activity, R.raw.all_locations)
+                ?: return completeQuestion(false)
+            player = sound
+            sound.setOnCompletionListener { if (player === it) completeQuestion(true) }
+            sound.setOnErrorListener { failed, _, _ ->
+                if (player === failed) completeQuestion(false)
+                true
+            }
+            handler.postDelayed(timeout, 5000)
+            sound.start()
+        } catch (_: RuntimeException) {
+            completeQuestion(false)
+        }
+    }
+
+    fun pause() {
+        resumed = false
+        completeQuestion(false)
+    }
 
     fun cancelPrompt() {
         waiting?.let { end("off", it) }
@@ -108,6 +159,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
 
     fun end(event: String, id: Int) {
         if (active != id && waiting != id) return
+        completeQuestion(false)
         active = null
         waiting = null
         granted = false

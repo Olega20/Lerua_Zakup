@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/storage/app_database.dart';
+import '../../../core/voice.dart';
 
 /// Lets the user choose warehouses and their storage locations before creating
 /// a business operation. All active locations are selected by default.
@@ -8,6 +9,7 @@ class OperationScopePicker {
   static Future<Map<int, Set<int>>?> show(
     BuildContext context, {
     required AppDatabase database,
+    VoiceRequest? initial,
   }) async {
     final db = await database.database;
     final warehouses = await db.query(
@@ -33,8 +35,36 @@ class OperationScopePicker {
     if (warehouses.isEmpty || selected.isEmpty) {
       throw StateError('Нет складов с активными местами хранения.');
     }
-    if (!context.mounted) return null;
+    if (!context.mounted ||
+        (initial != null &&
+            (!initial.valid || ModalRoute.of(context)?.isCurrent != true))) {
+      return null;
+    }
+    return showLoaded(
+      context,
+      warehouses,
+      locationsByWarehouse,
+      selected,
+      initial,
+    );
+  }
 
+  static Future<Map<int, Set<int>>?> showLoaded(
+    BuildContext context,
+    List<Map<String, Object?>> warehouses,
+    Map<int, List<Map<String, Object?>>> locationsByWarehouse,
+    Map<int, Set<int>> selected,
+    VoiceRequest? initial,
+  ) {
+    void finish(BuildContext dialog) {
+      if (selected.isEmpty || selected.values.any((v) => v.isEmpty)) return;
+      Navigator.pop(
+        dialog,
+        selected.map((key, value) => MapEntry(key, Set<int>.from(value))),
+      );
+    }
+
+    final voiced = <int>{};
     final expandedWarehouses = <int>{};
     return showDialog<Map<int, Set<int>>>(
       context: context,
@@ -50,7 +80,37 @@ class OperationScopePicker {
           contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           actionsPadding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
           actionsOverflowButtonSpacing: 4,
-          title: const Text('Склады и места хранения'),
+          title: WarehouseTitle(
+            title: 'Склады и места хранения',
+            initial: initial,
+            rows: warehouses,
+            multiple: true,
+            select: (ids) {
+              if (ids.any(
+                (id) => locationsByWarehouse[id]?.isNotEmpty != true,
+              )) {
+                return false;
+              }
+              setDialogState(() {
+                selected.clear();
+                voiced
+                  ..clear()
+                  ..addAll(ids);
+                expandedWarehouses
+                  ..clear()
+                  ..addAll(ids);
+              });
+              return true;
+            },
+            confirm: (ids) {
+              for (final id in ids) {
+                selected[id] = locationsByWarehouse[id]!
+                    .map((row) => row['id'] as int)
+                    .toSet();
+              }
+              finish(dialogContext);
+            },
+          ),
           content: SizedBox(
             width: 520,
             height:
@@ -68,7 +128,11 @@ class OperationScopePicker {
                     .toDouble(),
             child: ListView(
               children: [
-                const Text('Все места выбраны. Раскройте склад стрелкой.'),
+                Text(
+                  selected.isEmpty
+                      ? 'Выберите места хранения вручную.'
+                      : 'Раскройте склад стрелкой.',
+                ),
                 const SizedBox(height: 8),
                 for (final warehouse in warehouses)
                   Builder(
@@ -102,7 +166,9 @@ class OperationScopePicker {
                                       locations.isEmpty
                                           ? 'Нет мест хранения'
                                           : chosen.isEmpty
-                                          ? 'Склад не выбран'
+                                          ? voiced.contains(warehouseId)
+                                                ? 'Выберите места хранения'
+                                                : 'Склад не выбран'
                                           : allSelected
                                           ? 'Все места хранения'
                                           : '${chosen.length} из ${locations.length} мест хранения',
@@ -193,14 +259,7 @@ class OperationScopePicker {
               child: const Text('Отмена'),
             ),
             FilledButton(
-              onPressed: selected.isEmpty
-                  ? null
-                  : () => Navigator.pop(
-                      dialogContext,
-                      selected.map(
-                        (key, value) => MapEntry(key, Set<int>.from(value)),
-                      ),
-                    ),
+              onPressed: selected.isEmpty ? null : () => finish(dialogContext),
               child: const Text('Продолжить'),
             ),
           ],

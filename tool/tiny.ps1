@@ -26,9 +26,17 @@ $code = Get-Content $session -Raw
 $commit = 'self.ev.push(Event::Commit(words));'
 if (!$code.Contains($commit)) {throw 'Unexpected TinyASR streaming API'}
 $code.Replace($commit, "// Modified for Lerua Zakup: only whole turns.`n        if ctx == 0 && self.ctx_len == 0 { $commit }") | Set-Content $session -NoNewline
-cargo build --manifest-path "$Source/Cargo.toml" --target aarch64-linux-android --release --features c-api
-if ($LASTEXITCODE) {throw 'Cargo build failed'}
-$libs = "$main/jniLibs/arm64-v8a"
-New-Item -ItemType Directory -Force $libs | Out-Null
-& "$Ndk/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe" --target=aarch64-linux-android24 -shared -O2 "-I$Source/include" "$main/cpp/commands.c" "$Source/target/aarch64-linux-android/release/libtinyasr.a" -ldl -llog -lm '-Wl,-z,max-page-size=16384' '-Wl,--exclude-libs,ALL' '-Wl,--no-undefined' -s -o "$libs/libcommands.so"
-if ($LASTEXITCODE) {throw 'JNI link failed'}
+foreach ($arch in @(
+    @('aarch64-linux-android','arm64-v8a','aarch64-linux-android24'),
+    @('x86_64-linux-android','x86_64','x86_64-linux-android24'),
+    @('thumbv7neon-linux-androideabi','armeabi-v7a','armv7a-linux-androideabi24')
+)) {
+    $target,$abi,$triple = $arch
+    cargo build --manifest-path "$Source/Cargo.toml" --target $target --release --features c-api
+    if ($LASTEXITCODE) {throw 'Cargo build failed'}
+    $libs = "$main/jniLibs/$abi"
+    New-Item -ItemType Directory -Force $libs | Out-Null
+    & "$Ndk/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe" --target=$triple -shared -O2 "-I$Source/include" "$main/cpp/commands.c" "$Source/target/$target/release/libtinyasr.a" -ldl -llog -lm '-Wl,-z,max-page-size=16384' '-Wl,--exclude-libs,ALL' '-Wl,--no-undefined' -s -o "$libs/libcommands.so"
+    if ($LASTEXITCODE) {throw 'JNI link failed'}
+
+}

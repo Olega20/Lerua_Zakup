@@ -1,4 +1,7 @@
+import 'package:lerua_zakup/core/voice.dart';
+
 import '../../mock_voice.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
@@ -100,6 +103,39 @@ class _FailingMemoryPurchaseRepositoryLines extends _MemoryPurchaseRepository {
 }
 
 void main() {
+  testWidgets('voice back saves current draft once', (tester) async {
+    final repo = _MemoryPurchaseRepository();
+    final mic = MockVoice();
+    await mic.start();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [VoiceRoutes()],
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      PurchaseDraftScreen(repository: repo, operationId: 1),
+                ),
+              ),
+              child: const Text('draft'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('draft'));
+    await _pumpSeveral(tester);
+    await tester.tap(find.text('7'));
+    await tester.pump();
+    await mic.event('final', 'Назад');
+    await mic.event('final', 'Назад');
+    await _pumpSeveral(tester);
+    expect(repo.savedQuantities[101], 7);
+    expect(find.text('draft'), findsOneWidget);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(

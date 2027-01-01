@@ -142,10 +142,16 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
     if (mounted) unawaited(_refreshInBackground());
   }
 
-  Future<void> createDraft() async {
+  Future<void> createDraft([VoiceRequest? request]) async {
     // The local database is the only prerequisite. A background MoySklad
     // refresh must not disable creating a draft from cached references.
     await _initialLocalLoad;
+    if (request != null &&
+        (!request.valid ||
+            !mounted ||
+            ModalRoute.of(context)?.isCurrent != true)) {
+      return;
+    }
     if (!mounted) return;
     if (organizations.isEmpty || warehouses.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -158,6 +164,7 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
     final setup = await showDialog<_InventorySetupResult>(
       context: context,
       builder: (_) => InventorySetupDialog(
+        initial: request,
         repository: widget.repository,
         organizations: organizations,
         warehouses: warehouses,
@@ -266,10 +273,13 @@ class _InventoryHomeScreenState extends State<InventoryHomeScreen> {
         ),
       ],
     ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: createDraft,
-      icon: const Icon(Icons.add),
-      label: const Text('Новая'),
+    floatingActionButton: WarehouseStart(
+      open: createDraft,
+      child: FloatingActionButton.extended(
+        onPressed: createDraft,
+        icon: const Icon(Icons.add),
+        label: const Text('Новая'),
+      ),
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
@@ -440,7 +450,9 @@ class _InventorySetupResult {
 }
 
 class InventorySetupDialog extends StatefulWidget {
+  final VoiceRequest? initial;
   const InventorySetupDialog({
+    this.initial,
     super.key,
     required this.repository,
     required this.organizations,
@@ -472,7 +484,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
     loadLocations();
   }
 
-  Future<void> loadLocations() async {
+  Future<void> loadLocations({bool all = true}) async {
     final id = warehouseId;
     if (id == null) return;
     final generation = ++_locationGeneration;
@@ -488,7 +500,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
         locations = rows;
         selectedLocations
           ..clear()
-          ..addAll(rows.map((row) => row['id'] as int));
+          ..addAll(all ? rows.map((row) => row['id'] as int) : const <int>[]);
         loadingLocations = false;
       });
     } catch (error) {
@@ -502,9 +514,54 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
     }
   }
 
+  bool get canCreate =>
+      !loadingLocations &&
+      locationsError == null &&
+      organizationId != null &&
+      warehouseId != null &&
+      selectedLocations.isNotEmpty;
+  void create() {
+    if (!canCreate) return;
+    Navigator.pop(
+      context,
+      _InventorySetupResult(
+        organizationId: organizationId!,
+        warehouseId: warehouseId!,
+        locationIds: selectedLocations.toList(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Новая инвентаризация'),
+    title: WarehouseTitle(
+      title: 'Новая инвентаризация',
+      initial: widget.initial,
+      rows: widget.warehouses,
+      select: (ids) async {
+        setState(() {
+          warehouseId = ids.single;
+          locations = [];
+          selectedLocations.clear();
+        });
+        await loadLocations(all: false);
+        return mounted &&
+            warehouseId == ids.single &&
+            locations.isNotEmpty &&
+            locationsError == null;
+      },
+      confirm: (ids) {
+        if (warehouseId != ids.single ||
+            loadingLocations ||
+            locationsError != null) {
+          return;
+        }
+        selectedLocations
+          ..clear()
+          ..addAll(locations.map((row) => row['id'] as int));
+        create();
+      },
+    ),
     content: SizedBox(
       width: 460,
       child: SingleChildScrollView(
@@ -530,6 +587,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
               itemHeight: null,
+              key: ValueKey(warehouseId),
               initialValue: warehouseId,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Склад'),
@@ -555,7 +613,11 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
               'Места хранения',
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
-            const Text('Все места выбраны. Можно изменить.'),
+            Text(
+              selectedLocations.isEmpty
+                  ? 'Выберите места хранения.'
+                  : 'Можно изменить выбор мест.',
+            ),
             if (loadingLocations)
               const LinearProgressIndicator()
             else if (locationsError != null) ...[
@@ -618,21 +680,7 @@ class _InventorySetupDialogState extends State<InventorySetupDialog> {
         child: const Text('Отмена'),
       ),
       FilledButton(
-        onPressed:
-            loadingLocations ||
-                locationsError != null ||
-                organizationId == null ||
-                warehouseId == null ||
-                selectedLocations.isEmpty
-            ? null
-            : () => Navigator.pop(
-                context,
-                _InventorySetupResult(
-                  organizationId: organizationId!,
-                  warehouseId: warehouseId!,
-                  locationIds: selectedLocations.toList(),
-                ),
-              ),
+        onPressed: canCreate ? create : null,
         child: const Text('Создать'),
       ),
     ],

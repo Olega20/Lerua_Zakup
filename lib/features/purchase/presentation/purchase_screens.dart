@@ -68,12 +68,13 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
     }
   }
 
-  Future<void> createDraft() async {
+  Future<void> createDraft([VoiceRequest? request]) async {
     if (creating || drafts.length >= 3) return;
     setState(() => creating = true);
     try {
       final selection = await OperationScopePicker.show(
         context,
+        initial: request,
         database: widget.repository.database,
       );
       if (selection == null || !mounted) return;
@@ -220,16 +221,19 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen> {
         ),
       ],
     ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: creating || drafts.length >= 3 ? null : createDraft,
-      icon: creating
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.add),
-      label: const Text('Новая закупка'),
+    floatingActionButton: WarehouseStart(
+      open: creating || drafts.length >= 3 ? null : createDraft,
+      child: FloatingActionButton.extended(
+        onPressed: creating || drafts.length >= 3 ? null : createDraft,
+        icon: creating
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.add),
+        label: const Text('Новая закупка'),
+      ),
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())

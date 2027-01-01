@@ -70,6 +70,7 @@ class LeruaZakupApp extends StatefulWidget {
 
 class _LeruaZakupAppState extends State<LeruaZakupApp>
     with WidgetsBindingObserver {
+  final _voiceRoutes = VoiceRoutes();
   final AppRouter _router = AppRouter();
   final SnackbarService _snackbarService = SnackbarService();
   late final PlatformConnectivitySource _connectivitySource =
@@ -277,6 +278,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) voice.resetContext();
     _apiManager.setForeground(
       !_restoringDatabase && state == AppLifecycleState.resumed,
     );
@@ -444,6 +446,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     darkTheme: AppTheme.dark(seedColor: _seedColor),
     themeMode: _themeMode,
     navigatorKey: _router.navigatorKey,
+    navigatorObservers: [_voiceRoutes],
     scaffoldMessengerKey: _snackbarService.messengerKey,
     home: Builder(
       builder: (context) => PopScope(
@@ -564,7 +567,10 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
               removeTop: true,
               child: Listener(
                 behavior: HitTestBehavior.translucent,
-                onPointerDown: (_) => _snackbarService.dismiss(),
+                onPointerDown: (_) {
+                  voice.resetContext();
+                  _snackbarService.dismiss();
+                },
                 child: VoiceBanner(child: child ?? const SizedBox.shrink()),
               ),
             ),

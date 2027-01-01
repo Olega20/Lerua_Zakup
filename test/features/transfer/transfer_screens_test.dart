@@ -1,4 +1,7 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
 import '../../mock_voice.dart';
+
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,7 +12,8 @@ import 'package:lerua_zakup/features/transfer/data/transfer_repository.dart';
 import 'package:lerua_zakup/features/transfer/presentation/transfer_screens.dart';
 
 class _MemoryTransferRepository extends TransferRepository {
-  _MemoryTransferRepository() : super(database: AppDatabase());
+  _MemoryTransferRepository([AppDatabase? db])
+    : super(database: db ?? AppDatabase());
 
   final Map<int, double> savedQuantities = {};
   final List<Map<String, Object?>> testLines = [
@@ -82,7 +86,71 @@ class _FailingMemoryTransferRepositoryLines extends _MemoryTransferRepository {
   }
 }
 
+class _WarehouseTransfer extends _MemoryTransferRepository {
+  _WarehouseTransfer()
+    : super(
+        AppDatabase(
+          databaseFactory: databaseFactoryFfiNoIsolate,
+          databasePath: inMemoryDatabasePath,
+        ),
+      );
+  int? source;
+  @override
+  Future<List<Map<String, Object?>>> drafts() async => [];
+  @override
+  Future<List<Map<String, Object?>>> completedTransfers() async => [];
+  @override
+  Future<List<Map<String, Object?>>> organizations() async => [
+    {'id': 1, 'name': 'Org'},
+  ];
+  @override
+  Future<List<Map<String, Object?>>> productWarehouseOverview(
+    Iterable<int> productIds,
+  ) async => [];
+  @override
+  Future<void> updateSourceWarehouse({
+    required int operationId,
+    required int lineId,
+    required int productId,
+    required int warehouseId,
+  }) async {
+    source = warehouseId;
+  }
+}
+
 void main() {
+  testWidgets('transfer voice keeps destination and source separate', (
+    tester,
+  ) async {
+    sqfliteFfiInit();
+    final repo = _WarehouseTransfer();
+    final mic = MockVoice();
+    await mic.start();
+    await tester.pumpWidget(
+      MaterialApp(home: TransferHomeScreen(repository: repo)),
+    );
+    await _pumpSeveral(tester);
+    await mic.event('final', 'склад склад источник', 1);
+    await _pumpSeveral(tester);
+    expect(find.text('Параметры перемещения'), findsOneWidget);
+    expect(find.text('Склад источник'), findsOneWidget);
+    expect(find.text('Продолжить'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await _pumpSeveral(tester);
+    repo.testLines.first['product_id'] = 19;
+    await tester.pumpWidget(
+      MaterialApp(home: TransferDraftScreen(repository: repo, operationId: 5)),
+    );
+    await _pumpSeveral(tester);
+    await tester.tap(find.text('Выбрать склад-источник'));
+    await _pumpSeveral(tester);
+    await mic.event('final', 'склад склад назначения', 2);
+    await _pumpSeveral(tester);
+    expect(repo.source, isNull);
+    await mic.event('final', 'склад склад источник', 3);
+    await _pumpSeveral(tester);
+    expect(repo.source, 2);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(

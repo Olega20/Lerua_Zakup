@@ -10,12 +10,14 @@ class MockVoice {
   int id = -1;
   Future<void> start({
     bool ready = true,
+    bool play = true,
     Future<void> Function()? enable,
   }) async {
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
       AppLifecycleState.resumed,
     );
     messenger.setMockMethodCallHandler(VoiceController.channel, (call) async {
+      if (call.method == 'question') return play;
       if (call.method == 'start') id = call.arguments as int;
       return null;
     });
