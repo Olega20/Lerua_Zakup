@@ -1121,7 +1121,7 @@ class VoiceButton extends StatelessWidget {
     builder: (context, _) => voice.enabled
         ? const SizedBox(width: 48, height: 48)
         : IconButton(
-            tooltip: 'Включить голосовое управление',
+            tooltip: 'Включить голосовые команды',
             onPressed: () async {
               final start = await showDialog<bool>(
                 context: context,

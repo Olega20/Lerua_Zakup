@@ -364,7 +364,7 @@ void main() {
     );
     await tester.tap(find.byIcon(Icons.mic_none));
     await tester.pumpAndSettle();
-    expect(find.textContaining('свёрнуто'), findsOneWidget);
+    expect(find.textContaining('отключается при выходе'), findsOneWidget);
     await tester.tap(find.text('Отмена'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.mic_none), findsOneWidget);
