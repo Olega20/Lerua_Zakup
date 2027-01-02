@@ -162,7 +162,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('warehouse-location-search')),
-        'Холодное',
+        'мес хол',
       );
       await tester.pumpAndSettle();
       expect(find.text('Холодное место'), findsOneWidget);

@@ -7,6 +7,7 @@ import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.
 import 'package:lerua_zakup/features/calendar/presentation/supplier_invoice_split_dialog.dart';
 import 'package:lerua_zakup/features/references/data/reference_data_repository.dart';
 import 'package:lerua_zakup/features/references/presentation/reference_screens.dart';
+import 'package:lerua_zakup/features/references/presentation/product_inventory_screens.dart';
 
 final auditNow = DateTime(2026, 12, 25);
 
@@ -313,6 +314,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Поставщики не найдены'), findsOneWidget);
   });
+  testWidgets(
+    'local suppliers are searchable by reordered parts even during remote failure',
+    (tester) async {
+      final repo = _ReferenceUiRepository()..failSearch = true;
+      await show(tester, SuppliersScreen(repository: repo));
+      await tester.enterText(find.byType(TextField), 'ча коф');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(find.text('Кофе и чай'), findsOneWidget);
+      expect(find.text('Не удалось выполнить поиск'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(find.text('Актуальные'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'supplier picker also matches prefixes and retains the exact local supplier id',
+    (tester) async {
+      final repo = _ReferenceUiRepository()..failSearch = true;
+      await show(
+        tester,
+        SupplierPickerDialog(repository: repo, showLocalSuppliers: true),
+      );
+      await tester.enterText(find.byType(TextField), 'ча коф');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(find.text('Кофе и чай'), findsOneWidget);
+      expect(
+        find.text('Поставщик продуктов для кондитерского производства'),
+        findsNothing,
+      );
+    },
+  );
   testWidgets('catalog failure is not empty and can be retried', (
     tester,
   ) async {

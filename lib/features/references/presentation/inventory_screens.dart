@@ -1,3 +1,4 @@
+import '../../../core/search/prefix_search.dart';
 import '../../../core/voice.dart';
 
 import 'dart:async';
@@ -779,19 +780,11 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
   );
 
   List<int> get visibleLineIndices {
-    List<String> words(String value) => value
-        .toLowerCase()
-        .replaceAll('ё', 'е')
-        .split(RegExp(r'[^a-z0-9а-я]+'))
-        .where((word) => word.isNotEmpty)
-        .toList();
-    final query = words(listSearchController.text);
-    return List.generate(lines.length, (i) => i).where((i) {
-      final name = words(lines[i]['product_name_snapshot'] as String);
-      return query.every(
-        (prefix) => name.any((word) => word.startsWith(prefix)),
-      );
-    }).toList();
+    final query = PrefixSearch(listSearchController.text);
+    return List.generate(
+      lines.length,
+      (i) => i,
+    ).where((i) => query.matches(lines[i]['product_name_snapshot'])).toList();
   }
 
   String _locationLabel(Map<String, Object?> item) {

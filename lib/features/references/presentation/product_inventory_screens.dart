@@ -1,3 +1,4 @@
+import '../../../core/search/prefix_search.dart';
 import '../../../core/voice.dart';
 
 import 'dart:async';
@@ -1470,12 +1471,11 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final query = controller.text.trim().toLowerCase();
+    final query = PrefixSearch(controller.text);
     final matches = {
       for (final supplier in results) supplier['id']: supplier,
       for (final supplier in _localSuppliers)
-        if ((supplier['name']?.toString().toLowerCase() ?? '').contains(query))
-          supplier['id']: supplier,
+        if (query.matchesReference(supplier)) supplier['id']: supplier,
     }.values.toList();
     return AlertDialog(
       title: const Text(
@@ -1497,7 +1497,7 @@ class _SupplierPickerDialogState extends State<SupplierPickerDialog> {
             ),
             if (loading) const LinearProgressIndicator(),
             Expanded(
-              child: matches.isEmpty && query.length < 2
+              child: matches.isEmpty && controller.text.trim().length < 2
                   ? const Center(
                       child: Text(
                         '\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043d\u0435 \u043c\u0435\u043d\u0435\u0435 \u0434\u0432\u0443\u0445 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432',

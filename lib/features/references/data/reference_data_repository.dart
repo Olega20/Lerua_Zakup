@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/app_database.dart';
+import '../../../core/search/prefix_search.dart';
 import '../../../core/diagnostics/emergency_diagnostic_sink.dart';
 import '../../connectivity/data/api_task_dispatcher.dart';
 import '../../calendar/domain/supplier_invoice_plan.dart';
@@ -609,10 +610,6 @@ class ReferenceDataRepository {
       if (column == null) throw ArgumentError.value(operationFilter);
       clauses.add('$column=1');
     }
-    if (search.trim().isNotEmpty) {
-      clauses.add('p.name LIKE ?');
-      args.add('%${search.trim()}%');
-    }
     if (warehouseMoyskladId != null) {
       clauses.add('''
         (
@@ -645,10 +642,12 @@ class ReferenceDataRepository {
         ..add(warehouseMoyskladId)
         ..add(warehouseMoyskladId);
     }
-    return (await _db).rawQuery(
+    final rows = await (await _db).rawQuery(
       '''SELECT p.*,s.id AS supplier_id,s.name AS supplier_name,s.phone AS supplier_phone FROM products p LEFT JOIN product_supplier_assignments psa ON psa.product_id=p.id LEFT JOIN suppliers s ON s.id=psa.supplier_id WHERE ${clauses.join(' AND ')} ORDER BY CASE p.relevance_status WHEN 'unassigned' THEN 0 WHEN 'relevant' THEN 1 ELSE 2 END,p.name COLLATE NOCASE''',
       args,
     );
+    final query = PrefixSearch(search);
+    return query.isEmpty ? rows : rows.where(query.matchesReference).toList();
   }
 
   /// Fetches live MoySklad documents without persisting their content locally.
@@ -1991,11 +1990,11 @@ class ReferenceDataRepository {
     String search = '',
     bool includeOther = false,
   }) async {
-    final term = search.trim();
-    return (await _db).rawQuery(
+    final query = PrefixSearch(search);
+    final rows = await (await _db).rawQuery(
       '''
       SELECT p.id AS product_id,p.moysklad_id AS product_moysklad_id,
-             p.name,p.uom_name,p.relevance_status,
+             p.name,p.uom_name,p.relevance_status,p.raw_sync_json AS _search_raw_sync_json,
              pws.warehouse_moysklad_id,pws.warehouse_name,pws.stock,
              sl.name AS location_name
       FROM product_warehouse_stock pws
@@ -2008,21 +2007,25 @@ class ReferenceDataRepository {
         ON sl.id=psa.storage_location_id AND sl.is_active=1
       WHERE p.is_present=1 AND p.is_archived=0 AND p.kind='product'
         AND (?=1 OR p.relevance_status='relevant')
-        AND pws.stock<0 AND (?='' OR p.name LIKE ?)
+        AND pws.stock<0
       ORDER BY pws.warehouse_name COLLATE NOCASE,p.name COLLATE NOCASE
     ''',
-      [includeOther ? 1 : 0, term, '%' + term + '%'],
+      [includeOther ? 1 : 0],
     );
+    return [
+      for (final row in rows)
+        if (query.matchesReference(row))
+          {...row}..remove('_search_raw_sync_json'),
+    ];
   }
 
   Future<List<Map<String, Object?>>> misplacedStockItems({
     String search = '',
   }) async {
-    final term = search.trim();
-    return (await _db).rawQuery(
-      '''
+    final query = PrefixSearch(search);
+    final rows = await (await _db).rawQuery('''
       SELECT p.id AS product_id,p.moysklad_id AS product_moysklad_id,
-             p.name,p.uom_name,p.relevance_status,
+             p.name,p.uom_name,p.relevance_status,p.raw_sync_json AS _search_raw_sync_json,
              actual.warehouse_moysklad_id,actual.warehouse_name,actual.stock,
              (
                SELECT group_concat(DISTINCT assigned.name)
@@ -2067,11 +2070,13 @@ class ReferenceDataRepository {
           WHERE assigned_link.product_id=p.id
             AND assigned.moysklad_id=actual.warehouse_moysklad_id
         )
-        AND (?='' OR p.name LIKE ?)
       ORDER BY p.name COLLATE NOCASE,actual.warehouse_name COLLATE NOCASE
-    ''',
-      [term, '%' + term + '%'],
-    );
+    ''');
+    return [
+      for (final row in rows)
+        if (query.matchesReference(row))
+          {...row}..remove('_search_raw_sync_json'),
+    ];
   }
 
   String? _entityIdFromHref(Object? value) {
@@ -2514,20 +2519,25 @@ class ReferenceDataRepository {
 
   Future<List<Map<String, dynamic>>> searchSuppliers(String q) async {
     final s = q.trim();
-    if (s.length < 2) return [];
+    final matcher = PrefixSearch(s);
+    if (s.length < 2 || matcher.isEmpty) return [];
     final r = await api.requestGet(
       uid:
           'supplier-search:${s.toLowerCase()}:${DateTime.now().microsecondsSinceEpoch}',
       type: 'supplier_search',
       logicalQueue: 'suppliers',
       path: '/entity/counterparty',
-      query: {'search': s, 'limit': '50'},
+      query: {'search': matcher.remoteAnchor, 'limit': '50'},
     );
     final rows = r['rows'];
     return rows is List
         ? rows
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
+              .where(
+                (row) =>
+                    !matcher.hasMultipleTerms || matcher.matchesReference(row),
+              )
               .toList()
         : [];
   }
@@ -2605,17 +2615,20 @@ class ReferenceDataRepository {
   Future<List<Map<String, Object?>>> suppliers({
     String search = '',
     String status = 'current',
-  }) => _db.then(
-    (d) => d.rawQuery(
-      '''SELECT s.*, o.name AS organization_name
+  }) async {
+    final rows = await (await _db).rawQuery(
+      """SELECT s.*, o.name AS organization_name
          FROM suppliers s
          LEFT JOIN payment_methods p ON p.id=s.payment_method_id
          LEFT JOIN organizations o ON o.id=p.organization_id
-         WHERE s.relevance_status=? AND s.name LIKE ?
-         ORDER BY s.name COLLATE NOCASE''',
-      [status, '%${search.trim()}%'],
-    ),
-  );
+         WHERE s.relevance_status=?
+         ORDER BY s.name COLLATE NOCASE""",
+      [status],
+    );
+    final query = PrefixSearch(search);
+    return query.isEmpty ? rows : rows.where(query.matchesReference).toList();
+  }
+
   Future<void> setSupplierStatus(int id, String status) => _db.then(
     (d) => d.update(
       'suppliers',

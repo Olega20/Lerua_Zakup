@@ -1,3 +1,5 @@
+import '../../../core/search/prefix_search.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/storage/app_database.dart';
@@ -59,11 +61,9 @@ class OperationScopePicker {
     final selected = initialSelection.map(
       (key, value) => MapEntry(key, Set<int>.from(value)),
     );
-    var query = '';
+    var query = PrefixSearch('');
     var searchRevision = 0;
-    String normalized(Object? value) =>
-        (value ?? '').toString().toLowerCase().replaceAll('ё', 'е').trim();
-    bool matches(Object? value) => normalized(value).contains(query);
+    bool matches(Object? value) => query.matches(value);
     void finish(BuildContext dialog) {
       if (selected.isEmpty || selected.values.any((v) => v.isEmpty)) return;
       Navigator.pop(
@@ -97,7 +97,7 @@ class OperationScopePicker {
                 return false;
               }
               setDialogState(() {
-                query = '';
+                query = PrefixSearch('');
                 searchRevision++;
                 selected.clear();
                 voiced
@@ -152,7 +152,7 @@ class OperationScopePicker {
                       isDense: true,
                     ),
                     onChanged: (value) =>
-                        setDialogState(() => query = normalized(value)),
+                        setDialogState(() => query = PrefixSearch(value)),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -177,7 +177,7 @@ class OperationScopePicker {
                       final chosen = selected[warehouseId] ?? <int>{};
                       final warehouseMatch = matches(warehouse['name']);
                       final filteredLocations =
-                          query.isNotEmpty && !warehouseMatch
+                          !query.isEmpty && !warehouseMatch
                           ? locations
                                 .where((row) => matches(row['name']))
                                 .toList()
@@ -186,7 +186,7 @@ class OperationScopePicker {
                         return const SizedBox.shrink();
                       final isExpanded =
                           expandedWarehouses.contains(warehouseId) ||
-                          (query.isNotEmpty && !warehouseMatch);
+                          (!query.isEmpty && !warehouseMatch);
                       final allSelected =
                           locations.isNotEmpty &&
                           chosen.length == locations.length;

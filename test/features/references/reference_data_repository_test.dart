@@ -13,6 +13,9 @@ import 'package:lerua_zakup/features/connectivity/data/moysklad_api_client.dart'
 import 'package:lerua_zakup/features/references/data/reference_data_repository.dart';
 import 'package:lerua_zakup/features/warehouse_journal/data/warehouse_journal_repository.dart';
 import 'package:lerua_zakup/features/references/presentation/reference_screens.dart';
+import 'package:lerua_zakup/features/references/presentation/product_inventory_screens.dart';
+import 'package:lerua_zakup/features/calendar/data/calendar_repository.dart';
+import 'package:lerua_zakup/features/calendar/presentation/full_calendar_screen.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _TokenStore implements SecureTokenStore {
@@ -105,6 +108,7 @@ class _FakeApi extends ApiTaskDispatcher {
   int? reportedProductCount;
   int productPageRequests = 0;
   int supplierSearchRequests = 0;
+  List<Map<String, dynamic>>? supplierRows;
   int warehouseRequests = 0;
   int inventoryRequests = 0;
   int inventoryPositionRequests = 0;
@@ -272,6 +276,12 @@ class _FakeApi extends ApiTaskDispatcher {
     }
     if (path == '/entity/counterparty') {
       supplierSearchRequests++;
+      if (supplierRows != null) {
+        return {
+          'rows': supplierRows!,
+          'meta': {'size': supplierRows!.length},
+        };
+      }
       return {
         'rows': [
           {
@@ -402,6 +412,244 @@ void main() {
   tearDown(() async {
     await db.close();
   });
+
+  Future<void> seedSearchProducts() async {
+    final sql = await db.database;
+    for (final entry in [
+      ('pkg', 'Упаковка круассан', 'relevant', 0),
+      ('fish', 'Лосось на киш', 'relevant', 0),
+      ('butter', 'Масло сливочное высшее качество', 'relevant', 0),
+      ('honey', 'Мёд цветочный', 'relevant', 0),
+      ('wrong', 'Упаковка эклер', 'relevant', 0),
+      ('not', 'Круассан упаковочный', 'irrelevant', 0),
+      ('old', 'Упаковка круассан архив', 'relevant', 1),
+    ]) {
+      await sql.insert('products', {
+        'moysklad_id': entry.$1,
+        'name': entry.$2,
+        'kind': 'product',
+        'relevance_status': entry.$3,
+        'is_archived': entry.$4,
+        'is_purchase': entry.$1 == 'pkg' ? 1 : 0,
+        'raw_sync_json': jsonEncode({
+          'code': entry.$1 == 'pkg' ? 'AB-123' : 'ZZ',
+          'article': entry.$1 == 'pkg' ? 'XK 55' : 'ZZ',
+        }),
+      });
+    }
+  }
+
+  test('catalog and calendar search use all Unicode word prefixes, preserve filters and codes', () async {
+    await seedSearchProducts();
+    Future<List<String>> names(
+      String q, {
+      String? status = 'relevant',
+      String? type,
+    }) async => (await repository.products(
+      search: q,
+      status: status,
+      operationFilter: type,
+    )).map((r) => r['name'] as String).toList();
+    expect(await names('упа кру'), ['Упаковка круассан']);
+    expect(await names('КРУ   уПА'), ['Упаковка круассан']);
+    expect(await names('ло ки'), ['Лосось на киш']);
+    expect(await names('ма сли вы'), ['Масло сливочное высшее качество']);
+    expect(await names('  мед-ЦВ '), ['Мёд цветочный']);
+    expect(await names('упа экл'), ['Упаковка эклер']);
+    expect(await names('упа ябл'), isEmpty);
+    expect(
+      await names('паковка кру'),
+      isEmpty,
+    ); // inventory uses prefixes, not interior substrings
+    expect(await names('AB-123'), ['Упаковка круассан']);
+    expect(await names('XK 55'), ['Упаковка круассан']);
+    expect(await names('  '), hasLength(5));
+    expect(await names('упа кру', type: 'order'), isEmpty);
+    expect(await names('упа кру', type: 'purchase'), ['Упаковка круассан']);
+    expect(await names('упа кру', status: 'irrelevant'), [
+      'Круассан упаковочный',
+    ]);
+  });
+  test('negative and misplaced stock use the same search while warehouse identity stays exact', () async {
+    await seedSearchProducts();
+    final sql = await db.database;
+    final product =
+        (await sql.query(
+              'products',
+              where: 'moysklad_id=?',
+              whereArgs: ['pkg'],
+            )).single['id']
+            as int;
+    final wrong =
+        (await sql.query(
+              'products',
+              where: 'moysklad_id=?',
+              whereArgs: ['wrong'],
+            )).single['id']
+            as int;
+    final warehouse =
+        (await sql.query(
+              'warehouses',
+              where: 'moysklad_id=?',
+              whereArgs: ['w-1'],
+            )).single['id']
+            as int;
+    final location = await sql.insert('storage_locations', {
+      'warehouse_id': warehouse,
+      'name': 'Полка',
+      'created_at': 1,
+      'updated_at': 1,
+    });
+    for (final item in [product, wrong]) {
+      await sql.insert('product_warehouse_stock', {
+        'product_id': item,
+        'warehouse_moysklad_id': 'w-2',
+        'warehouse_name': 'Склад 2',
+        'stock': -2.0,
+        'updated_at': 1,
+      });
+      await sql.insert('product_storage_assignments', {
+        'product_id': item,
+        'warehouse_id': warehouse,
+        'storage_location_id': location,
+        'assigned_at': 1,
+      });
+    }
+    expect(
+      (await repository.negativeStockItems(search: 'кру упа'))
+          .single['product_id'],
+      product,
+    );
+    expect(
+      (await repository.misplacedStockItems(search: 'кру упа'))
+          .single['product_id'],
+      product,
+    );
+    expect(await repository.negativeStockItems(search: 'упа ябл'), isEmpty);
+    expect(await repository.misplacedStockItems(), hasLength(2));
+    expect(
+      await repository.products(search: 'упа кру', warehouseMoyskladId: 'w-2'),
+      isEmpty,
+    );
+  });
+  test('supplier search uses the same local multi-prefix matcher and one bounded discovery query', () async {
+    final sql = await db.database;
+    await sql.insert('suppliers', {
+      'moysklad_id': 's-local',
+      'name': 'Центр упаковки и дизайна',
+      'relevance_status': 'current',
+    });
+    await sql.insert('suppliers', {
+      'moysklad_id': 's-wrong',
+      'name': 'Центр ремонта',
+      'relevance_status': 'current',
+    });
+    expect(
+      (await repository.suppliers(search: 'ДИЗ цен УПА')).single['moysklad_id'],
+      's-local',
+    );
+    api.supplierRows = [
+      {'id': 's-remote', 'name': 'Центр упаковки новый'},
+      {'id': 'wrong', 'name': 'Центр ремонта'},
+    ];
+    final remote = await repository.searchSuppliers('цен упак');
+    expect(api.supplierSearchRequests, 1);
+    expect(api.lastReadQuery?['search'], 'упак');
+    expect(remote.map((r) => r['id']), ['s-remote']);
+  });
+  testWidgets(
+    'actual products screen handles partial terms and clears search',
+    (tester) async {
+      await tester.runAsync(seedSearchProducts);
+      await tester.pumpWidget(
+        MaterialApp(home: InventoryCatalogScreen(repository: repository)),
+      );
+      Future<void> wait(Finder finder) async {
+        for (
+          var attempt = 0;
+          attempt < 120 && finder.evaluate().isEmpty;
+          attempt++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+        }
+        expect(finder, findsOneWidget);
+      }
+
+      await wait(find.text('Лосось на киш'));
+      await tester.enterText(find.byType(TextField), 'упа кру');
+      await tester.pump();
+      await wait(find.text('Упаковка круассан'));
+      expect(find.text('Упаковка эклер'), findsNothing);
+      await tester.enterText(find.byType(TextField), '');
+      await wait(find.text('Лосось на киш'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'calendar quick request uses multi-prefix search and keeps warehouse operation filters',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.runAsync(() async {
+        await seedSearchProducts();
+        final sql = await db.database;
+        final pkg =
+            (await sql.query(
+                  'products',
+                  where: 'moysklad_id=?',
+                  whereArgs: ['pkg'],
+                )).single['id']
+                as int;
+        await sql.insert('product_warehouse_stock', {
+          'product_id': pkg,
+          'warehouse_moysklad_id': 'w-1',
+          'warehouse_name': 'Склад 1',
+          'stock': 10.0,
+          'updated_at': 1,
+        });
+      });
+      Future<void> wait(Finder finder) async {
+        for (
+          var attempt = 0;
+          attempt < 120 && finder.evaluate().isEmpty;
+          attempt++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(finder, findsOneWidget);
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullCalendarScreen(
+            now: DateTime(2026, 12, 25),
+            repository: CalendarRepository(database: db),
+            referenceRepository: repository,
+          ),
+        ),
+      );
+      final button = find.byKey(const ValueKey('calendar-add-request'));
+      await wait(button);
+      await tester.tap(button);
+      await tester.pump(const Duration(milliseconds: 300));
+      await wait(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'кру упа');
+      await tester.pump();
+      await wait(find.text('Упаковка круассан'));
+      expect(find.text('Круассан упаковочный'), findsNothing);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump();
+      await wait(find.text('Введите название товара'));
+      expect(find.text('Упаковка круассан'), findsNothing);
+    },
+  );
 
   test('short page cannot mark existing products absent', () async {
     final sql = await db.database;

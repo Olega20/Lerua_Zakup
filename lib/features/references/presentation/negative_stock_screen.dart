@@ -20,6 +20,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
   final Set<String> selected = {};
   final Set<String> selectedMisplaced = {};
   String search = '';
+  int _loadGeneration = 0;
   bool loading = true;
   bool posting = false;
   bool showAllProducts = false;
@@ -39,6 +40,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
   }
 
   Future<void> load({bool synchronize = false}) async {
+    final generation = ++_loadGeneration;
     if (mounted) setState(() => loading = true);
     try {
       if (synchronize) await widget.repository.syncProducts();
@@ -50,7 +52,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
         widget.repository.misplacedStockItems(search: search),
         widget.repository.organizations(),
       ]);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         negative = result[0];
         misplaced = result[1];
@@ -64,7 +66,7 @@ class _NegativeStockScreenState extends State<NegativeStockScreen> {
         loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() => loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

@@ -1,3 +1,5 @@
+import '../../../core/search/prefix_search.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -252,6 +254,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   String search = '';
   String? filter;
   String? operationFilter;
+  int _loadGeneration = 0;
   bool loading = true;
   bool loadFailed = false;
   DateTime? last;
@@ -262,6 +265,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   }
 
   Future<void> load() async {
+    final generation = ++_loadGeneration;
     if (mounted) {
       setState(() {
         loading = true;
@@ -284,9 +288,10 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
       }
       final c = await widget.repository.productCounts();
       final l = await widget.repository.lastProductSync();
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           rows = r;
+          selected.retainAll(r.map((row) => row['id'] as int));
           warehouseOverview
             ..clear()
             ..addAll(groupedOverview);
@@ -296,7 +301,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
         });
         final restored = await widget.repository
             .consumeUnarchivedProductCount();
-        if (restored > 0 && mounted) {
+        if (restored > 0 && mounted && generation == _loadGeneration) {
           await showDialog<void>(
             context: context,
             builder: (dialogContext) => AlertDialog(
@@ -315,7 +320,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
         }
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           loading = false;
           loadFailed = true;
@@ -1432,6 +1437,58 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
     );
   }
 
+  Widget _searchResults() {
+    final matcher = PrefixSearch(ctl.text);
+    final cached = {
+      for (final supplier in _localByMoyskladId.values)
+        if (matcher.matchesReference(supplier))
+          supplier['moysklad_id'].toString(): supplier,
+    };
+    final discovered = {
+      for (final supplier in remote) supplier['id'].toString(): supplier,
+    };
+    if (cached.isEmpty && discovered.isEmpty) {
+      if (busy) return const Center(child: CircularProgressIndicator());
+      if (searchFailed) {
+        return ScreenNotice(
+          title: 'Не удалось выполнить поиск',
+          icon: Icons.error_outline,
+          onRetry: () => search(ctl.text),
+        );
+      }
+      return const Center(child: Text('Поставщики не найдены'));
+    }
+    return Column(
+      children: [
+        if (busy) const LinearProgressIndicator(),
+        if (searchFailed)
+          ListTile(
+            title: const Text('Не удалось выполнить поиск'),
+            subtitle: const Text('Показаны сохранённые поставщики'),
+            trailing: TextButton(
+              onPressed: () => search(ctl.text),
+              child: const Text('Повторить'),
+            ),
+          ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            children: [
+              for (final supplier in cached.values)
+                _supplierTile(supplier, () => openLocal(supplier)),
+              for (final entry in discovered.entries)
+                if (!cached.containsKey(entry.key))
+                  _supplierTile(
+                    _localByMoyskladId[entry.key] ?? entry.value,
+                    () => open(entry.value),
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('Поставщики')),
@@ -1456,32 +1513,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
           ),
         ),
         if (ctl.text.trim().length >= 2)
-          Expanded(
-            child: busy
-                ? const Center(child: CircularProgressIndicator())
-                : searchFailed
-                ? ScreenNotice(
-                    title: 'Не удалось выполнить поиск',
-                    icon: Icons.error_outline,
-                    onRetry: () => search(ctl.text),
-                  )
-                : remote.isEmpty
-                ? const Center(child: Text('Поставщики не найдены'))
-                : ListView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 8,
-                    ),
-                    children: [
-                      for (final supplier in remote)
-                        _supplierTile(
-                          _localByMoyskladId[supplier['id'].toString()] ??
-                              supplier,
-                          () => open(supplier),
-                        ),
-                    ],
-                  ),
-          )
+          Expanded(child: _searchResults())
         else ...[
           Padding(
             padding: const EdgeInsets.all(8),
