@@ -1,0 +1,10 @@
+# Static Android launcher — ЛЗ green base
+
+The supplied 1254×1254 RGB PNG is the approved artwork for the green design option (currently a provisional base until the owner selects the final static color). SHA-256: `d9f9243d618711c2d1c4da9c126f1666d5d9e0866bacb8de124876f10c1b988c`. The checked-in source is not packaged with Flutter assets. No synthesis, tracing or recoloring; only Lanczos scaling, edge bleed and a legacy round mask.
+
+- Legacy launcher square + round: mdpi 48px, hdpi 72px, xhdpi 96px, xxhdpi 144px, xxxhdpi 192px.
+- API 26+: icon and roundIcon use an adaptive foreground + background. The foreground is 108dp with the unchanged artwork scaled to an 80dp centered region, and edge pixels extended into the parallax/mask margin. Bright monogram remains within a 28.58dp radius, below 33dp protected radius. Both circle and squircle are safe. The solid fallback background is dark green.
+- The obsolete `mipmap-anydpi/ic_launcher.xml` and old vector foreground were removed, preventing density-independent resource priority from shadowing the raster. No changes to activity, aliases, intent filters, navigation, themes, or data. The sole manifest addition is `android:roundIcon`. Existing pre-Android-12 splash is a system-color background with no old mark. Android 12+ uses the new launcher through the system splash; actual device rendering remains to be verified.
+- No custom themed/monochrome icon, settings switching, alias or alternate app launcher. On newer Android versions, the OS may automatically tint icons if the user enabled themed home-screen icons; this is not app-controlled styling.
+- `python scripts/launcher_icon.py --check` verifies source bytes, pixel-exact pipeline outputs, modes/dimensions, geometry of circle/squircle/round, XML wiring and absence of aliases. All 15 PNGs checked. The mask preview has been visually inspected. This is not a native Android build/resource-link verification; APK and CI were intentionally not run.
+- See Android Developers [adaptive icon specifications](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive).
