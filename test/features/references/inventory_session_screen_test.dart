@@ -471,6 +471,42 @@ void main() {
   }
 
   testWidgets(
+    'voice previous returns to preceding inventory item without leaving draft',
+    (tester) async {
+      final repo = _GuardedInventoryRepository();
+      repo.lines.add({
+        ...repo.lines.first,
+        'id': 2,
+        'product_name_snapshot': 'Second',
+      });
+      repo.lines.add({
+        ...repo.lines.first,
+        'id': 3,
+        'product_name_snapshot': 'Third',
+      });
+      await pumpInventory(tester, repo);
+      final mic = MockVoice();
+      await mic.start();
+      await mic.event('final', 'далее', 1);
+      await advance(tester);
+      await mic.event('final', 'далее', 2);
+      await advance(tester);
+      expect(find.text('Third'), findsOneWidget);
+      await mic.event('final', 'вернуть', 3);
+      await advance(tester);
+      expect(find.text('Second'), findsOneWidget);
+      await mic.event('final', 'верни', 4);
+      await advance(tester);
+      expect(find.text('Товар UI'), findsOneWidget);
+      await mic.event('final', 'верните', 5);
+      await advance(tester);
+      expect(find.text('Товар UI'), findsOneWidget);
+      expect(repo.syncCalls, 0);
+      expect(repo.writes, isEmpty);
+    },
+  );
+
+  testWidgets(
     'skipped inventory rows preselected explicitly and cancelling final send leaves draft untouched',
     (tester) async {
       final repo = _GuardedInventoryRepository();

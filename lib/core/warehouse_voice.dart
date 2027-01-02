@@ -400,6 +400,8 @@ class WarehouseTitle extends StatefulWidget {
     this.multiple = false,
     this.confirm,
     this.choose,
+    this.confirmCurrent,
+    this.playQuestion = false,
   });
   final String title;
   final List<Map<String, Object?>> rows;
@@ -409,6 +411,11 @@ class WarehouseTitle extends StatefulWidget {
   final void Function(Set<int>)? confirm;
   // Only a picker with an unambiguous current manual choice supplies this.
   final bool Function()? choose;
+  // Only an explicitly unambiguous current manual warehouse may be expanded.
+  final bool Function()? confirmCurrent;
+  // Voice selection keeps the microphone receptive by default. Audio is a
+  // legacy optional prompt, never required for explicit all-location phrases.
+  final bool playQuestion;
   @override
   State<WarehouseTitle> createState() => _WarehouseTitleState();
 }
@@ -416,6 +423,7 @@ class WarehouseTitle extends StatefulWidget {
 class _WarehouseTitleState extends State<WarehouseTitle> {
   String message = '';
   bool listening = false, pending = false, allowYesNo = false;
+  bool explicitAllRequested = false;
   Set<int>? answer;
   int revision = 0;
   Timer? timeout;
@@ -438,7 +446,7 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
     revision++;
     timeout?.cancel();
     if (voice.cancel == clear) voice.cancel = null;
-    listening = pending = allowYesNo = false;
+    listening = pending = allowYesNo = explicitAllRequested = false;
     answer = null;
     if (message.isNotEmpty && mounted) {
       message = '';
@@ -462,14 +470,37 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
   }
 
   bool receive(String text) {
-    if (pending) return true;
-    final current = answer;
+    text = _key(text);
     final explicitAll = _allLocationsSuffix.firstMatch(text);
     final onlyAll = explicitAll?.start == 0;
+    if (pending) {
+      // A separate final can arrive while a selected warehouse's locations
+      // load. Remember it only for this exact revision, never another scope.
+      if (onlyAll && widget.confirm != null) {
+        explicitAllRequested = true;
+      } else if (_warehousePrefix.hasMatch(text)) {
+        // A superseding warehouse request invalidates the pending selection;
+        // never apply a previously queued 'all' to the wrong warehouse.
+        clear();
+        display('Дождитесь загрузки и повторите склад');
+      }
+      return true;
+    }
+    final current = answer;
     if (current != null &&
         (onlyAll || (allowYesNo && (text == 'да' || text == 'нет')))) {
       clear();
       if (onlyAll || text == 'да') widget.confirm!(current);
+      return true;
+    }
+    if (onlyAll && widget.confirm != null) {
+      // A manual selection is safe only when the picker explicitly knows the
+      // one selected warehouse, and no failed/pending voice selection exists.
+      if (message.isEmpty && widget.confirmCurrent?.call() == true) {
+        clear();
+      } else {
+        display('Уточните склад или выберите вручную');
+      }
       return true;
     }
     if (text == 'выбрать' && widget.choose?.call() == true) {
@@ -526,9 +557,20 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
       clear();
       return;
     }
-    if (explicitAll) {
+    if (explicitAll || explicitAllRequested) {
       clear();
       widget.confirm!(ids);
+      return;
+    }
+    if (!widget.playQuestion) {
+      // The visible, scoped prompt is sufficient for legacy yes/no. Do not
+      // suspend recognition or wait for a mandatory audio question.
+      pending = false;
+      answer = ids;
+      allowYesNo = true;
+      display(
+        'Все места хранения? Скажите «все места хранения» или выберите вручную',
+      );
       return;
     }
     display('Все места хранения?');
@@ -543,6 +585,11 @@ class _WarehouseTitleState extends State<WarehouseTitle> {
       /* Manual selection stays available. */
     }
     if (!valid()) return;
+    if (explicitAllRequested) {
+      clear();
+      widget.confirm!(ids);
+      return;
+    }
     pending = false;
     answer = ids;
     allowYesNo = played;

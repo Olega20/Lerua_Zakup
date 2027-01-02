@@ -203,6 +203,18 @@ void main() {
       await tester.tap(find.text('Назад'));
       await _pumpSeveral(tester);
       expect(find.text('1 из 2'), findsOneWidget);
+      await speakNext();
+      await _pumpSeveral(tester);
+      expect(find.text('2 из 2'), findsOneWidget);
+      final mic = MockVoice();
+      await mic.start();
+      await mic.event('final', 'верни', 1);
+      await _pumpSeveral(tester);
+      expect(find.text('1 из 2'), findsOneWidget);
+      await mic.event('final', 'вернуть', 2);
+      await _pumpSeveral(tester);
+      expect(find.text('1 из 2'), findsOneWidget);
+      expect(repository.savedQuantities[101], 7.5);
 
       await tester.tap(find.byTooltip('Список товаров'));
       await tester.pump();

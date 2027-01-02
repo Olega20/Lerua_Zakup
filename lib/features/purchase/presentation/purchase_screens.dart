@@ -823,6 +823,19 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
     await _persistCurrent();
   }
 
+  Future<void> _voicePrevious() async {
+    // Voice events can arrive again before the widget's next build. Check
+    // the live index so a stale action cannot persist the first item.
+    if (!mounted ||
+        index == 0 ||
+        saving ||
+        leaving ||
+        listMode ||
+        widget.isCompletedRecord)
+      return;
+    await _move(-1);
+  }
+
   Future<void> _move(int delta) async {
     try {
       await saveQueue;
@@ -1295,7 +1308,16 @@ class _PurchaseDraftScreenState extends State<PurchaseDraftScreen> {
       ),
     );
     return VoiceTarget(
-      actions: const {},
+      actions: {
+        Command.previous:
+            index > 0 &&
+                !saving &&
+                !leaving &&
+                !listMode &&
+                !widget.isCompletedRecord
+            ? _voicePrevious
+            : null,
+      },
       dataCommand: Command.purchase,
       dataReady: !saving && !leaving && !widget.isCompletedRecord,
       onData: _voiceData,

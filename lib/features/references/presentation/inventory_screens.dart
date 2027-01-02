@@ -1610,31 +1610,38 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
                 top: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
-                  child: Row(
-                    children: [
-                      if (index > 0)
+                  child: VoiceTarget(
+                    actions: {
+                      Command.previous: index > 0 && !busy
+                          ? () => _move(-1)
+                          : null,
+                    },
+                    child: Row(
+                      children: [
+                        if (index > 0)
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: busy ? null : () => _move(-1),
+                              child: const Text('Назад'),
+                            ),
+                          ),
+                        if (index > 0) const SizedBox(width: 6),
                         Expanded(
-                          child: OutlinedButton(
-                            onPressed: busy ? null : () => _move(-1),
-                            child: const Text('Назад'),
+                          flex: 2,
+                          child: VoiceNextButton(
+                            disabled: busy,
+                            last: index == lines.length - 1,
+                            next: () => _move(1),
+                            finish: _finish,
+                            child: Text(
+                              index == lines.length - 1
+                                  ? 'Синхронизировать'
+                                  : 'Далее',
+                            ),
                           ),
                         ),
-                      if (index > 0) const SizedBox(width: 6),
-                      Expanded(
-                        flex: 2,
-                        child: VoiceNextButton(
-                          disabled: busy,
-                          last: index == lines.length - 1,
-                          next: () => _move(1),
-                          finish: _finish,
-                          child: Text(
-                            index == lines.length - 1
-                                ? 'Синхронизировать'
-                                : 'Далее',
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

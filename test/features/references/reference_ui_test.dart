@@ -1,3 +1,5 @@
+import '../../mock_voice.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lerua_zakup/app/app_theme.dart';
@@ -189,6 +191,15 @@ class _ReferenceUiRepository extends Fake implements ReferenceDataRepository {
       failSearch ? throw StateError('unavailable') : [];
 }
 
+class _SequenceUiRepository extends _ReferenceUiRepository {
+  @override
+  Future<List<Map<String, Object?>>> productStorageAssignments(
+    int productId,
+  ) async => [];
+  @override
+  Future<Map<String, Object?>?> productSupplier(int productId) async => null;
+}
+
 void main() {
   Future<void> show(
     WidgetTester tester,
@@ -213,6 +224,33 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'voice previous stays inside product sequence including first item',
+    (tester) async {
+      final repo = _SequenceUiRepository();
+      await show(
+        tester,
+        ProductSequenceScreen(
+          repository: repo,
+          items: const [
+            {'id': 1, 'name': 'Alpha'},
+            {'id': 2, 'name': 'Beta'},
+          ],
+          index: 1,
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      expect(find.text('Beta'), findsOneWidget);
+      await mic.event('final', 'вернуть', 1);
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+      await mic.event('final', 'верни', 2);
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+    },
+  );
 
   testWidgets('calendar statuses are readable and still open the status menu', (
     tester,

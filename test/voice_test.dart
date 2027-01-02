@@ -28,6 +28,11 @@ void main() {
     expect(parseCommand('Наза.'), Command.back);
     expect(parseCommand('назадание'), isNull);
     expect(parseCommand('наза дом'), isNull);
+    for (final alias in ['вернуть', 'Верни.', 'верните']) {
+      expect(parseCommand(alias), Command.previous);
+    }
+    expect(parseCommand('вернуть товар'), isNull);
+    expect(parseCommand('верни назад'), isNull);
     expect(parseCommand('дал'), isNull);
     expect(parseCommand('да'), isNull);
     for (final (expected, forms) in [
@@ -92,6 +97,47 @@ void main() {
       expect(voice.maxPeak, 0);
     },
   );
+  testWidgets(
+    'diagnostics distinguish no native final, stale, replay and handled data without content',
+    (tester) async {
+      var writes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VoiceTarget(
+            actions: const {},
+            dataReady: true,
+            onData: (_, valid) async {
+              if (valid()) writes++;
+              return 'Записано: приватный товар';
+            },
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      final before = mic.revision;
+      await voice.setDataEntry(true);
+      await mic.event('partial', 'слышно приватное', 1);
+      await mic.event('partial', 'слышно приватное', 1);
+      await mic.event('eou', '', 1);
+      expect(voice.report, contains('partial 2 · EOU 1 · финалов 0/0'));
+      await mic.event('stale', '', 1);
+      await mic.event('final', 'приватный товар 1 кг', 1, before);
+      await mic.event('final', 'приватный товар 1 кг', 2);
+      await mic.event('final', 'приватный товар 1 кг', 2);
+      for (var i = 0; i < 3; i++) {
+        await tester.pump();
+      }
+      expect(writes, 1);
+      expect(voice.report, contains('финалов 1/3 · устарело 2 · повторы 1'));
+      expect(voice.report, contains('данных принято 1, обработано 1'));
+      expect(voice.report, isNot(contains('приватн')));
+      await voice.stop();
+      expect(voice.report, contains('финалов 0/0'));
+    },
+  );
+
   testWidgets(
     'delayed continuous acknowledgement cannot enable both speech modes',
     (tester) async {
@@ -361,6 +407,178 @@ void main() {
     await mic.event('final', 'далее', ++seq);
     expect(called, isEmpty);
   });
+  testWidgets(
+    'independent finalized data phrases are serialized, not discarded during a save',
+    (tester) async {
+      final writes = <String>[];
+      final gate = Completer<void>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VoiceTarget(
+            actions: const {},
+            dataReady: true,
+            onData: (raw, valid) async {
+              if (raw == 'черри 3 пака' && writes.isEmpty) await gate.future;
+              if (valid()) writes.add(raw);
+              return 'Записано';
+            },
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      await voice.setDataEntry(true);
+      await mic.event('final', 'черри 3 пака', 1);
+      await mic.event('partial', 'помидор 2 кг', 2);
+      await mic.event('final', 'помидор 2 кг', 2);
+      await mic.event('final', 'помидор 2 кг', 2); // replay
+      await mic.event(
+        'final',
+        'помидор 2 кг',
+        3,
+      ); // distinctly spoken same quantity
+      expect(writes, isEmpty);
+      gate.complete();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump();
+      }
+      expect(writes, ['черри 3 пака', 'помидор 2 кг', 'помидор 2 кг']);
+      await tester.pump(const Duration(seconds: 3));
+      await mic.event('final', 'черри 4 пака', 4);
+      await tester.pump();
+      expect(writes.last, 'черри 4 пака');
+      expect(voice.dataEntryEnabled, isTrue);
+      await voice.stop();
+    },
+  );
+
+  testWidgets('pending data utterances cannot survive manual context change', (
+    tester,
+  ) async {
+    final writes = <String>[];
+    final gate = Completer<void>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VoiceTarget(
+          actions: const {},
+          dataReady: true,
+          onData: (raw, valid) async {
+            if (raw == 'старый 1 кг') await gate.future;
+            if (valid()) writes.add(raw);
+            return 'Записано';
+          },
+          child: const SizedBox(),
+        ),
+      ),
+    );
+    final mic = MockVoice();
+    await mic.start();
+    await voice.setDataEntry(true);
+    await mic.event('final', 'старый 1 кг', 1);
+    await mic.event('final', 'старый 2 кг', 2);
+    voice.resetContext();
+    gate.complete();
+    await tester.pump();
+    await mic.event('final', 'новый 3 кг', 3);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    expect(writes, ['новый 3 кг']);
+    await voice.stop();
+  });
+
+  testWidgets(
+    'data, previous and next share one ordered lane with no route pop',
+    (tester) async {
+      final actions = <String>[];
+      final gate = Completer<void>();
+      var index = 1;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [VoiceRoutes()],
+          home: StatefulBuilder(
+            builder: (context, update) => VoiceTarget(
+              actions: {
+                Command.previous: index > 0
+                    ? () async {
+                        update(() => index--);
+                        actions.add('previous');
+                      }
+                    : null,
+                Command.next: index < 2
+                    ? () async {
+                        update(() => index++);
+                        actions.add('next');
+                      }
+                    : null,
+              },
+              dataReady: true,
+              onData: (raw, valid) async {
+                if (raw == 'черри 1 кг') await gate.future;
+                if (valid()) actions.add('$raw@${index}');
+                return 'Записано';
+              },
+              child: Text('Товар $index'),
+            ),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      await voice.setDataEntry(true);
+      await mic.event('final', 'черри 1 кг', 1);
+      await mic.event('final', 'верни', 2);
+      await mic.event('final', 'вернуть', 3); // boundary after previous
+      await mic.event('final', 'далее', 4);
+      await mic.event('final', 'помидор 2 кг', 5);
+      expect(actions, isEmpty);
+      gate.complete();
+      for (var i = 0; i < 9; i++) {
+        await tester.pump();
+      }
+      expect(actions, ['черри 1 кг@1', 'previous', 'next', 'помидор 2 кг@1']);
+      expect(index, 1);
+      expect(find.text('Товар 1'), findsOneWidget);
+      expect(voice.report, contains('данных принято 2'));
+      expect(voice.report, isNot(contains('помидор')));
+      await voice.stop();
+    },
+  );
+
+  testWidgets(
+    'previous aliases work on repeated ordinary finals with boundary and replay protection',
+    (tester) async {
+      var index = 2;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, change) => VoiceTarget(
+              actions: {
+                Command.previous: index > 0
+                    ? () => change(() => index--)
+                    : null,
+              },
+              child: Text('Товар $index'),
+            ),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      await mic.event('final', 'верни', 1);
+      await mic.event('final', 'верни', 1);
+      await mic.event('final', 'верните', 2);
+      await mic.event('final', 'вернуть', 3);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+      expect(index, 0);
+      expect(find.text('Товар 0'), findsOneWidget);
+      await voice.stop();
+    },
+  );
+
   testWidgets(
     'distinct identical finals advance successive items, replay does not',
     (tester) async {

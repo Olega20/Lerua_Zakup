@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -95,6 +96,97 @@ void main() {
       expect(voice.continuousNavigation, isFalse);
     },
   );
+
+  testWidgets(
+    'continuous previous only commits exact standalone aliases and never pops',
+    (tester) async {
+      var index = 2;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, change) => VoiceTarget(
+              actions: {
+                Command.previous: index > 0
+                    ? () => change(() => index--)
+                    : null,
+              },
+              child: Text('Товар $index'),
+            ),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      await voice.setContinuousNavigation(true);
+      final casual = words([('вернуть', 0.1, 0.5), ('товар', 0.6, 1.0)]);
+      await mic.event('partial_nav', casual, 0);
+      await mic.event('partial_nav', casual, 0);
+      await mic.event('commit_nav', casual, 1);
+      await mic.event('final', 'вернуть товар', 1);
+      await tester.pump();
+      expect(index, 2);
+      final first = words([('верни', 2.0, 2.4)]);
+      await mic.event('partial_nav', first, 0);
+      await mic.event('partial_nav', first, 0);
+      await tester.pump();
+      expect(index, 2);
+      await mic.event('commit_nav', first, 2);
+      await mic.event('final', 'верни', 2);
+      await tester.pumpAndSettle();
+      expect(index, 1);
+      final second = words([('верните', 3.0, 3.4)]);
+      await mic.event('commit_nav', second, 3);
+      await mic.event('final', 'верните', 3);
+      await tester.pumpAndSettle();
+      expect(index, 0);
+      await mic.event('commit_nav', words([('вернуть', 4, 4.4)]), 4);
+      await mic.event('final', 'вернуть', 4);
+      await tester.pumpAndSettle();
+      expect(index, 0);
+      await voice.stop();
+    },
+  );
+
+  testWidgets('ambiguous previous plus back speech never pops a screen', (
+    tester,
+  ) async {
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        navigatorObservers: [VoiceRoutes()],
+        home: const Scaffold(body: Text('Главная')),
+      ),
+    );
+    nav.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('Товар')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mic = MockVoice();
+    await mic.start();
+    await voice.setContinuousNavigation(true);
+    final tentative = words([('назад', 1.4, 1.8)]);
+    await mic.event('partial_nav', tentative, 0);
+    await mic.event('partial_nav', tentative, 0);
+    await mic.event('settled_nav', tentative, 0);
+    await tester.pumpAndSettle();
+    expect(find.text('Товар'), findsOneWidget);
+    final mixed = words([('верни', 1, 1.3), ('назад', 1.4, 1.8)]);
+    await mic.event('partial_nav', mixed, 0);
+    await mic.event('partial_nav', mixed, 0);
+    await mic.event('commit_nav', mixed, 1);
+    await mic.event('final', 'верни назад', 1);
+    await tester.pumpAndSettle();
+    expect(find.text('Товар'), findsOneWidget);
+    final back = words([('назад', 2, 2.4)]);
+    await mic.event('commit_nav', back, 2);
+    await mic.event('final', 'назад', 2);
+    await tester.pumpAndSettle();
+    expect(find.text('Главная'), findsOneWidget);
+    await voice.stop();
+  });
 
   testWidgets(
     'a settled full-context standalone next is fast but never repeats at final',
@@ -214,6 +306,46 @@ void main() {
       await mic.event('final', 'да', 2);
       await tester.pumpAndSettle();
       expect(approved, {42, 43});
+    },
+  );
+
+  testWidgets(
+    'manual context cancels queued continuous item navigation on same route',
+    (tester) async {
+      final gate = Completer<void>();
+      var moves = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VoiceTarget(
+            actions: {
+              Command.next: () async {
+                if (moves == 0) await gate.future;
+                moves++;
+              },
+            },
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      await voice.setContinuousNavigation(true);
+      final two = words([('далее', 1, 1.3), ('далее', 1.4, 1.8)]);
+      await mic.event('commit_nav', two, 1);
+      await mic.event('final', 'далее далее', 1);
+      await tester.pump();
+      expect(moves, 0);
+      voice.resetContext();
+      gate.complete();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+      expect(moves, 1);
+      await mic.event('commit_nav', words([('далее', 3, 3.4)]), 2);
+      await mic.event('final', 'далее', 2);
+      await tester.pumpAndSettle();
+      expect(moves, 2);
+      await voice.stop();
     },
   );
 

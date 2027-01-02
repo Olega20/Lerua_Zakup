@@ -1355,26 +1355,33 @@ class _ProductSequenceScreenState extends State<ProductSequenceScreen> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: index == 0 || saving
-                        ? null
-                        : () => moveTo(index - 1),
-                    child: const Text('Назад'),
+            child: VoiceTarget(
+              actions: {
+                Command.previous: index > 0 && !saving
+                    ? () => moveTo(index - 1)
+                    : null,
+              },
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: index == 0 || saving
+                          ? null
+                          : () => moveTo(index - 1),
+                      child: const Text('Назад'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: VoiceNextButton(
-                    disabled: saving,
-                    last: index == widget.items.length - 1,
-                    next: () => moveTo(index + 1),
-                    child: const Text('Далее'),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: VoiceNextButton(
+                      disabled: saving,
+                      last: index == widget.items.length - 1,
+                      next: () => moveTo(index + 1),
+                      child: const Text('Далее'),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

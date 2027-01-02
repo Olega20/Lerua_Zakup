@@ -90,6 +90,17 @@ class _ContinuousScanner {
     words.sort((a, b) => a.start.compareTo(b.start));
     final candidates = <_NavCandidate>[];
     const openers = {'открыть', 'открой', 'откройте'};
+    const previousAliases = {'вернуть', 'верни', 'верните'};
+    // «Вернуть товар» is ordinary speech, not a navigation instruction.
+    // Accept previous only in a committed, standalone previous-word phrase
+    // (one or repeated aliases); never act on an unfinished partial.
+    final mentionsPrevious = words.any(
+      (word) => previousAliases.contains(word.text),
+    );
+    final exactPrevious =
+        committed &&
+        words.isNotEmpty &&
+        words.every((word) => previousAliases.contains(word.text));
     for (var i = 0; i < words.length; i++) {
       final word = words[i];
       if ((i > 0 && words[i - 1].text == 'не') ||
@@ -120,6 +131,7 @@ class _ContinuousScanner {
           command = parseCommand('${word.text} ${next.text}');
           if (command != null &&
               command != Command.next &&
+              command != Command.previous &&
               command != Command.back) {
             end = next.end;
             i++;
@@ -129,7 +141,13 @@ class _ContinuousScanner {
         }
       } else if (word.text == 'далее') {
         command = Command.next;
-      } else if (word.text == 'назад' || (committed && word.text == 'наза')) {
+      } else if (exactPrevious && previousAliases.contains(word.text)) {
+        command = Command.previous;
+      } else if (committed &&
+          !mentionsPrevious &&
+          (word.text == 'назад' || word.text == 'наза')) {
+        // A tentative «назад» may be corrected to «верни назад» in the
+        // final hypothesis. Route exits are committed-word actions only.
         command = Command.back;
       } else if (word.text == 'склад' || word.text == 'склады') {
         if (i > 0 && openers.contains(words[i - 1].text)) continue;
@@ -140,9 +158,7 @@ class _ContinuousScanner {
       }
     }
 
-    if (settled &&
-        (words.length != 1 ||
-            (words.single.text != 'далее' && words.single.text != 'назад'))) {
+    if (settled && (words.length != 1 || (words.single.text != 'далее'))) {
       return const _NavBatch([], []);
     }
     final fresh = <_NavCandidate>[];
@@ -153,9 +169,8 @@ class _ContinuousScanner {
           // and an independently detected pause. Tail guesses do not qualify.
           (settled &&
               words.length == 1 &&
-              (words.single.text == 'далее' || words.single.text == 'назад') &&
-              (candidate.command == Command.next ||
-                  candidate.command == Command.back)) ||
+              words.single.text == 'далее' &&
+              candidate.command == Command.next) ||
           _previous.any(
             (old) => old.sameAction(candidate) && old.sameOccurrence(candidate),
           );

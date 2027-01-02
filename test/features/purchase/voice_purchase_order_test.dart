@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lerua_zakup/core/storage/app_database.dart';
 import 'package:lerua_zakup/core/voice.dart';
@@ -144,6 +146,7 @@ void main() {
             for (final (name, uom) in [
               ('Помидоры черри', 'кг'),
               ('Помидор', 'кг'),
+              ('Базилик', 'кг'),
             ]) {
               final p = await db.insert('products', {
                 'moysklad_id': name,
@@ -275,6 +278,156 @@ void main() {
           reason: 'Explicit base unit survives reopening the draft with a favorite package.',
         );
         expect(rows['Помидоры черри']!['custom_unit_id_snapshot'], isNull);
+
+        // A real local transaction can delay the first accepted spoken edit.
+        // Subsequent independent final events must not vanish just because
+        // the first edit is still saving (nor add quantities on corrections).
+        Future<void> whileLocked(Future<void> Function() work) async {
+          late Completer<void> release;
+          late Future<void> blocker;
+          await tester.runAsync(() async {
+            final locked = Completer<void>();
+            release = Completer<void>();
+            final db = await database.database;
+            blocker = database.runTransaction(db, (txn) async {
+              locked.complete();
+              await release.future;
+            });
+            await locked.future;
+          });
+          try {
+            await work();
+          } finally {
+            await tester.runAsync(() async {
+              release.complete();
+              await blocker;
+            });
+          }
+        }
+
+        await whileLocked(() async {
+          await tester.runAsync(() => mic.event('final', 'черри 8 кг', 7));
+          await tester.pump();
+          await tester.runAsync(() => mic.event('final', 'помидор 5 кг', 8));
+          await tester.runAsync(() => mic.event('final', 'помидор 6 кг', 9));
+        });
+        await wait();
+        rows = await snapshot();
+        expect(rows['Помидоры черри']!['quantity'], 8);
+        expect(
+          rows['Помидор']!['quantity'],
+          6,
+          reason: 'Independent later finals must be processed in order, even while saving.',
+        );
+        expect(
+          tester
+              .widget<QuantityKeyboard>(find.byType(QuantityKeyboard))
+              .controller
+              .text,
+          '6',
+        );
+
+        await tester.pump(const Duration(seconds: 2));
+        await tester.runAsync(() => mic.event('final', 'помидор 6 кг', 10));
+        await wait();
+        expect(
+          await snapshot(),
+          rows,
+          reason: 'Separate identical finals replace, not add.',
+        );
+        await tester.runAsync(() => mic.event('final', '9 кг', 11));
+        await wait();
+        rows = await snapshot();
+        expect(
+          rows['Помидор']!['quantity'],
+          9,
+          reason: 'Quantity-only final targets the last selected row.',
+        );
+        expect(rows['Помидоры черри']!['quantity'], 8);
+        expect(
+          tester
+              .widget<QuantityKeyboard>(find.byType(QuantityKeyboard))
+              .controller
+              .text,
+          '9',
+        );
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).focusNode?.hasFocus,
+          isTrue,
+          reason: 'Active item quantity stays focused after repeated speech.',
+        );
+
+        // Spoken previous is not route back. Move from last to first, stay
+        // inside the same draft at both boundaries, and preserve quantities.
+        await tester.runAsync(() => mic.event('final', 'черри 8 кг', 12));
+        await wait();
+        expect(find.text('3 из 3'), findsOneWidget);
+        final beforePrevious = (await snapshot()).map(
+          (key, value) => MapEntry(key, value['quantity']),
+        );
+        await tester.runAsync(() => mic.event('final', 'далее', 13));
+        await wait();
+        expect(find.text('3 из 3'), findsOneWidget);
+        await tester.runAsync(() => mic.event('final', 'верни', 14));
+        await wait();
+        expect(find.text('2 из 3'), findsOneWidget);
+        await tester.runAsync(() => mic.event('final', 'верни', 15));
+        await wait();
+        expect(find.text('1 из 3'), findsOneWidget);
+        final beforeBoundary = await snapshot();
+        await tester.runAsync(() => mic.event('final', 'вернуть', 16));
+        await wait();
+        expect(find.text('1 из 3'), findsOneWidget);
+        expect(
+          await snapshot(),
+          beforeBoundary,
+          reason: 'Previous on first row must not save any line.',
+        );
+        expect(
+          (await snapshot()).map(
+            (key, value) => MapEntry(key, value['quantity']),
+          ),
+          beforePrevious,
+        );
+        await voice.setDataEntry(false);
+        await tester.runAsync(() => mic.event('final', 'далее', 17));
+        await wait();
+        expect(find.text('2 из 3'), findsOneWidget);
+        await tester.runAsync(() => mic.event('final', 'верните', 18));
+        await wait();
+        expect(find.text('1 из 3'), findsOneWidget);
+        expect(
+          (await snapshot()).map(
+            (key, value) => MapEntry(key, value['quantity']),
+          ),
+          beforePrevious,
+        );
+        await voice.setDataEntry(true);
+        rows = await snapshot();
+        await whileLocked(() async {
+          await tester.runAsync(() => mic.event('final', 'черри 44 кг', 19));
+          await tester.pump();
+          await tester.runAsync(() => mic.event('final', 'помидор 55 кг', 20));
+          // The same boundary used when the user touches the app or leaves
+          // this context must cancel queued work and the uncommitted write.
+          voice.resetContext();
+        });
+        await wait();
+        expect(
+          await snapshot(),
+          rows,
+          reason: 'Obsolete queued finals must not write after a user context change.',
+        );
+        await tester.runAsync(() => mic.event('final', 'помидор 10 кг', 21));
+        await wait();
+        rows = await snapshot();
+        expect(
+          rows['Помидор']!['quantity'],
+          10,
+          reason: 'New independent final works after cancellation.',
+        );
+        expect(rows['Помидоры черри']!['quantity'], 8);
+
         await tester.runAsync(() async {
           final db = await database.database;
           final record = (await db.query(
@@ -291,7 +444,7 @@ void main() {
             whereArgs: [id],
           );
         });
-        await tester.runAsync(() => mic.event('final', 'черри 9 кг', 7));
+        await tester.runAsync(() => mic.event('final', 'черри 9 кг', 22));
         await wait();
         expect(await snapshot(), rows);
         await voice.stop();

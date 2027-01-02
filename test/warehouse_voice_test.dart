@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:lerua_zakup/features/business_operations/presentation/operation_scope_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -82,7 +84,7 @@ void main() {
   for (final (label, first, second, resultExpected) in [
     (
       'combined',
-      'Склад 2 F выбрать все места хранения',
+      'Склад 2 F, выбрать все места хранения',
       null,
       {
         37: {3, 5},
@@ -105,6 +107,31 @@ void main() {
       },
     ),
     ('ambiguous select', 'Выбрать', null, null),
+    ('all only ambiguous', 'Все места хранения', null, null),
+    (
+      'manual all single',
+      'Выбрать все места хранения',
+      null,
+      {
+        37: {3, 5},
+      },
+    ),
+    (
+      'combined plain',
+      'Склад 2Ф, все места хранения',
+      null,
+      {
+        37: {3, 5},
+      },
+    ),
+    (
+      'renamed warehouse',
+      'Склад Новое имя восемь дэ, все места хранения',
+      null,
+      {
+        37: {3, 5},
+      },
+    ),
     ('ambiguous', 'Склад 2Ф или 2К2 выбрать все места хранения', null, null),
     ('negated', 'Склад 2Ф не выбрать все места хранения', null, null),
     ('ordinary speech', 'Вчера выбрал все места хранения', null, null),
@@ -123,7 +150,12 @@ void main() {
                 onPressed: () async {
                   result = await OperationScopePicker.showLoaded(
                     context,
-                    rows.take(2).toList(),
+                    label == 'renamed warehouse'
+                        ? [
+                            {'id': 37, 'name': 'Новое имя 8Д'},
+                            rows[1],
+                          ]
+                        : rows.take(2).toList(),
                     {
                       37: [
                         {'id': 3, 'name': 'A'},
@@ -133,7 +165,11 @@ void main() {
                         {'id': 4, 'name': 'C'},
                       ],
                     },
-                    label == 'manual select'
+                    label == 'manual all single'
+                        ? {
+                            37: {3},
+                          }
+                        : label == 'manual select'
                         ? {
                             37: {3, 5},
                           }
@@ -169,6 +205,150 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets(
+    'separate explicit all is immediate without waiting for audio question',
+    (tester) async {
+      final mic = MockVoice();
+      await mic.start();
+      final question = Completer<bool>();
+      var calls = 0;
+      mic.messenger.setMockMethodCallHandler(VoiceController.channel, (
+        call,
+      ) async {
+        if (call.method == 'context') {
+          final args = call.arguments as List;
+          mic.revision = args[2] as int;
+        }
+        if (call.method == 'question') {
+          calls++;
+          return question.future;
+        }
+        return null;
+      });
+      Map<int, Set<int>>? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [VoiceRoutes()],
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  result = await OperationScopePicker.showLoaded(
+                    context,
+                    rows.take(2).toList(),
+                    {
+                      37: [
+                        {'id': 3, 'name': 'A'},
+                        {'id': 5, 'name': 'B'},
+                      ],
+                      12: [
+                        {'id': 4, 'name': 'C'},
+                      ],
+                    },
+                    {
+                      37: {3, 5},
+                      12: {4},
+                    },
+                    null,
+                  );
+                },
+                child: const Text('open explicit'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open explicit'));
+      await tester.pumpAndSettle();
+      await mic.event('final', 'Склад 2 F', 1);
+      await tester.pump();
+      expect(result, isNull);
+      await mic.event('final', 'Выбрать все места хранения', 2);
+      await tester.pumpAndSettle();
+      question.complete(true);
+      await tester.pump();
+      expect(calls, 0);
+      expect(result, {
+        37: {3, 5},
+      });
+    },
+  );
+
+  testWidgets(
+    'explicit all arriving while locations load is preserved only for that selected warehouse',
+    (tester) async {
+      final mic = MockVoice();
+      await mic.start();
+      final select = Completer<bool>();
+      Set<int>? selected, approved;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [VoiceRoutes()],
+          home: Scaffold(
+            appBar: AppBar(
+              title: WarehouseTitle(
+                title: 'Склад',
+                rows: rows,
+                select: (ids) {
+                  selected = ids;
+                  return select.future;
+                },
+                confirm: (ids) => approved = ids,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await mic.event('final', 'Склад 2Ф', 1);
+      await tester.pump();
+      expect(selected, {37});
+      await mic.event('final', 'Все места хранения', 2);
+      await tester.pump();
+      expect(approved, isNull);
+      select.complete(true);
+      await tester.pumpAndSettle();
+      expect(approved, {37});
+    },
+  );
+
+  testWidgets(
+    'a different warehouse command invalidates pending all-location confirmation',
+    (tester) async {
+      final mic = MockVoice();
+      await mic.start();
+      final load = Completer<bool>();
+      Set<int>? approved;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [VoiceRoutes()],
+          home: Scaffold(
+            appBar: AppBar(
+              title: WarehouseTitle(
+                title: 'Склад',
+                rows: rows,
+                select: (_) => load.future,
+                confirm: (ids) => approved = ids,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await mic.event('final', 'Склад 2Ф', 1);
+      await tester.pump();
+      await mic.event('final', 'Все места хранения', 2);
+      await mic.event('final', 'Склад 2К2', 3);
+      await tester.pump();
+      load.complete(true);
+      await tester.pumpAndSettle();
+      await mic.event('final', 'Все места хранения', 4);
+      await tester.pump();
+      expect(approved, isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   test('short digits with separated Latin letters resolve only one real dynamic warehouse', () {
     final catalog = <Map<String, Object?>>[
@@ -239,6 +419,7 @@ void main() {
                   builder: (_) => AlertDialog(
                     title: WarehouseTitle(
                       title: 'Склады',
+                      playQuestion: true,
                       rows: rows,
                       multiple: true,
                       select: (ids) {

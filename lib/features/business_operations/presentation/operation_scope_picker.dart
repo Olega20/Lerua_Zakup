@@ -133,6 +133,15 @@ class OperationScopePicker {
               finish(dialogContext);
               return true;
             },
+            confirmCurrent: () {
+              if (selected.length != 1) return false;
+              final id = selected.keys.single;
+              final locations = locationsByWarehouse[id];
+              if (locations == null || locations.isEmpty) return false;
+              selected[id] = locations.map((row) => row['id'] as int).toSet();
+              finish(dialogContext);
+              return true;
+            },
             confirm: (ids) {
               for (final id in ids) {
                 selected[id] = locationsByWarehouse[id]!

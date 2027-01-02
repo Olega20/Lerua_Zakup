@@ -16,6 +16,7 @@ enum Command {
   transfer,
   inventory,
   next,
+  previous,
   calendar,
   settings,
   otherActions,
@@ -71,6 +72,9 @@ final _commands = {
   'наза': Command.back,
   'вернуться назад': Command.back,
   'далее': Command.next,
+  'вернуть': Command.previous,
+  'верни': Command.previous,
+  'верните': Command.previous,
   for (final section in _sections.entries)
     for (final noun in section.value)
       for (final prefix in ['', 'открой ', 'открыть ', 'откройте '])
@@ -167,7 +171,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         if (target == null) return;
         final data = flow.data!;
         _cancelWorkflow();
-        unawaited(_dispatchData(target, data));
+        _queueData(target, data);
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -183,7 +187,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         .firstOrNull
         ?.key;
     if (command == null) return false;
-    if (_dataBusy || _workflow != null) {
+    if (_dataBusy || _exactPending != 0 || _workflow != null) {
       result = 'Дождитесь предыдущей команды';
       notifyListeners();
       return true;
@@ -227,45 +231,63 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
-  Future<void> _dispatchData(_VoiceTargetState target, String raw) async {
-    if (_dataBusy ||
-        _exactPending != 0 ||
-        target.busy ||
-        !target.widget.dataReady) {
-      result = 'Дождитесь сохранения или загрузки';
-      notifyListeners();
-      return;
-    }
-    final id = _id, context = generation, route = _routeEpoch;
-    bool valid() =>
-        dataEntryEnabled &&
-        !continuousNavigation &&
-        !modeChanging &&
-        enabled &&
-        ready &&
-        _id == id &&
-        generation == context &&
-        _routeEpoch == route &&
-        _current(target) &&
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    if (!valid()) return;
-    _dataBusy = true;
+  // Every distinct final is an independent local instruction. Use the same
+  // ordered lane for data and item navigation; a previous save may finish
+  // before the widget publishes its next ready state, so wait one frame.
+  bool _queueData(_VoiceTargetState target, String raw) {
+    if (!dataEntryEnabled || continuousNavigation || modeChanging) return false;
     _dataFeedback = true;
-    try {
-      final feedback = await target.widget.onData!(raw, valid);
-      if (valid()) {
-        _dataFeedback = true;
-        result = feedback ?? 'Не распознаны товар, количество или единица';
-        notifyListeners();
-      }
-    } catch (_) {
-      if (valid()) {
-        result = 'Не удалось сохранить голосовой ввод';
-        notifyListeners();
-      }
-    } finally {
-      _dataBusy = false;
+    if (raw.length > 500 ||
+        (_exactPending == 0 && !target.widget.dataReady) ||
+        _exactPending >= 12) {
+      dataRejected++;
+      result = _exactPending >= 12
+          ? 'Очередь заполнена, повторите фразу после обработки'
+          : 'Дождитесь загрузки или сохранения и повторите';
+      notifyListeners();
+      return false;
     }
+    dataQueued++;
+    if (_exactPending > 0) {
+      result = 'В очереди: ${_exactPending + 1}';
+      notifyListeners();
+    }
+    _enqueueItemWork(target, 1, (valid) async {
+      bool stillValid() =>
+          valid() && dataEntryEnabled && !continuousNavigation && !modeChanging;
+      if (!stillValid()) return;
+      if (!target.widget.dataReady ||
+          target.busy ||
+          target.widget.onData == null) {
+        dataRejected++;
+        _dataFeedback = true;
+        result = 'Ввод здесь недоступен. Повторите после загрузки';
+        notifyListeners();
+        return;
+      }
+      _dataBusy = true;
+      _dataFeedback = true;
+      try {
+        final feedback = await target.widget.onData!(raw, stillValid);
+        if (stillValid()) {
+          dataHandled++;
+          _dataFeedback = true;
+          result = feedback ?? 'Не распознаны товар, количество или единица';
+          notifyListeners();
+        }
+      } catch (_) {
+        if (stillValid()) {
+          dataRejected++;
+          _dataFeedback = true;
+          result = 'Не удалось сохранить голосовой ввод';
+          notifyListeners();
+        }
+      } finally {
+        _dataBusy = false;
+      }
+      if (stillValid()) await WidgetsBinding.instance.endOfFrame;
+    });
+    return true;
   }
 
   bool _continuousRoutingReady = false;
@@ -276,13 +298,15 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
   Set<Command> _continuousCommitCommands = {};
   bool _continuousCommitWarehouse = false;
   Future<void> _continuousQueue = Future<void>.value();
-  Future<void> _exactQueue = Future<void>.value();
+  Future<void>? _exactQueue;
   int _exactEpoch = 0, _exactPending = 0;
 
   void _resetExact() {
     _exactEpoch++;
     _exactPending = 0;
-    _exactQueue = Future<void>.value();
+    // Do not discard the active future: a new context may queue work only
+    // after an old transaction has finished or rolled back. All old waiting
+    // jobs fail their captured epoch/generation checks and skip their writes.
   }
 
   void _resetContinuous({bool disable = true}) {
@@ -418,17 +442,27 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
           );
     }
     final epoch = _continuousEpoch;
+    final session = _id, route = _routeEpoch, context = generation;
+    bool valid() =>
+        _continuousActive(epoch) &&
+        _id == session &&
+        _routeEpoch == route &&
+        generation == context;
     for (final candidate in batch.fresh) {
       _continuousQueue = _continuousQueue
           .then((_) async {
-            if (!_continuousActive(epoch)) return;
-            await _runContinuous(candidate);
+            if (!valid()) return;
+            await _runContinuous(candidate, valid);
           })
           .catchError((Object _) {});
     }
   }
 
-  Future<void> _runContinuous(_NavCandidate candidate) async {
+  Future<void> _runContinuous(
+    _NavCandidate candidate,
+    bool Function() valid,
+  ) async {
+    if (!valid()) return;
     final command = candidate.command;
     if (command == Command.back) {
       final nav = navigation;
@@ -442,6 +476,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     for (final target in _targets.toList().reversed) {
+      if (!valid()) return;
       if (!target.mounted ||
           ModalRoute.of(target.context)?.isCurrent != true ||
           !TickerMode.valuesOf(target.context).enabled)
@@ -455,8 +490,12 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
           return;
         }
       } else if (command != null && await target.runContinuous(command)) {
+        if (!valid()) return;
         result = 'Непрерывно: принято';
         notifyListeners();
+        if (command == Command.next || command == Command.previous) {
+          await WidgetsBinding.instance.endOfFrame;
+        }
         return;
       }
     }
@@ -465,6 +504,9 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
   String? error;
   String stage = 'Запрос разрешений', phrase = '', result = '', signal = '';
   int maxPeak = 0, finals = 0;
+  int nativeFinals = 0, staleFinals = 0, replayedFinals = 0;
+  int partialEvents = 0, eouEvents = 0;
+  int dataQueued = 0, dataHandled = 0, dataRejected = 0;
   int? lastLatencyMs, _timingSeq, _pendingLatency;
   int? lastEndpointMs,
       lastBacklogMs,
@@ -477,7 +519,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
       : 'Конец слова → финал ≈ $lastLatencyMs мс'
             '${lastEndpointMs == null ? '' : ' · по PCM $lastEndpointMs мс · обработка/очередь $lastBacklogMs мс'}';
   String get report =>
-      'Леруа 85 · $stage · $signal · пик $maxPeak · финалов $finals · ${_dataFeedback ? 'Ввод данных' : result}${latencyLabel.isEmpty ? '' : ' · $latencyLabel'}';
+      'Леруа 86 · $stage · $signal · пик $maxPeak · partial $partialEvents · EOU $eouEvents · финалов $finals/$nativeFinals · устарело $staleFinals · повторы $replayedFinals · в очереди $_exactPending · данных принято $dataQueued, обработано $dataHandled, отказов $dataRejected · ${_dataFeedback ? 'Ввод данных' : result}${latencyLabel.isEmpty ? '' : ' · $latencyLabel'}';
   void update(String value) {
     stage = value;
     notifyListeners();
@@ -487,7 +529,8 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     stage = 'Запрос разрешений';
     phrase = result = signal = '';
     _dataFeedback = false;
-    maxPeak = finals = 0;
+    maxPeak = finals = nativeFinals = staleFinals = replayedFinals = 0;
+    dataQueued = dataHandled = dataRejected = partialEvents = eouEvents = 0;
     lastLatencyMs = _timingSeq = _pendingLatency = null;
     lastEndpointMs = lastBacklogMs = _detailSeq = _pendingEndpoint =
         _pendingBacklog = null;
@@ -505,6 +548,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     generation++;
     _cancelWorkflow();
     _resetExact();
+    _continuousScanner.contextChanged();
     cancelPrompt();
     _publishBias(_bias, boundary: true);
   }
@@ -619,60 +663,78 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     await channel.invokeMethod<void>('stop');
   }
 
-  // The model can combine several separately spoken standalone «далее»
-  // into one final if its end-of-utterance head waited. Exact next commands
-  // can also arrive while a draft is saving; serialize a bounded queue on
-  // that same live route and reevaluate the current row after every action.
-  bool _queueExactNext(int count) {
-    final session = _id;
-    final routeEpoch = _routeEpoch;
-    final contextGeneration = generation;
-    final epoch = _exactEpoch;
+  // The lane stays serialized even across context resets. A spoken
+  // product/quantity may arrive while another local transaction is in flight.
+  // Jobs capture the exact route/session and cannot execute on another draft.
+  void _enqueueItemWork(
+    _VoiceTargetState target,
+    int count,
+    Future<void> Function(bool Function()) work,
+  ) {
+    final session = _id, routeEpoch = _routeEpoch;
+    final contextGeneration = generation, epoch = _exactEpoch;
+    bool valid() =>
+        enabled &&
+        ready &&
+        !continuousNavigation &&
+        !modeChanging &&
+        _id == session &&
+        _exactEpoch == epoch &&
+        _routeEpoch == routeEpoch &&
+        generation == contextGeneration &&
+        _current(target) &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    final previous = _exactQueue;
+    _exactPending += count;
+    Future<void> run() async {
+      if (valid()) await work(valid);
+    }
+
+    final future = previous == null ? run() : previous.then((_) => run());
+    late final Future<void> tracked;
+    tracked = future.catchError((Object _) {}).whenComplete(() {
+      if (_exactEpoch == epoch) {
+        _exactPending -= count;
+        if (enabled && _id == session) notifyListeners();
+      }
+      if (identical(_exactQueue, tracked)) _exactQueue = null;
+    });
+    _exactQueue = tracked;
+  }
+
+  bool _queueExactItem(Command command, int count) {
     final target = _targets
         .toList()
         .reversed
         .where(
           (target) =>
-              target.mounted &&
-              target.widget.actions.containsKey(Command.next) &&
-              ModalRoute.of(target.context)?.isCurrent == true &&
-              TickerMode.valuesOf(target.context).enabled,
+              _current(target) && target.widget.actions.containsKey(command),
         )
         .firstOrNull;
+    final limit = dataEntryEnabled ? 12 : 6;
     if (target == null ||
-        _exactPending + count > 6 ||
-        (_exactPending == 0 && target.widget.actions[Command.next] == null)) {
+        _exactPending + count > limit ||
+        (_exactPending == 0 && target.widget.actions[command] == null)) {
       return false;
     }
-    bool valid() =>
-        enabled &&
-        ready &&
-        !continuousNavigation &&
-        _id == session &&
-        _exactEpoch == epoch &&
-        _routeEpoch == routeEpoch &&
-        generation == contextGeneration &&
-        target.mounted &&
-        ModalRoute.of(target.context)?.isCurrent == true &&
-        TickerMode.valuesOf(target.context).enabled &&
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    final immediate = _exactPending == 0;
-    _exactPending += count;
-    Future<void> run() async {
+    _enqueueItemWork(target, count, (valid) async {
       for (var i = 0; i < count; i++) {
-        if (!valid() || !await target.runContinuous(Command.next)) return;
         if (!valid()) return;
+        if (!await target.runContinuous(command)) {
+          if (valid()) {
+            _dataFeedback = false;
+            result = 'Недоступно на экране';
+            notifyListeners();
+          }
+          return;
+        }
+        if (!valid()) return;
+        _dataFeedback = false;
         result = 'Принято';
         notifyListeners();
-        // Wait for the new item/last-row controls, even across adjacent
-        // native finals. This cannot accidentally call the finish button.
+        // Re-evaluate the exact item's current button after its save/render.
         await WidgetsBinding.instance.endOfFrame;
       }
-    }
-
-    final future = immediate ? run() : _exactQueue.then((_) => run());
-    _exactQueue = future.catchError((Object _) {}).whenComplete(() {
-      if (_exactEpoch == epoch) _exactPending -= count;
     });
     return true;
   }
@@ -680,6 +742,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _event(MethodCall call) async {
     final args = call.arguments as List;
     if (!enabled || args[0] != _id) return;
+    if (call.method == 'final') nativeFinals++;
     // Native attaches the exact recognition-context revision. Old native
     // events queued before a route/touch/opt-in boundary cannot affect a new
     // draft. Data entry fails closed without this revision.
@@ -690,8 +753,13 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
           'commit_nav',
         }.contains(call.method) &&
         ((args.length >= 4 && args[3] != _contextRevision) ||
-            (dataEntryEnabled && args.length < 4)))
+            (dataEntryEnabled && args.length < 4))) {
+      if (call.method == 'final') {
+        staleFinals++;
+        update('RU · устаревшая фраза отклонена');
+      }
       return;
+    }
     switch (call.method) {
       case 'loading':
         update('Доступ есть · загрузка RU');
@@ -703,6 +771,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         signal = 'PCM ${(args[1] as int) ~/ 10} с · $level/32768';
         notifyListeners();
       case 'partial':
+        partialEvents++;
         update('RU · есть речь');
       case 'partial_nav':
         _processContinuous(
@@ -724,8 +793,10 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
           seq: args[1] as int,
         );
       case 'eou':
+        eouEvents++;
         update('RU · пауза');
       case 'stale':
+        staleFinals++;
         update('Фраза до возврата · повторите');
       case 'ready':
         stage = 'RU · запись включена';
@@ -773,7 +844,12 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         }
       case 'final':
         final seq = args[1] as int;
-        if (!ready || seq <= _sequence) return;
+        if (!ready) return;
+        if (seq <= _sequence) {
+          replayedFinals++;
+          notifyListeners();
+          return;
+        }
         _sequence = seq;
         if (WidgetsBinding.instance.lifecycleState !=
             AppLifecycleState.resumed) {
@@ -811,14 +887,19 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         if (command == null) {
           if (dataEntryEnabled && _startWorkflow(phrase)) return;
           final words = finalWords;
-          if (!continuousNavigation &&
-              _continuousCommitSeq != seq &&
-              RegExp(r'^далее(?: далее){1,5}$').hasMatch(words)) {
-            if (!_queueExactNext(words.split(' ').length)) {
-              result = 'Недоступно на экране';
-              notifyListeners();
+          if (!continuousNavigation && _continuousCommitSeq != seq) {
+            final tokens = words.split(' ');
+            if (tokens.length >= 2 && tokens.length <= 6) {
+              final first = parseCommand(tokens.first);
+              if ((first == Command.next || first == Command.previous) &&
+                  tokens.every((token) => parseCommand(token) == first)) {
+                if (!_queueExactItem(first!, tokens.length)) {
+                  result = 'Недоступно на экране';
+                  notifyListeners();
+                }
+                return;
+              }
             }
-            return;
           }
           for (final target in _targets.toList().reversed) {
             if (target.mounted &&
@@ -838,11 +919,24 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
                   (target) => _current(target) && target.widget.onData != null,
                 )
                 .firstOrNull;
-            if (target != null) unawaited(_dispatchData(target, phrase));
+            if (target != null) _queueData(target, phrase);
           }
           return;
         }
-        if (dataEntryEnabled && _dataBusy && command != Command.back) {
+        if ((command == Command.next || command == Command.previous) &&
+            !continuousNavigation) {
+          result = 'Недоступно на экране';
+          if (!_queueExactItem(command, 1)) {
+            notifyListeners();
+          } else if (_exactPending > 1) {
+            result = 'В очереди: $_exactPending';
+            notifyListeners();
+          }
+          return;
+        }
+        if (dataEntryEnabled &&
+            (_dataBusy || _exactPending != 0) &&
+            command != Command.back) {
           result = 'Дождитесь сохранения';
           notifyListeners();
           return;
@@ -851,6 +945,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         // next is a distinct command even when callbacks arrive close together.
         // Leave the previous navigation guard for actions changing the route.
         if (command != Command.next &&
+            command != Command.previous &&
             command == _last &&
             _elapsed.elapsedMilliseconds < 1200) {
           return;
@@ -860,10 +955,6 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         _elapsed
           ..reset()
           ..start();
-        if (command == Command.next && !continuousNavigation) {
-          if (!_queueExactNext(1)) notifyListeners();
-          return;
-        }
         if (command == Command.back) {
           resetContext();
           final nav = navigation;
@@ -1049,7 +1140,7 @@ class _VoiceBannerState extends State<VoiceBanner> {
                       key: const ValueKey('voice-data-entry-toggle'),
                       title: const Text('Голосовой ввод данных (тест)'),
                       subtitle: const Text(
-                        'Товары и количества только в локальный черновик, после полной фразы.',
+                        'Диктуйте фразы подряд. Только локальный черновик, после полной фразы.',
                       ),
                       value: voice.dataEntryEnabled,
                       onChanged: voice.ready && !voice.modeChanging

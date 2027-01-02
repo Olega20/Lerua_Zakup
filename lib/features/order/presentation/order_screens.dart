@@ -821,6 +821,19 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
     await _persistCurrent();
   }
 
+  Future<void> _voicePrevious() async {
+    // Voice events can arrive again before the widget's next build. Check
+    // the live index so a stale action cannot persist the first item.
+    if (!mounted ||
+        index == 0 ||
+        saving ||
+        leaving ||
+        listMode ||
+        widget.isCompletedRecord)
+      return;
+    await _move(-1);
+  }
+
   Future<void> _move(int delta) async {
     try {
       await saveQueue;
@@ -1261,7 +1274,16 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       ),
     );
     return VoiceTarget(
-      actions: const {},
+      actions: {
+        Command.previous:
+            index > 0 &&
+                !saving &&
+                !leaving &&
+                !listMode &&
+                !widget.isCompletedRecord
+            ? _voicePrevious
+            : null,
+      },
       dataCommand: Command.order,
       dataReady: !saving && !leaving && !widget.isCompletedRecord,
       onData: _voiceData,
