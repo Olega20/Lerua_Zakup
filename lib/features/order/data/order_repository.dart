@@ -41,7 +41,25 @@ class OrderRepository {
 
   Future<int> createDraft({
     required Map<int, Set<int>> selectedLocationsByWarehouse,
+  }) => _createDraft(selectedLocationsByWarehouse);
+
+  /// Local draft creation from an explicitly opted-in compound voice command.
+  Future<int> createVoiceDraft({
+    required Map<int, Set<int>> selectedLocationsByWarehouse,
+    required bool Function() stillValid,
+  }) => _createDraft(selectedLocationsByWarehouse, stillValid: stillValid);
+
+  Future<int> _createDraft(
+    Map<int, Set<int>> selectedLocationsByWarehouse, {
+    bool Function()? stillValid,
   }) async {
+    void guard() {
+      if (stillValid?.call() == false) {
+        throw StateError('Голосовой ввод отменён.');
+      }
+    }
+
+    guard();
     try {
       final db = await _db;
       final nowDate = DateTime.now();
@@ -62,6 +80,7 @@ class OrderRepository {
         throw StateError('Выберите хотя бы одно место хранения.');
       }
       return await database.runTransaction(db, (txn) async {
+        guard();
         final existingDrafts = await txn.query(
           'business_operations',
           columns: ['id'],
@@ -100,6 +119,7 @@ class OrderRepository {
           );
         }
 
+        guard();
         final operationId = await txn.insert('business_operations', {
           'operation_uid': operationUid,
           'operation_type': 'order',
@@ -114,6 +134,7 @@ class OrderRepository {
           'updated_at': now,
         });
         for (final product in products) {
+          guard();
           await txn.insert('business_operation_lines', {
             'operation_id': operationId,
             'product_id': product['id'],
@@ -129,6 +150,7 @@ class OrderRepository {
             'supplier_name_snapshot': product['supplier_name'],
           });
         }
+        guard();
         return operationId;
       });
     } catch (error) {

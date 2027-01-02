@@ -66,7 +66,7 @@ class VoiceService : Service() {
             input = VoiceInput(this, { bridge.foregroundSince }, { bridge.bias }, { bridge.continuous }) { event, seq, text ->
                 if (session == id) {
                     when (event) {
-                        "loading", "loaded", "meter", "partial", "partial_nav", "commit_nav", "eou", "stale", "ready", "timing", "final" -> client?.get()?.emit(event, id, seq, text)
+                        "loading", "loaded", "meter", "partial", "partial_nav", "settled_nav", "commit_nav", "eou", "stale", "ready", "timing", "timing_detail", "final" -> client?.get()?.emit(event, id, seq, text)
                         else -> finish(event)
                     }
                 }

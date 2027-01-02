@@ -262,14 +262,118 @@ final _allLocationsSuffix = RegExp(
   r'(?:^| )(?:выбрать |выбери |выберите )?все места хранения$',
 );
 
+final _newOperationStart = RegExp(
+  r'^(новая закупка|новую закупку|новый заказ|новое перемещение|новая инвентаризация|новая инвента|новую инвентаризацию)(?=$|[\s,;:.])',
+  caseSensitive: false,
+);
+
+class _DraftWorkflow {
+  _DraftWorkflow(
+    this.command,
+    this.tail,
+    this.session,
+    this.generation,
+    this.expectedEpoch,
+  );
+  final Command command;
+  final String tail;
+  final int session, generation;
+  int expectedEpoch, stage = 0;
+  String? data;
+  bool get valid =>
+      voice.enabled &&
+      voice.ready &&
+      voice.dataEntryEnabled &&
+      voice._id == session &&
+      voice.generation == generation &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+}
+
 class VoiceRequest {
-  VoiceRequest(this.text) : generation = voice.generation;
+  VoiceRequest(this.text) : generation = voice.generation, _workflow = null;
+  VoiceRequest._compound(this.text, this._workflow)
+    : generation = voice.generation;
+  final _DraftWorkflow? _workflow;
   final int generation;
   final String text;
+  bool autoSelectedScope = false;
+  bool get autoScopeStillValid {
+    final flow = _workflow;
+    return autoSelectedScope &&
+        flow != null &&
+        flow.valid &&
+        identical(voice._workflow, flow) &&
+        flow.stage == 2 &&
+        voice._routeEpoch + 1 == flow.expectedEpoch;
+  }
+
+  bool get isCompound => _workflow != null;
   bool get valid =>
       voice.ready &&
       generation == voice.generation &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  /// The single exact warehouse and a completely parsed data tail are required
+  /// to bypass the picker. Otherwise its usual manual/voice setup remains.
+  Map<int, Set<int>>? compoundScope(
+    List<Map<String, Object?>> warehouses,
+    Map<int, List<Map<String, Object?>>> locations,
+    List<String> units,
+  ) {
+    final flow = _workflow;
+    if (flow == null ||
+        !identical(voice._workflow, flow) ||
+        !flow.valid ||
+        flow.stage != 1 ||
+        voice._routeEpoch != flow.expectedEpoch ||
+        (flow.command != Command.purchase && flow.command != Command.order))
+      return null;
+    final prefix = RegExp(
+      r'^(?:выбрать |выбери |выберите )?склады?\s+',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (prefix == null) {
+      voice._cancelWorkflow();
+      return null;
+    }
+    final tail = text.substring(prefix.end).trim();
+    final candidates = <(int, String)>[];
+    for (final boundary in RegExp(r'[\s,;]+').allMatches(tail)) {
+      final name = tail.substring(0, boundary.start);
+      final ids = resolveWarehouses(name, warehouses);
+      if (ids == null || ids.length != 1) continue;
+      var data = tail.substring(boundary.end).trim();
+      data = data.replaceFirst(
+        RegExp(
+          r'^(?:выбрать |выбери |выберите )?все места хранения[\s,;]+',
+          caseSensitive: false,
+        ),
+        '',
+      );
+      if (data.isEmpty || parseVoiceLines(data, unitNames: units) == null)
+        continue;
+      final id = ids.single;
+      if (locations[id]?.isNotEmpty == true) candidates.add((id, data));
+    }
+    final unique = candidates.toSet();
+    if (unique.length != 1) {
+      voice._cancelWorkflow();
+      return null;
+    }
+    final (id, data) = unique.single;
+    autoSelectedScope = true;
+    flow.data = data;
+    flow.stage = 2;
+    flow.expectedEpoch++;
+    voice.result = 'Склад выбран · все места хранения';
+    voice.update(voice.stage);
+    return {id: locations[id]!.map((row) => row['id'] as int).toSet()};
+  }
+
+  void cancelCompound() {
+    if (_workflow != null && identical(voice._workflow, _workflow))
+      voice._cancelWorkflow();
+  }
 }
 
 class VoiceRoutes extends NavigatorObserver {
@@ -280,8 +384,9 @@ class VoiceRoutes extends NavigatorObserver {
     voice._resetExact();
     voice.cancelPrompt();
     voice._continuousScreenChanged();
-    voice._publishBias('');
+    voice._publishBias('', boundary: true);
     voice._scheduleBias();
+    voice._scheduleWorkflow();
   }
 }
 
@@ -468,6 +573,8 @@ class WarehouseStart extends StatelessWidget {
   @override
   Widget build(BuildContext context) => VoiceTarget(
     actions: const {},
+    startCommand: newAction,
+    onStart: open == null ? null : (request) => open!(request),
     onWords: (words) {
       if (open == null) return false;
       if (_newOperationLabels[newAction]?.contains(words) == true) {

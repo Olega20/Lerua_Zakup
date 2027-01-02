@@ -1,5 +1,6 @@
 import '../../../core/search/prefix_search.dart';
 import '../../../core/voice.dart';
+import '../../../core/voice_data.dart';
 
 import 'dart:async';
 
@@ -1012,6 +1013,118 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     if (mounted) setState(() => saveError = null);
   }
 
+  // Voice writes only local count values. Never finish, reopen, or sync a session.
+  Future<String?> _voiceData(String text, bool Function() stillValid) async {
+    if (!editable || busy || !mounted || !stillValid()) {
+      return 'Откройте черновик инвентаризации.';
+    }
+    final rows = lines
+        .map(
+          (row) => <String, Object?>{
+            ...row,
+            'warehouse_name_snapshot': session?['warehouse_name_snapshot'],
+            'storage_location_name_snapshot': row['storage_location_name'],
+          },
+        )
+        .toList();
+    final parsed = parseVoiceLines(
+      text,
+      unitNames: rows
+          .map((row) => row['uom_name_snapshot']?.toString() ?? '')
+          .where((unit) => unit.isNotEmpty)
+          .toList(),
+    );
+    if (parsed == null || parsed.isEmpty)
+      return 'Назовите товар, количество и единицу.';
+    final values = <(int, double, String, String)>[];
+    final seen = <int>{};
+    for (final input in parsed) {
+      final candidates = matchVoiceRows(
+        input.product.trim().isEmpty && current != null
+            ? VoiceLineInput(
+                product: current!['product_name_snapshot'].toString(),
+                quantity: input.quantity,
+                unit: input.unit,
+                warehouse: input.warehouse,
+                location: input.location,
+                supplier: input.supplier,
+              )
+            : input,
+        input.product.trim().isEmpty && current != null
+            ? rows.where((row) => row['id'] == current!['id']).toList()
+            : rows,
+      );
+      if (candidates.length != 1) {
+        return candidates.isEmpty
+            ? 'Товар «${input.product}» не найден в этой инвентаризации.'
+            : 'Уточните товар: ${candidates.take(4).map((row) => row['product_name_snapshot']).join(', ')}.';
+      }
+      final row = candidates.single;
+      final unit = row['uom_name_snapshot']?.toString() ?? '';
+      if (unit.isEmpty ||
+          (input.unit != null &&
+              normalizeVoiceUnit(input.unit!) != normalizeVoiceUnit(unit))) {
+        return 'Для «${row['product_name_snapshot']}» используется $unit.';
+      }
+      final id = row['id'] as int;
+      if (!seen.add(id))
+        return 'Повтор товара «${row['product_name_snapshot']}». Уточните количество.';
+      if (!input.quantity.isFinite || input.quantity < 0)
+        return 'Некорректное количество.';
+      values.add((
+        id,
+        input.quantity,
+        row['product_name_snapshot'].toString(),
+        unit,
+      ));
+    }
+    if (!stillValid()) return 'Команда отменена.';
+    setState(() => actionBusy = true);
+    try {
+      await _saveQueue;
+      if (!mounted || !editable || !stillValid()) return 'Команда отменена.';
+      await widget.repository.saveVoiceInventoryCounts(
+        sessionId: widget.sessionId,
+        values: values
+            .map(
+              (value) => (lineId: value.$1, quantity: value.$2, unit: value.$4),
+            )
+            .toList(),
+        stillValid: () => mounted && editable && stillValid(),
+      );
+      if (mounted) {
+        final lastId = values.last.$1;
+        setState(() {
+          for (final value in values) {
+            final rowIndex = lines.indexWhere((row) => row['id'] == value.$1);
+            if (rowIndex < 0) continue;
+            lines[rowIndex] = {
+              ...lines[rowIndex],
+              'actual_quantity': value.$2,
+              'include_in_inventory': 1,
+            };
+            // Do not discard an unrelated, manually entered value whose save failed.
+            if (index == rowIndex) saveError = null;
+            if (value.$1 == lastId && saveError == null) index = rowIndex;
+          }
+          if (saveError == null &&
+              listMode &&
+              !visibleLineIndices.contains(index))
+            listSearchController.clear();
+        });
+        if (saveError == null) {
+          _showCurrentValue();
+          if (listMode) _anchorCurrentListRow();
+        }
+      }
+      return 'Учтено: ${values.map((v) => '${v.$3} ${_formatQuantity(v.$2)} ${v.$4}').join('; ')}.';
+    } catch (_) {
+      return 'Не удалось сохранить инвентаризацию. Проверьте черновик.';
+    } finally {
+      if (mounted) setState(() => actionBusy = false);
+    }
+  }
+
   Future<void> _draftAction(Future<void> Function() action) async {
     if (!editable || busy) return;
     setState(() => actionBusy = true);
@@ -1285,7 +1398,7 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
     final inlineBaseUnit = fieldUnit.isNotEmpty && fieldUnit.length <= 6;
     final expected = line['expected_stock'];
     final visible = listMode ? visibleLineIndices : const <int>[];
-    return PopScope(
+    final editor = PopScope(
       canPop: allowPop || !editable && !busy,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !busy && editable) _exitDraft();
@@ -1550,6 +1663,13 @@ class _InventorySessionScreenState extends State<InventorySessionScreen> {
           ],
         ),
       ),
+    );
+    return VoiceTarget(
+      actions: const {},
+      dataCommand: Command.inventory,
+      dataReady: editable && !busy,
+      onData: _voiceData,
+      child: editor,
     );
   }
 }

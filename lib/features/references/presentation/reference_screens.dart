@@ -1,3 +1,4 @@
+import '../../../core/voice.dart';
 import '../../../core/search/prefix_search.dart';
 
 import 'dart:async';
@@ -213,14 +214,30 @@ class _ActionListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-      child: AppMenuItem(
-        icon: icon,
-        title: title,
-        subtitle: subtitle,
-        fontSize: fontSize,
-        onTap: onTap,
+    final command = switch (title) {
+      'Актуальные товары МойСклад' => Command.catalog,
+      'Товары в минусе' => Command.negativeStock,
+      'Склады и места хранения' => Command.warehouses,
+      'Организации и способы оплаты' => Command.organizations,
+      'Поставщики' => Command.suppliers,
+      'Товары и поставщики (Excel)' => Command.supplierLinks,
+      'Резервные копии и экспорт' => Command.backup,
+      'Журнал склада' => Command.warehouseLog,
+      'Журнал операций' => Command.operationLog,
+      'Менеджер API' => Command.apiManager,
+      _ => null,
+    };
+    return VoiceTarget(
+      actions: {if (command != null) command: onTap},
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+        child: AppMenuItem(
+          icon: icon,
+          title: title,
+          subtitle: subtitle,
+          fontSize: fontSize,
+          onTap: onTap,
+        ),
       ),
     );
   }

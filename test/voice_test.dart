@@ -93,6 +93,163 @@ void main() {
     },
   );
   testWidgets(
+    'delayed continuous acknowledgement cannot enable both speech modes',
+    (tester) async {
+      final mic = MockVoice();
+      await mic.start();
+      final pending = Completer<bool>();
+      mic.messenger.setMockMethodCallHandler(VoiceController.channel, (
+        call,
+      ) async {
+        if (call.method == 'continuous') return pending.future;
+        return null;
+      });
+      final changing = voice.setContinuousNavigation(true);
+      await tester.pump();
+      expect(voice.modeChanging, isTrue);
+      await voice.setDataEntry(true);
+      pending.complete(true);
+      await changing;
+      expect(voice.continuousNavigation, isTrue);
+      expect(voice.dataEntryEnabled, isFalse);
+      await voice.stop();
+    },
+  );
+
+  testWidgets(
+    'stale final recognition revision cannot enter another route or cross opt-in',
+    (tester) async {
+      final nav = GlobalKey<NavigatorState>();
+      int writesA = 0, writesB = 0;
+      Widget target(bool second) => VoiceTarget(
+        actions: const {},
+        dataReady: true,
+        onData: (_, valid) async {
+          if (valid()) {
+            if (second)
+              writesB++;
+            else
+              writesA++;
+          }
+          return 'Записано';
+        },
+        child: const SizedBox(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: nav,
+          navigatorObservers: [VoiceRoutes()],
+          home: target(false),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      final beforeOptIn = mic.revision;
+      await voice.setDataEntry(true);
+      await tester.pump();
+      await mic.event('final', 'товар 1 кг', 1, beforeOptIn);
+      expect(writesA, 0);
+      final old = mic.revision;
+      nav.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => target(true)),
+      );
+      await tester.pumpAndSettle();
+      expect(mic.revision, greaterThan(old));
+      await mic.event('final', 'товар 2 кг', 2, old);
+      expect(writesB, 0);
+      await mic.event('final', 'товар 2 кг', 3);
+      await tester.pump();
+      expect(writesB, 1);
+      await voice.stop();
+    },
+  );
+  testWidgets(
+    'ready and foreground resynchronize context after rejected boundary',
+    (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VoiceTarget(
+            actions: {Command.next: () => calls++},
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start(ready: false);
+      var nativeRevision = 0;
+      var accept = false;
+      mic.messenger.setMockMethodCallHandler(VoiceController.channel, (
+        call,
+      ) async {
+        if (call.method == 'context' && accept)
+          nativeRevision = (call.arguments as List)[2] as int;
+        return null;
+      });
+      voice.resetContext();
+      await tester.pump();
+      expect(nativeRevision, 0);
+      accept = true;
+      await mic.event('ready');
+      await tester.pump();
+      expect(nativeRevision, greaterThan(0));
+      await mic.event('final', 'далее', 1, nativeRevision);
+      await tester.pump();
+      expect(calls, 1);
+      final old = nativeRevision;
+      accept = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(nativeRevision, old);
+      accept = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(nativeRevision, greaterThan(old));
+      await mic.event('final', 'далее', 2, old);
+      await tester.pump();
+      expect(calls, 1);
+      await mic.event('final', 'далее', 3, nativeRevision);
+      await tester.pump();
+      expect(calls, 2);
+      await voice.stop();
+    },
+  );
+  testWidgets(
+    'draft data mode stops microphone and rejects late background data',
+    (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VoiceTarget(
+            actions: const {},
+            dataReady: true,
+            onData: (_, valid) async {
+              if (valid()) calls++;
+              return 'Записано: приватный товар 25 кг';
+            },
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      await voice.setDataEntry(true);
+      await mic.event('final', 'товар 25 кг', 1);
+      await tester.pump();
+      expect(calls, 1);
+      expect(voice.report, contains('Ввод данных'));
+      expect(voice.report, isNot(contains('приватный')));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(voice.enabled, isFalse);
+      expect(voice.dataEntryEnabled, isFalse);
+      await mic.event('final', 'товар 20 кг', 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(calls, 1);
+    },
+  );
+  testWidgets(
     'background speech never navigates, even on resume or a late callback',
     (tester) async {
       int calls = 0;

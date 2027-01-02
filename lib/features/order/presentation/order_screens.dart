@@ -9,6 +9,7 @@ import '../../../core/widgets/custom_units.dart';
 
 import '../data/order_repository.dart';
 import '../../business_operations/domain/operation_unit.dart';
+import '../../business_operations/domain/voice_draft_entry.dart';
 import '../../business_operations/presentation/operation_scope_picker.dart';
 
 import '../../references/data/reference_data_repository.dart';
@@ -78,10 +79,27 @@ class _OrderHomeScreenState extends State<OrderHomeScreen> {
         database: widget.repository.database,
       );
       if (selection == null || !mounted) return;
-      final id = await widget.repository.createDraft(
-        selectedLocationsByWarehouse: selection,
-      );
+      final compound = request?.autoSelectedScope == true;
+      bool valid() =>
+          mounted &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          (request?.autoScopeStillValid ?? false);
+      if (compound && !valid()) return;
+      final id = compound
+          ? await widget.repository.createVoiceDraft(
+              selectedLocationsByWarehouse: selection,
+              stillValid: valid,
+            )
+          : await widget.repository.createDraft(
+              selectedLocationsByWarehouse: selection,
+            );
       if (!mounted) return;
+      if (compound && !valid()) {
+        // If cancellation arrives during SQLite commit, leave an empty local
+        // draft available for review; do not navigate or apply its data.
+        await load();
+        return;
+      }
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
@@ -440,7 +458,8 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
             savedUnitId,
             unitsRepository.unitById,
           );
-        } else if (line['product_id'] is int) {
+        } else if (line['product_id'] is int &&
+            line['use_base_unit_snapshot'] != 1) {
           unit = await unitsRepository.favoriteForProduct(
             line['product_id'] as int,
           );
@@ -452,8 +471,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         line['_resolved_custom_unit'] = unit;
         line['_resolved_factor'] =
             (unit?['base_quantity'] as num?)?.toDouble() ?? 1.0;
-        line['_use_base_unit'] =
-            widget.isCompletedRecord && line['use_base_unit_snapshot'] == 1;
+        line['_use_base_unit'] = line['use_base_unit_snapshot'] == 1;
         preparedRows.add(line);
       }
       if (!mounted) return;
@@ -523,6 +541,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
       selectedConversionFactor = nextFactor;
       line['_resolved_custom_unit'] = unit;
       line['_resolved_factor'] = nextFactor;
+      line['_use_base_unit'] = false;
       useBaseUnit = false;
       quantityController.text = displayQuantity == null || displayQuantity <= 0
           ? ''
@@ -629,6 +648,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
   }
 
   void quantityChanged(int lineId, String value) {
+    if (saving || leaving) return;
     final raw = value.trim().replaceAll(',', '.');
     final quantity = double.tryParse(raw);
     if (raw.isEmpty || quantity == null || !quantity.isFinite || quantity < 0) {
@@ -685,6 +705,69 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
             );
           }
         });
+  }
+
+  Future<String?> _voiceData(String words, bool Function() stillValid) async {
+    if (!mounted ||
+        loading ||
+        saving ||
+        leaving ||
+        widget.isCompletedRecord ||
+        lines.isEmpty ||
+        !stillValid())
+      return null;
+
+    setState(() => saving = true);
+    final operation = saveQueue.then((_) async {
+      if (!mounted || leaving || !stillValid()) return null;
+      final originalLine = current?['id'] as int?;
+      final updates = await applyVoiceDraftEntries(
+        database: widget.repository.database,
+        operationId: widget.operationId,
+        operationType: 'order',
+        text: words,
+        rows: lines.map(Map<String, Object?>.from).toList(),
+        currentLineId: originalLine,
+        stillValid: () => mounted && !leaving && stillValid(),
+      );
+      if (!mounted) return null;
+      // The transaction has committed. Reflect those same snapshots even if
+      // the session ended just after commit, so leaving never persists stale
+      // controller values over the saved quantity.
+      final mayNavigate = stillValid() && !leaving;
+      setState(() {
+        for (final update in updates) {
+          final rowIndex = lines.indexWhere((r) => r['id'] == update.lineId);
+          if (rowIndex >= 0) {
+            lines[rowIndex] = {...lines[rowIndex], ...update.visibleValues};
+          }
+        }
+        if (mayNavigate) {
+          final lastIndex = lines.indexWhere(
+            (r) => r['id'] == updates.last.lineId,
+          );
+          if (lastIndex >= 0) index = lastIndex;
+        }
+      });
+      if (mayNavigate || updates.any((u) => u.lineId == current?['id'])) {
+        await _showCurrentValue();
+        if (listMode && mayNavigate) _listAnchor.reveal(index, lines.length);
+      }
+      return 'Записано: ${updates.map((u) => u.label).join('; ')}';
+    });
+    saveQueue = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    try {
+      return await operation;
+    } on VoiceDraftRejection catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'Не удалось подтвердить голосовой ввод. Проверьте черновик.';
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
   }
 
   Future<void> _persistCurrent() async {
@@ -911,7 +994,7 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
         : selectedCustomUnit?['name'] ??
               line['display_uom_name_snapshot'] ??
               line['uom_name_snapshot'];
-    return PopScope(
+    final screen = PopScope(
       canPop: allowPop,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) unawaited(leave());
@@ -1176,6 +1259,13 @@ class _OrderDraftScreenState extends State<OrderDraftScreen> {
           ],
         ),
       ),
+    );
+    return VoiceTarget(
+      actions: const {},
+      dataCommand: Command.order,
+      dataReady: !saving && !leaving && !widget.isCompletedRecord,
+      onData: _voiceData,
+      child: screen,
     );
   }
 }

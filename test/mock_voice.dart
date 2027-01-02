@@ -7,7 +7,7 @@ import 'package:lerua_zakup/core/voice.dart';
 class MockVoice {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  int id = -1;
+  int id = -1, revision = 0;
   final bias = <String>[];
   Future<void> start({
     bool ready = true,
@@ -18,11 +18,17 @@ class MockVoice {
       AppLifecycleState.resumed,
     );
     messenger.setMockMethodCallHandler(VoiceController.channel, (call) async {
-      if (call.method == 'context')
-        bias.add((call.arguments as List)[1] as String);
+      if (call.method == 'context') {
+        final args = call.arguments as List;
+        bias.add(args[1] as String);
+        if (args.length > 2) revision = args[2] as int;
+      }
       if (call.method == 'question') return play;
       if (call.method == 'continuous') return true;
-      if (call.method == 'start') id = call.arguments as int;
+      if (call.method == 'start') {
+        id = call.arguments as int;
+        revision = 0;
+      }
       return null;
     });
     addTearDown(() async {
@@ -33,11 +39,16 @@ class MockVoice {
     if (ready) await event('ready');
   }
 
-  Future<void> event(String type, [String phrase = '', int seq = 1]) async {
+  Future<void> event(
+    String type, [
+    String phrase = '',
+    int seq = 1,
+    int? contextRevision,
+  ]) async {
     await messenger.handlePlatformMessage(
       VoiceController.channel.name,
       const StandardMethodCodec().encodeMethodCall(
-        MethodCall(type, [id, seq, phrase]),
+        MethodCall(type, [id, seq, phrase, contextRevision ?? revision]),
       ),
       null,
     );

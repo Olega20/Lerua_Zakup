@@ -1,0 +1,5 @@
+# Contextual voice entry (+85)
+- Opt-in final recognition mode, separate from experimental continuous navigation. Don't apply partial hypotheses or actions in background.
+- Exact new-operation labels route through existing screens. Single-warehouse compound purchase/order can select all active locations when explicit named warehouse uniquely resolves and remaining item grammar is valid; then bind data to the newly opened draft only. Ambiguous choices fall back to manual selection. Cancel pending routing on touch, lifecycle changes, timeout or unrelated route.
+- Data adapters match locally scoped rows, exact units/factors, quantities and optional qualifiers; validate complete batch before guarded local transaction. No send, conduct, deletes, or guessed conversion. Inventory/transfer use existing manual/voice setup and safe local draft entry.
+- Test parser, actual route and SQLite quantities, replay, mismatch, cancellation; regression, analyze; increment candidate version and checkpoint isolated commit. No CI or publication.

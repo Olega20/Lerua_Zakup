@@ -1,4 +1,5 @@
 import '../../../core/voice.dart';
+import '../../../core/voice_data.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -471,6 +472,10 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
   bool loading = true;
   Object? loadError;
   bool saving = false;
+  bool voiceWriting = false;
+  int _manualPending = 0;
+  int _viewRevision = 0;
+  bool _unitLoading = false;
   bool leaving = false;
   bool allowPop = false;
   bool listMode = false;
@@ -528,7 +533,10 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
 
   int _referenceRevision = 0;
 
-  Future<void> _openProductCard(Map<String, Object?> line) async {
+  Future<void> _openProductCard(Map<String, Object?> line) =>
+      _manualAction(() => _openProductCardImpl(line));
+
+  Future<void> _openProductCardImpl(Map<String, Object?> line) async {
     final references = widget.referenceRepository;
     final productId = line['product_id'];
     if (references == null || productId is! int) return;
@@ -635,7 +643,10 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     return 'Учётный остаток: ${stock == null ? '—' : '${_stockValue(stock)} ${line['uom_name_snapshot'] ?? ''}'}';
   }
 
-  Future<void> _chooseSourceWarehouse(int lineIndex) async {
+  Future<void> _chooseSourceWarehouse(int lineIndex) =>
+      _manualAction(() => _chooseSourceWarehouseImpl(lineIndex));
+
+  Future<void> _chooseSourceWarehouseImpl(int lineIndex) async {
     final line = lines[lineIndex];
     final destinationId = _destinationWarehouseId;
     final choices = sourceWarehouses
@@ -725,9 +736,21 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     }
   }
 
+  Future<void> _manualAction(Future<void> Function() action) async {
+    if (voiceWriting || saving || leaving || _manualPending > 0) return;
+    setState(() => _manualPending++);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _manualPending--);
+    }
+  }
+
   Future<void> _showCurrentValue() async {
     final line = current;
     if (line == null) return;
+    final revision = ++_viewRevision;
+    _unitLoading = true;
     final productId = line['product_id'] as int?;
     Map<String, Object?>? unit;
     final savedUnitId = line['custom_unit_id_snapshot'] as int?;
@@ -749,16 +772,18 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
       if (snapshotFactor != null)
         unit = {...unit, 'base_quantity': snapshotFactor};
     } else {
-      if (productId != null) {
+      if (productId != null && line['display_uom_name_snapshot'] == null) {
         unit = await customUnitsRepository.favoriteForProduct(productId);
       }
     }
-    if (!mounted) return;
+    if (!mounted || revision != _viewRevision || current?['id'] != line['id'])
+      return;
     final factor = (unit?['base_quantity'] as num?)?.toDouble() ?? 1;
     final rawDisplay =
         (line['display_quantity'] as num?)?.toDouble() ??
         ((line['quantity'] as num?)?.toDouble() ?? 0) / factor;
     setState(() {
+      _unitLoading = false;
       selectedCustomUnit = unit;
       selectedConversionFactor = factor;
       quantityController.text = rawDisplay <= 0
@@ -770,7 +795,11 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     });
   }
 
-  Future<void> _changeSelectedUnit(Map<String, Object?>? unit) async {
+  Future<void> _changeSelectedUnit(Map<String, Object?>? unit) =>
+      _manualAction(() => _changeSelectedUnitImpl(unit));
+
+  Future<void> _changeSelectedUnitImpl(Map<String, Object?>? unit) async {
+    if (voiceWriting) return;
     await saveQueue;
     final raw = quantityController.text.trim().replaceAll(',', '.');
     final entered = double.tryParse(raw);
@@ -819,6 +848,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
   }
 
   void quantityChanged(int lineId, String value) {
+    if (voiceWriting || _manualPending > 0 || _unitLoading) return;
     final raw = value.trim().replaceAll(',', '.');
     final quantity = double.tryParse(raw);
     if (raw.isEmpty || quantity == null || !quantity.isFinite || quantity < 0) {
@@ -866,6 +896,170 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
         });
   }
 
+  bool get _voiceDraftReady =>
+      !widget.isCompletedRecord &&
+      operation?['business_status'] == 'draft' &&
+      !loading &&
+      !saving &&
+      !leaving &&
+      !voiceWriting &&
+      _manualPending == 0 &&
+      !_unitLoading;
+
+  Future<String?> _voiceData(String text, bool Function() stillValid) async {
+    final destination = _destinationWarehouseId;
+    if (!_voiceDraftReady || destination == null || !stillValid())
+      return 'Откройте черновик перемещения и выберите склад назначения.';
+    setState(() => voiceWriting = true);
+    bool active() => mounted && !saving && !leaving && stillValid();
+    try {
+      await saveQueue;
+      if (!active()) return 'Команда отменена.';
+      final units = <int, List<Map<String, Object?>>>{};
+      for (final unit in await widget.repository.voiceDraftUnits(
+        widget.operationId,
+      )) {
+        units.putIfAbsent(unit['product_id'] as int, () => []).add(unit);
+      }
+      if (!active()) return 'Команда отменена.';
+      final names = <String>{
+        ...lines.map((row) => row['uom_name_snapshot']?.toString() ?? ''),
+        ...units.values
+            .expand((rows) => rows)
+            .map((row) => row['name']?.toString() ?? ''),
+      }..remove('');
+      final parsed = parseVoiceLines(text, unitNames: names.toList());
+      if (parsed == null || parsed.isEmpty)
+        return 'Назовите товар, количество и единицу.';
+      final seen = <int>{};
+      final values =
+          <
+            ({
+              int lineId,
+              int sourceWarehouseId,
+              double quantity,
+              double displayQuantity,
+              String displayUomName,
+              int? customUnitId,
+              double conversionFactor,
+            })
+          >[];
+      final descriptions = <String>[];
+      for (final input in parsed) {
+        final candidates = matchVoiceRows(
+          input.product.trim().isEmpty && current != null
+              ? VoiceLineInput(
+                  product: current!['product_name_snapshot'].toString(),
+                  quantity: input.quantity,
+                  unit: input.unit,
+                  warehouse: input.warehouse,
+                  location: input.location,
+                  supplier: input.supplier,
+                )
+              : input,
+          input.product.trim().isEmpty && current != null ? [current!] : lines,
+        );
+        if (candidates.length != 1)
+          return candidates.isEmpty
+              ? 'Товар «${input.product}» не найден в перемещении.'
+              : 'Уточните товар: ${candidates.take(4).map((row) => row['product_name_snapshot']).join(', ')}.';
+        final row = candidates.single;
+        final id = row['id'] as int;
+        if (!seen.add(id))
+          return 'Повтор товара «${row['product_name_snapshot']}». Уточните количество.';
+        final source = row['warehouse_id'] as int?;
+        if (source == null ||
+            source == destination ||
+            !sourceWarehouses.any((w) => w['id'] == source))
+          return 'Выберите склад-источник для «${row['product_name_snapshot']}».';
+        final baseName = row['uom_name_snapshot']?.toString() ?? '';
+        if (baseName.isEmpty ||
+            baseName.trim().toLowerCase() == 'не указано' ||
+            !input.quantity.isFinite ||
+            input.quantity < 0)
+          return 'Некорректное количество или единица.';
+        final desiredUnit =
+            input.unit ??
+            (input.product.trim().isEmpty
+                ? (selectedCustomUnit?['name']?.toString())
+                : null) ??
+            baseName;
+        final matches = [
+          if (normalizeVoiceUnit(desiredUnit) == normalizeVoiceUnit(baseName))
+            <String, Object?>{'name': baseName, 'base_quantity': 1},
+          ...?units[row['product_id'] as int?]?.where(
+            (unit) =>
+                normalizeVoiceUnit(unit['name'].toString()) ==
+                normalizeVoiceUnit(desiredUnit),
+          ),
+        ];
+        if (matches.length != 1)
+          return 'Уточните единицу для «${row['product_name_snapshot']}»: $baseName${(units[row['product_id'] as int?] ?? []).map((u) => ', ${u['name']}').join()}.';
+        final unit = matches.single;
+        final factor = (unit['base_quantity'] as num?)?.toDouble() ?? 0;
+        final quantity = input.quantity * factor;
+        if (!factor.isFinite || factor <= 0 || !quantity.isFinite)
+          return 'Некорректная кратность единицы.';
+        values.add((
+          lineId: id,
+          sourceWarehouseId: source,
+          quantity: quantity,
+          displayQuantity: input.quantity,
+          displayUomName: unit['name'].toString(),
+          customUnitId: unit['id'] as int?,
+          conversionFactor: factor,
+        ));
+        descriptions.add(
+          '${row['product_name_snapshot']} ${_formatQuantity(input.quantity)} ${unit['name']}',
+        );
+      }
+      if (!active()) return 'Команда отменена.';
+      await widget.repository.updateVoiceDraftQuantities(
+        operationId: widget.operationId,
+        destinationWarehouseId: destination,
+        values: values,
+        stillValid: active,
+      );
+      if (mounted) {
+        final lastId = values.last.lineId;
+        setState(() {
+          for (final value in values) {
+            final rowIndex = lines.indexWhere((r) => r['id'] == value.lineId);
+            if (rowIndex < 0) continue;
+            lines[rowIndex] = {
+              ...lines[rowIndex],
+              'quantity': value.quantity,
+              'display_quantity': value.displayQuantity,
+              'display_uom_name_snapshot': value.displayUomName,
+              'custom_unit_id_snapshot': value.customUnitId,
+              'conversion_factor_snapshot': value.conversionFactor,
+            };
+            if (value.lineId == lastId) {
+              index = rowIndex;
+              selectedCustomUnit = value.customUnitId == null
+                  ? null
+                  : {
+                      'id': value.customUnitId,
+                      'name': value.displayUomName,
+                      'base_quantity': value.conversionFactor,
+                    };
+              selectedConversionFactor = value.conversionFactor;
+              quantityController.text = value.displayQuantity <= 0
+                  ? ''
+                  : _formatQuantity(value.displayQuantity);
+            }
+          }
+        });
+        if (listMode) _listAnchor.reveal(index, lines.length);
+      }
+      return 'В черновике: ${descriptions.join('; ')}.';
+    } catch (_) {
+      return 'Не удалось сохранить черновик перемещения. Проверьте склады и единицы.';
+    } finally {
+      if (mounted) setState(() => voiceWriting = false);
+    }
+  }
+
   Future<void> _persistCurrent() async {
     final line = current;
     if (line == null) return;
@@ -909,7 +1103,10 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     await _persistCurrent();
   }
 
-  Future<void> _move(int delta) async {
+  Future<void> _move(int delta) => _manualAction(() => _moveImpl(delta));
+
+  Future<void> _moveImpl(int delta) async {
+    if (voiceWriting) return;
     try {
       await saveQueue;
       await _persistCurrent();
@@ -924,7 +1121,10 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     }
   }
 
-  Future<void> _toggleListMode() async {
+  Future<void> _toggleListMode() => _manualAction(() => _toggleListModeImpl());
+
+  Future<void> _toggleListModeImpl() async {
+    if (voiceWriting) return;
     await saveQueue;
     await _persistCurrent();
     if (!mounted) return;
@@ -937,7 +1137,11 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
     }
   }
 
-  Future<void> _selectListItem(int selected) async {
+  Future<void> _selectListItem(int selected) =>
+      _manualAction(() => _selectListItemImpl(selected));
+
+  Future<void> _selectListItemImpl(int selected) async {
+    if (voiceWriting) return;
     await saveQueue;
     await _persistCurrent();
     if (!mounted) return;
@@ -946,7 +1150,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
   }
 
   Future<void> leave() async {
-    if (leaving) return;
+    if (leaving || voiceWriting || _manualPending > 0) return;
     leaving = true;
     try {
       await persistAll();
@@ -966,7 +1170,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
   }
 
   Future<void> complete() async {
-    if (saving || leaving) return;
+    if (saving || leaving || voiceWriting || _manualPending > 0) return;
     setState(() => saving = true);
     try {
       await persistAll();
@@ -1114,7 +1318,7 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
         line['product_id'] is! int &&
         fieldUnit.isNotEmpty &&
         fieldUnit.length <= 6;
-    return PopScope(
+    final editor = PopScope(
       canPop: allowPop,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) unawaited(leave());
@@ -1339,7 +1543,12 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
               ),
             QuantityKeyboard(
               controller: quantityController,
-              enabled: !saving && !leaving,
+              enabled:
+                  !saving &&
+                  !leaving &&
+                  !voiceWriting &&
+                  !_unitLoading &&
+                  _manualPending == 0,
               onChanged: () =>
                   quantityChanged(line['id'] as int, quantityController.text),
             ),
@@ -1381,6 +1590,13 @@ class _TransferDraftScreenState extends State<TransferDraftScreen> {
           ],
         ),
       ),
+    );
+    return VoiceTarget(
+      actions: const {},
+      dataCommand: Command.transfer,
+      dataReady: _voiceDraftReady,
+      onData: _voiceData,
+      child: AbsorbPointer(absorbing: voiceWriting, child: editor),
     );
   }
 }

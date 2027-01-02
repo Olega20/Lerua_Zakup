@@ -42,6 +42,24 @@ class OperationScopePicker {
             (!initial.valid || ModalRoute.of(context)?.isCurrent != true))) {
       return null;
     }
+    if (initial?.isCompound == true) {
+      final initialRequest = initial!;
+      final units = (await db.query(
+        'custom_units',
+        columns: ['name'],
+      )).map((row) => row['name'] as String).toList();
+      if (!context.mounted ||
+          !initialRequest.valid ||
+          ModalRoute.of(context)?.isCurrent != true)
+        return null;
+      final scope = initialRequest.compoundScope(
+        warehouses,
+        locationsByWarehouse,
+        units,
+      );
+      if (scope != null) return scope;
+      initialRequest.cancelCompound();
+    }
     return showLoaded(
       context,
       warehouses,

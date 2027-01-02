@@ -1,5 +1,10 @@
 import '../../mock_voice.dart';
 
+import 'package:flutter/services.dart';
+
+import 'package:lerua_zakup/core/voice.dart';
+import 'package:lerua_zakup/core/widgets/custom_units.dart';
+
 import 'package:lerua_zakup/features/order/presentation/order_screens.dart';
 import 'package:lerua_zakup/features/transfer/presentation/transfer_screens.dart';
 import 'package:lerua_zakup/features/purchase/presentation/purchase_screens.dart';
@@ -94,6 +99,124 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+  testWidgets(
+    'compound voice purchase from home writes only local scoped draft',
+    (tester) async {
+      const connectivity = MethodChannel('lerua_zakup/connectivity');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        connectivity,
+        (_) async => null,
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          connectivity,
+          null,
+        ),
+      );
+      final database = (await tester.runAsync(() async => _testAppDatabase()))!;
+      await tester.runAsync(() async {
+        final db = await database.database;
+        final wh = await db.insert('warehouses', {
+          'moysklad_id': 'w',
+          'name': 'Линейная 2Ф',
+        });
+        final location = await db.insert('storage_locations', {
+          'warehouse_id': wh,
+          'name': 'Холодильник',
+          'created_at': 1,
+          'updated_at': 1,
+        });
+        for (final name in ['Помидоры черри', 'Помидор']) {
+          final product = await db.insert('products', {
+            'moysklad_id': name,
+            'name': name,
+            'kind': 'product',
+            'uom_name': 'кг',
+            'is_purchase': 1,
+            'relevance_status': 'relevant',
+          });
+          await db.insert('product_storage_assignments', {
+            'product_id': product,
+            'warehouse_id': wh,
+            'storage_location_id': location,
+            'assigned_at': 1,
+          });
+          if (name.endsWith('черри')) {
+            await CustomUnitsRepository(
+              database: database,
+            ).saveForProduct(productId: product, name: 'пак', baseQuantity: 4);
+          }
+        }
+      });
+      await tester.pumpWidget(
+        LeruaZakupApp(
+          appDatabase: database,
+          settingsRepository: _testRepository(),
+          calendarRepository: _EmptyCalendarRepository(),
+          appVersionOverride: '1.2.70+85',
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start();
+      Future<void> wait() async {
+        for (var i = 0; i < 30; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 35)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      await wait();
+      const command = 'Новая закупка, склад 2 F, черри 3 пака, помидор 2 кг';
+      await mic.event('final', command, 1);
+      await wait();
+      expect(
+        find.byType(PurchaseHomeScreen),
+        findsNothing,
+        reason: 'opt-in required',
+      );
+      await tester.tap(find.byIcon(Icons.expand_more).first);
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey('voice-data-entry-toggle'));
+      expect(toggle, findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(voice.dataEntryEnabled, isTrue);
+      // Collapse diagnostics before navigating to the actual editor.
+      await tester.tap(find.byIcon(Icons.expand_less).first);
+      await tester.pumpAndSettle();
+      await mic.event('partial_nav', command, 2);
+      await wait();
+      expect(find.byType(PurchaseHomeScreen), findsNothing);
+      await mic.event('final', command, 2);
+      await wait();
+      expect(find.byType(PurchaseDraftScreen), findsOneWidget);
+      final db = (await tester.runAsync(() => database.database))!;
+      final operations = (await tester.runAsync(
+        () => db.query('business_operations'),
+      ))!;
+      expect(operations, hasLength(1));
+      expect(operations.single['business_status'], 'draft');
+      final lines = (await tester.runAsync(
+        () => db.query('business_operation_lines'),
+      ))!;
+      final byName = {
+        for (final line in lines) line['product_name_snapshot']: line,
+      };
+      expect(byName['Помидоры черри']!['quantity'], 12);
+      expect(byName['Помидор']!['quantity'], 2);
+      await mic.event('final', command, 2);
+      await wait();
+      expect(
+        (await tester.runAsync(() => db.query('business_operations')))!,
+        hasLength(1),
+      );
+      await voice.stop();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(database.close);
+    },
+  );
   testWidgets('cancel confirmation leaves microphone off', (tester) async {
     await tester.pumpWidget(
       LeruaZakupApp(

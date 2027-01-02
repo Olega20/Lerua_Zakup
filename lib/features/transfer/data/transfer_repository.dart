@@ -327,6 +327,107 @@ class TransferRepository {
     }
   }
 
+  /// Only configured additional units for the current local draft, read once.
+  Future<List<Map<String, Object?>>> voiceDraftUnits(int operationId) async =>
+      (await _db).rawQuery(
+        "SELECT DISTINCT pcu.product_id, cu.id, cu.name, pcu.base_quantity FROM business_operation_lines l JOIN business_operations o ON o.id=l.operation_id JOIN product_custom_units pcu ON pcu.product_id=l.product_id JOIN custom_units cu ON cu.id=pcu.custom_unit_id WHERE o.id=? AND o.operation_type='transfer' AND o.business_status='draft'",
+        [operationId],
+      );
+
+  /// Voice changes are atomic, and limited to a draft with the exact selected
+  /// source/destination and existing unit conversion. No source or status edits.
+  Future<void> updateVoiceDraftQuantities({
+    required int operationId,
+    required int destinationWarehouseId,
+    required List<
+      ({
+        int lineId,
+        int sourceWarehouseId,
+        double quantity,
+        double displayQuantity,
+        String displayUomName,
+        int? customUnitId,
+        double conversionFactor,
+      })
+    >
+    values,
+    required bool Function() stillValid,
+  }) async {
+    final db = await _db;
+    await database.runTransaction(db, (txn) async {
+      if (!stillValid()) throw StateError('Команда отменена.');
+      final operations = await txn.query(
+        'business_operations',
+        where: "id=? AND operation_type='transfer' AND business_status='draft'",
+        whereArgs: [operationId],
+        limit: 1,
+      );
+      if (operations.isEmpty)
+        throw StateError('Изменять можно только черновик перемещения.');
+      final payload = jsonDecode(
+        operations.single['payload_json'] as String,
+      ) as Map<String, dynamic>;
+      if (payload['destination_warehouse_id'] != destinationWarehouseId)
+        throw StateError('Склад назначения изменился.');
+      final seen = <int>{};
+      for (final value in values) {
+        if (!stillValid()) throw StateError('Команда отменена.');
+        if (!seen.add(value.lineId) ||
+            !value.quantity.isFinite ||
+            value.quantity < 0 ||
+            !value.displayQuantity.isFinite ||
+            value.displayQuantity < 0 ||
+            !value.conversionFactor.isFinite ||
+            value.conversionFactor <= 0 ||
+            value.quantity != value.displayQuantity * value.conversionFactor ||
+            value.sourceWarehouseId == destinationWarehouseId)
+          throw StateError('Некорректное количество или склад.');
+        final rows = await txn.query(
+          'business_operation_lines',
+          where: 'id=? AND operation_id=? AND warehouse_id=?',
+          whereArgs: [value.lineId, operationId, value.sourceWarehouseId],
+        );
+        if (rows.length != 1)
+          throw StateError('Склад-источник или товар изменился.');
+        final row = rows.single;
+        if (value.customUnitId != null) {
+          final units = await txn.rawQuery(
+            'SELECT cu.name, pcu.base_quantity FROM product_custom_units pcu JOIN custom_units cu ON cu.id=pcu.custom_unit_id WHERE pcu.product_id=? AND pcu.custom_unit_id=?',
+            [row['product_id'], value.customUnitId],
+          );
+          if (units.length != 1 ||
+              units.single['name'] != value.displayUomName ||
+              units.single['base_quantity'] != value.conversionFactor)
+            throw StateError('Единица товара изменилась.');
+        } else if (row['uom_name_snapshot'] != value.displayUomName ||
+            value.conversionFactor != 1) {
+          throw StateError('Базовая единица товара изменилась.');
+        }
+        if (!stillValid()) throw StateError('Команда отменена.');
+        await txn.update(
+          'business_operation_lines',
+          {
+            'quantity': value.quantity,
+            'display_quantity': value.displayQuantity,
+            'display_uom_name_snapshot': value.displayUomName,
+            'custom_unit_id_snapshot': value.customUnitId,
+            'conversion_factor_snapshot': value.conversionFactor,
+          },
+          where: 'id=? AND operation_id=?',
+          whereArgs: [value.lineId, operationId],
+        );
+      }
+      if (!stillValid()) throw StateError('Команда отменена.');
+      await txn.update(
+        'business_operations',
+        {'updated_at': DateTime.now().millisecondsSinceEpoch},
+        where: 'id=?',
+        whereArgs: [operationId],
+      );
+      if (!stillValid()) throw StateError('Команда отменена.');
+    });
+  }
+
   Future<void> completeDraft(int operationId) async {
     final journal = warehouseJournal;
     if (journal != null) {

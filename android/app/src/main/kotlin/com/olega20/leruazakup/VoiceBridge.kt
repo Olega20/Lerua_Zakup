@@ -18,7 +18,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
     private var granted = false
     private var active: Int? = null
     // Immutable snapshot; the audio thread is the only TinyASR session owner.
-    data class Bias(val text: String, val since: Long)
+    data class Bias(val text: String, val since: Long, val revision: Int = 0)
     data class Continuous(val enabled: Boolean, val since: Long)
     @Volatile var continuous = Continuous(false, 0L)
         private set
@@ -28,8 +28,10 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
     @Volatile var bias = Bias("", 0L)
         private set
 
-    private fun updateBias(text: String) {
-        if (text != bias.text) bias = Bias(text, android.os.SystemClock.elapsedRealtime())
+    private fun updateBias(text: String, revision: Int = bias.revision) {
+        if (text != bias.text || revision != bias.revision) {
+            bias = Bias(text, android.os.SystemClock.elapsedRealtime(), revision)
+        }
     }
     var resumed = false
         private set
@@ -61,9 +63,10 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
                 "context" -> {
                     val args = call.arguments as? List<*>
                     val text = args?.getOrNull(1) as? String
-                    if (args?.getOrNull(0) == active && active != null && resumed &&
-                        text != null && text.length <= 1024 && !text.contains('\u0000')) {
-                        updateBias(text)
+                    val revision = args?.getOrNull(2) as? Int ?: bias.revision
+                    if (args?.getOrNull(0) == active && active != null &&
+                        text != null && text.length <= 1024 && !text.contains('\u0000') && revision >= bias.revision) {
+                        updateBias(text, revision)
                     }
                 }
                 "continuous" -> {
@@ -98,6 +101,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
         waiting = null
         granted = false
         active = id
+        updateBias("", 0)
         updateContinuous(false)
         VoiceService.owner = WeakReference(this)
         try {
@@ -188,13 +192,13 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) {
 
     fun emit(event: String, id: Int, seq: Int = 0, text: String = "") {
         if (!owns(id) || (!resumed && event !in listOf("loading", "loaded", "ready"))) return
-        channel.invokeMethod(event, listOf(id, seq, text))
+        channel.invokeMethod(event, listOf(id, seq, text, bias.revision))
     }
 
     fun end(event: String, id: Int) {
         if (active != id && waiting != id) return
         completeQuestion(false)
-        updateBias("")
+        updateBias("", 0)
         updateContinuous(false)
         active = null
         waiting = null

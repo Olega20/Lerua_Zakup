@@ -1034,6 +1034,63 @@ class ReferenceDataRepository {
         });
   }
 
+  /// Atomic local count updates from one explicitly parsed voice phrase.
+  /// A completed/syncing session, changed row, or cancelled route rolls back
+  /// the whole phrase. The operation never creates a remote document.
+  Future<void> saveVoiceInventoryCounts({
+    required int sessionId,
+    required List<({int lineId, double quantity, String unit})> values,
+    required bool Function() stillValid,
+  }) async {
+    final db = await _db;
+    await database.runTransaction(db, (txn) async {
+      if (!stillValid()) throw StateError('Команда отменена.');
+      final session = await txn.query(
+        'inventory_sessions',
+        where: "id=? AND status='draft'",
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (session.length != 1)
+        throw StateError('Изменять можно только черновик инвентаризации.');
+      final seen = <int>{};
+      for (final value in values) {
+        if (!stillValid()) throw StateError('Команда отменена.');
+        if (!seen.add(value.lineId) ||
+            !value.quantity.isFinite ||
+            value.quantity < 0)
+          throw StateError('Некорректное количество.');
+        final rows = await txn.query(
+          'inventory_lines',
+          where: 'id=? AND session_id=?',
+          whereArgs: [value.lineId, sessionId],
+        );
+        if (rows.length != 1 || rows.single['uom_name_snapshot'] != value.unit)
+          throw StateError('Товар или единица изменились.');
+        _validateInventoryQuantity(rows.single, value.quantity);
+        if (!stillValid()) throw StateError('Команда отменена.');
+        await txn.update(
+          'inventory_lines',
+          {
+            'actual_quantity': value.quantity,
+            'include_in_inventory': 1,
+            'counted_at': DateTime.now().millisecondsSinceEpoch,
+          },
+          where: 'id=? AND session_id=?',
+          whereArgs: [value.lineId, sessionId],
+        );
+      }
+      if (!stillValid()) throw StateError('Команда отменена.');
+      await txn.update(
+        'inventory_sessions',
+        {'updated_at': DateTime.now().millisecondsSinceEpoch},
+        where: 'id=?',
+        whereArgs: [sessionId],
+      );
+      if (!stillValid()) throw StateError('Команда отменена.');
+    });
+  }
+
   Future<void> saveInventoryCount(int lineId, double? quantity) async {
     if (quantity != null && (!quantity.isFinite || quantity < 0)) {
       throw ArgumentError.value(
