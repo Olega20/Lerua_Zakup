@@ -50,7 +50,15 @@ class AppDatabase {
     while (_replacementGate != null) {
       await _replacementGate!.future;
     }
-    return _pending ??= _openTracked();
+    final pending = _pending ??= _openTracked();
+    try {
+      return await pending;
+    } catch (_) {
+      // A failed open produced no database handle. Do not retain the failed
+      // future: Home can retry later and shutdown has nothing to close.
+      if (identical(_pending, pending)) _pending = null;
+      rethrow;
+    }
   }
 
   Future<sqflite.Database> _openTracked() async {

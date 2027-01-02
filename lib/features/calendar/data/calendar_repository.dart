@@ -128,6 +128,32 @@ class CalendarRepository {
     );
   }
 
+  /// Local dashboard reads actual stored dates without materializing cards or
+  /// rolling overdue requests forward. The calendar retains that behavior.
+  Future<List<Map<String, Object?>>> homeDashboardRows(DateTime date) async {
+    final db = await database.database;
+    return db.rawQuery(
+      '''
+      WITH rows AS (
+        SELECT l.id AS line_id,o.id AS operation_id,o.operation_uid,o.operation_type,
+          l.supplier_id,l.received_at,l.receipt_status,l.quantity,
+          p.purchase_price AS purchase_price_snapshot,
+          COALESCE(NULLIF(TRIM(pm.name),''),CASE WHEN o.supplier_id=l.supplier_id THEN NULLIF(TRIM(o.payment_method_name_snapshot),'') END) AS payment_method_name,
+          CASE WHEN l.received_at IS NOT NULL THEN date(l.received_at/1000,'unixepoch','localtime')
+            ELSE COALESCE(c.calendar_date,o.calendar_date,?) END AS effective_date
+        FROM business_operations o JOIN business_operation_lines l ON l.operation_id=o.id
+        LEFT JOIN business_operation_supplier_cards c ON c.operation_id=o.id AND c.supplier_id=l.supplier_id
+        LEFT JOIN products p ON p.id=l.product_id
+        LEFT JOIN suppliers s ON s.id=l.supplier_id
+        LEFT JOIN payment_methods pm ON pm.id=s.payment_method_id
+        WHERE o.business_status='completed' AND o.operation_type IN ('purchase','order') AND l.quantity>0
+      ), next_date AS (SELECT MIN(effective_date) AS day FROM rows WHERE effective_date>? AND received_at IS NULL)
+      SELECT * FROM rows WHERE effective_date=? OR effective_date=(SELECT day FROM next_date)
+    ''',
+      [_dateKey(DateTime.now()), _dateKey(date), _dateKey(date)],
+    );
+  }
+
   Future<List<Map<String, Object?>>> operationsForDate(DateTime date) {
     return _guard('Загрузка календаря', () async {
       final db = await database.database;

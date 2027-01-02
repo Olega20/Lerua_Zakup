@@ -1,3 +1,4 @@
+import '../features/home/domain/dashboard_summary.dart';
 import '../core/voice.dart';
 
 import 'dart:async';
@@ -71,6 +72,7 @@ class LeruaZakupApp extends StatefulWidget {
 class _LeruaZakupAppState extends State<LeruaZakupApp>
     with WidgetsBindingObserver {
   final _voiceRoutes = VoiceRoutes();
+  final _dashboardRoutes = RouteObserver<ModalRoute<dynamic>>();
   final AppRouter _router = AppRouter();
   final SnackbarService _snackbarService = SnackbarService();
   late final PlatformConnectivitySource _connectivitySource =
@@ -402,8 +404,12 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     }
   }
 
-  void _openCalendar(BuildContext context) {
-    Navigator.restorablePush<void>(context, _calendarRoute);
+  void _openCalendar(BuildContext context, [DateTime? selected]) {
+    Navigator.restorablePush<void>(
+      context,
+      _calendarRoute,
+      arguments: selected?.toIso8601String(),
+    );
   }
 
   void _openSettings(BuildContext context) {
@@ -415,6 +421,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     return MaterialPageRoute<void>(
       builder: (_) => FullCalendarScreen(
         now: DateTime.now(),
+        initialDate: arguments is String ? DateTime.tryParse(arguments) : null,
         repository: dependencies.calendarRepository,
         referenceRepository: dependencies.referenceDataRepository,
       ),
@@ -446,7 +453,7 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
     darkTheme: AppTheme.dark(seedColor: _seedColor),
     themeMode: _themeMode,
     navigatorKey: _router.navigatorKey,
-    navigatorObservers: [_voiceRoutes],
+    navigatorObservers: [_voiceRoutes, _dashboardRoutes],
     scaffoldMessengerKey: _snackbarService.messengerKey,
     home: Builder(
       builder: (context) => PopScope(
@@ -459,6 +466,12 @@ class _LeruaZakupAppState extends State<LeruaZakupApp>
             now: DateTime.now(),
             connectivityStatuses: _connectivityStatuses,
             onOpenCalendar: () => _openCalendar(context),
+            onOpenCalendarDate: (date) => _openCalendar(context, date),
+            routeObserver: _dashboardRoutes,
+            loadDashboard: (date) async => DashboardSummary.fromRows(
+              date,
+              await _calendarRepository.homeDashboardRows(date),
+            ),
             onOpenSettings: () => _openSettings(context),
             onOpenPurchase: () {
               final deps = _AppDependencies.of(context);

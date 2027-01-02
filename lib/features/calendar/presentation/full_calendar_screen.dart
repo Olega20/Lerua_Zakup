@@ -30,8 +30,10 @@ class FullCalendarScreen extends StatefulWidget {
     required this.now,
     required this.repository,
     this.referenceRepository,
+    this.initialDate,
   });
   final DateTime now;
+  final DateTime? initialDate;
   final CalendarRepository repository;
   final ReferenceDataRepository? referenceRepository;
   @override
@@ -49,10 +51,14 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   final Set<int> _selectedLineIds = <int>{};
   bool _editingLines = false;
   late final RestorableString _restoredSelectedDate = RestorableString(
-    widget.now.toIso8601String(),
+    (widget.initialDate ?? widget.now).toIso8601String(),
   );
   late final RestorableString _restoredVisibleMonth = RestorableString(
-    DateTime(widget.now.year, widget.now.month, 1).toIso8601String(),
+    DateTime(
+      (widget.initialDate ?? widget.now).year,
+      (widget.initialDate ?? widget.now).month,
+      1,
+    ).toIso8601String(),
   );
   late final RestorableBool _restoredShowMonth = RestorableBool(false);
 
@@ -77,8 +83,8 @@ class _FullCalendarScreenState extends State<FullCalendarScreen>
   @override
   void initState() {
     super.initState();
-    _selectedDate = CalendarDate.today(widget.now);
-    _visibleMonth = DateTime(widget.now.year, widget.now.month, 1);
+    _selectedDate = CalendarDate.dateOnly(widget.initialDate ?? widget.now);
+    _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month, 1);
     _operations = Future.value([]);
   }
 
