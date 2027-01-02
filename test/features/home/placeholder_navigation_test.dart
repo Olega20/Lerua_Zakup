@@ -157,42 +157,44 @@ void main() {
         ),
       );
       final mic = MockVoice();
-      await mic.start();
-      Future<void> wait() async {
-        for (var i = 0; i < 30; i++) {
+      await mic.start(
+        enable: () async {
+          await tester.tap(find.byType(VoiceButton));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Включить'));
+          await tester.pumpAndSettle();
+        },
+      );
+      Future<void> wait({int rounds = 8, bool Function()? until}) async {
+        for (var i = 0; i < rounds; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 35)),
           );
           await tester.pump(const Duration(milliseconds: 50));
+          if (until?.call() == true) return;
         }
       }
 
       await wait();
       const command = 'Новая закупка, склад 2 F, черри 3 пака, помидор 2 кг';
-      await mic.event('final', command, 1);
-      await wait();
-      expect(
-        find.byType(PurchaseHomeScreen),
-        findsNothing,
-        reason: 'opt-in required',
-      );
-      await tester.tap(find.byIcon(Icons.expand_more).first);
-      await tester.pumpAndSettle();
-      final toggle = find.byKey(const ValueKey('voice-data-entry-toggle'));
-      expect(toggle, findsOneWidget);
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(voice.dataEntryEnabled, isTrue);
-      // Collapse diagnostics before navigating to the actual editor.
-      await tester.tap(find.byIcon(Icons.expand_less).first);
-      await tester.pumpAndSettle();
-      await mic.event('partial_nav', command, 2);
+      // No extra mode or setting is selected: activating the microphone is enough.
+      await mic.event('partial_nav', command, 1);
       await wait();
       expect(find.byType(PurchaseHomeScreen), findsNothing);
-      await mic.event('final', command, 2);
+      final db = (await tester.runAsync(() => database.database))!;
+      expect(
+        (await tester.runAsync(() => db.query('business_operations')))!,
+        isEmpty,
+        reason: 'Unfinished speech cannot create even a local draft.',
+      );
+      await mic.event('final', command, 1);
+      await wait(
+        rounds: 30,
+        until: () => find.byType(PurchaseDraftScreen).evaluate().isNotEmpty,
+      );
       await wait();
       expect(find.byType(PurchaseDraftScreen), findsOneWidget);
-      final db = (await tester.runAsync(() => database.database))!;
+
       final operations = (await tester.runAsync(
         () => db.query('business_operations'),
       ))!;
@@ -206,17 +208,152 @@ void main() {
       };
       expect(byName['Помидоры черри']!['quantity'], 12);
       expect(byName['Помидор']!['quantity'], 2);
-      await mic.event('final', command, 2);
+      await mic.event('final', command, 1);
       await wait();
       expect(
         (await tester.runAsync(() => db.query('business_operations')))!,
         hasLength(1),
       );
+      Future<Map<String, Map<String, Object?>>> quantities() async {
+        final rows = (await tester.runAsync(
+          () => db.query('business_operation_lines'),
+        ))!;
+        return {
+          for (final row in rows) row['product_name_snapshot'] as String: row,
+        };
+      }
+
+      // Each independent final in the same live microphone session is
+      // accepted. No second setting, touch, or microphone restart is needed.
+      await tester.runAsync(() => mic.event('final', 'черри 4 пака', 2));
+      await tester.runAsync(() => mic.event('final', 'помидор 5 кг', 3));
+      await wait();
+      var after = await quantities();
+      expect(after['Помидоры черри']!['quantity'], 16);
+      expect(after['Помидоры черри']!['display_quantity'], 4);
+      expect(
+        after['Помидоры черри']!['custom_unit_id_snapshot'],
+        byName['Помидоры черри']!['custom_unit_id_snapshot'],
+      );
+      expect(after['Помидор']!['quantity'], 5);
+
+      await tester.runAsync(() => mic.event('final', 'помидор 5 кг', 4));
+      await wait();
+      expect(
+        await quantities(),
+        after,
+        reason: 'A new identical phrase replaces the amount, not adds it.',
+      );
+
+      await tester.runAsync(
+        () => mic.event('partial_nav', 'черри 99 паков', 5),
+      );
+      await tester.runAsync(() => mic.event('partial', 'черри 99 паков', 5));
+      await wait();
+      expect(
+        await quantities(),
+        after,
+        reason: 'Neither raw partial event may write a quantity.',
+      );
+
+      await tester.runAsync(() => mic.event('final', 'черри 6 паков', 5));
+      await wait();
+      after = await quantities();
+      expect(after['Помидоры черри']!['quantity'], 24);
+      expect(after['Помидор']!['quantity'], 5);
+      await tester.runAsync(() => mic.event('final', 'черри 99 паков', 5));
+      await wait();
+      expect(
+        await quantities(),
+        after,
+        reason: 'Replayed sequence is rejected.',
+      );
+      expect(
+        (await tester.runAsync(() => db.query('business_operations')))!,
+        hasLength(1),
+      );
+      expect(
+        (await tester.runAsync(() => db.query('business_operations')))!
+            .single['business_status'],
+        'draft',
+      );
+      await tester.tap(find.byIcon(Icons.mic_off));
+      await tester.pumpAndSettle();
+      expect(voice.enabled, isFalse);
+      await mic.event('final', 'черри 99 паков', 6);
+      await wait();
+      expect(
+        await quantities(),
+        after,
+        reason: 'Stopped microphone cannot write.',
+      );
+
       await voice.stop();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(database.close);
     },
   );
+  testWidgets('one microphone control and no mode switches on actual home', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      LeruaZakupApp(
+        appDatabase: _testAppDatabase(),
+        settingsRepository: _testRepository(),
+        calendarRepository: _EmptyCalendarRepository(),
+      ),
+    );
+    expect(find.byIcon(Icons.mic_none), findsOneWidget);
+    final mic = MockVoice();
+    await mic.start(
+      enable: () async {
+        await tester.tap(find.byType(VoiceButton));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Включить'));
+        await tester.pumpAndSettle();
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.mic_off), findsOneWidget);
+    expect(
+      find.byIcon(Icons.mic),
+      findsNothing,
+      reason: 'Home must not show a second active microphone control.',
+    );
+    expect(find.byIcon(Icons.mic_none), findsNothing);
+    await tester.tap(find.byIcon(Icons.expand_more).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('voice-data-entry-toggle')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('continuous-navigation-toggle')),
+      findsNothing,
+    );
+    await tester.tap(find.byIcon(Icons.mic_off));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.mic_none), findsOneWidget);
+    expect(voice.enabled, isFalse);
+
+    // Every explicit new microphone session has the same capabilities.
+    final previousSession = mic.id;
+    await mic.start(
+      enable: () async {
+        await tester.tap(find.byType(VoiceButton));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Включить'));
+        await tester.pumpAndSettle();
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(mic.id, isNot(previousSession));
+    expect(voice.dataEntryEnabled, isTrue);
+    expect(find.byIcon(Icons.mic_off), findsOneWidget);
+    expect(find.byIcon(Icons.mic), findsNothing);
+    await tester.tap(find.byIcon(Icons.mic_off));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.mic_none), findsOneWidget);
+    expect(voice.enabled, isFalse);
+  });
+
   testWidgets('cancel confirmation leaves microphone off', (tester) async {
     await tester.pumpWidget(
       LeruaZakupApp(

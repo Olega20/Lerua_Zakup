@@ -751,4 +751,34 @@ void main() {
       expect(voice.error, isNotEmpty);
     }
   });
+  testWidgets('unified initialization cannot activate after real background', (
+    tester,
+  ) async {
+    final mic = MockVoice();
+    await mic.start(unified: true, ready: false);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    expect(voice.enabled, isTrue); // Android audio permission dialog.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    expect(voice.enabled, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await mic.event('ready');
+    expect(voice.enabled, isFalse);
+    expect(voice.dataEntryEnabled, isFalse);
+  });
+  testWidgets(
+    'permission focus interruption resumes explicitly requested voice',
+    (tester) async {
+      final mic = MockVoice();
+      await mic.start(unified: true, ready: false);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      expect(voice.enabled, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await mic.event('ready');
+      expect(voice.enabled, isTrue);
+      expect(voice.dataEntryEnabled, isTrue);
+      await voice.stop();
+      expect(voice.enabled, isFalse);
+    },
+  );
 }

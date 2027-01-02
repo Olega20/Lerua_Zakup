@@ -8,6 +8,7 @@ import 'voice_data.dart';
 
 part 'warehouse_voice.dart';
 part 'continuous_voice.dart';
+part 'unified_voice.dart';
 
 enum Command {
   back,
@@ -96,13 +97,18 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
   final _elapsed = Stopwatch();
   Command? _last;
   bool enabled = false, ready = false;
+  // A normal session exposes one contextual voice control.
+  // Legacy modes remain reachable by regression tests only.
+  bool _unified = false;
   bool continuousNavigation = false;
   bool dataEntryEnabled = false, modeChanging = false;
   _DraftWorkflow? _workflow;
   Timer? _workflowTimer;
   bool _workflowScheduled = false, _dataBusy = false, _dataFeedback = false;
 
+  @visibleForTesting
   Future<void> setDataEntry(bool value) async {
+    if (_unified) return;
     if (!enabled || !ready || modeChanging || dataEntryEnabled == value) return;
     if (value && continuousNavigation) await setContinuousNavigation(false);
     if (!enabled || !ready || continuousNavigation || modeChanging) return;
@@ -321,7 +327,9 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     _continuousCommitWarehouse = false;
   }
 
+  @visibleForTesting
   Future<void> setContinuousNavigation(bool value) async {
+    if (_unified) return;
     if (!enabled || !ready || modeChanging || continuousNavigation == value)
       return;
     modeChanging = true;
@@ -519,7 +527,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
       : 'Конец слова → финал ≈ $lastLatencyMs мс'
             '${lastEndpointMs == null ? '' : ' · по PCM $lastEndpointMs мс · обработка/очередь $lastBacklogMs мс'}';
   String get report =>
-      'Леруа 86 · $stage · $signal · пик $maxPeak · partial $partialEvents · EOU $eouEvents · финалов $finals/$nativeFinals · устарело $staleFinals · повторы $replayedFinals · в очереди $_exactPending · данных принято $dataQueued, обработано $dataHandled, отказов $dataRejected · ${_dataFeedback ? 'Ввод данных' : result}${latencyLabel.isEmpty ? '' : ' · $latencyLabel'}';
+      'Леруа 87 · $stage · $signal · пик $maxPeak · partial $partialEvents · EOU $eouEvents · финалов $finals/$nativeFinals · устарело $staleFinals · повторы $replayedFinals · в очереди $_exactPending · данных принято $dataQueued, обработано $dataHandled, отказов $dataRejected · ${_dataFeedback ? 'Ввод данных' : result}${latencyLabel.isEmpty ? '' : ' · $latencyLabel'}';
   void update(String value) {
     stage = value;
     notifyListeners();
@@ -604,9 +612,11 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       // Cancel pending local actions even if focus is restored before a
       // previous asynchronous save returns.
-      if (dataEntryEnabled) {
-        // Draft entry is explicitly foreground-only. Unlike the legacy
-        // navigation mode, stop microphone capture when leaving the app.
+      if (dataEntryEnabled ||
+          (_unified && state != AppLifecycleState.inactive)) {
+        // A permission dialog can temporarily make the app inactive before
+        // initialization. A real background transition must cancel even then.
+        // Once ready, all unified capture is foreground-only.
         unawaited(stop().catchError((Object _) {}));
         return;
       }
@@ -619,9 +629,10 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> start() async {
+  Future<void> start({bool unified = true}) async {
     if (enabled) return;
     final id = ++_id;
+    _unified = unified;
     _resetContinuous();
     dataEntryEnabled = modeChanging = false;
     clearTrace();
@@ -648,7 +659,7 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     resetContext();
     _id++;
-    enabled = ready = false;
+    enabled = ready = _unified = false;
     _resetContinuous();
     dataEntryEnabled = modeChanging = false;
     clearTrace();
@@ -800,7 +811,14 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
         update('Фраза до возврата · повторите');
       case 'ready':
         stage = 'RU · запись включена';
+        if (_unified &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed) {
+          await stop();
+          return;
+        }
         ready = true;
+        dataEntryEnabled = _unified;
         _publishBias(_bias, boundary: true);
         _scheduleBias();
         notifyListeners();
@@ -919,7 +937,42 @@ class VoiceController extends ChangeNotifier with WidgetsBindingObserver {
                   (target) => _current(target) && target.widget.onData != null,
                 )
                 .firstOrNull;
-            if (target != null) _queueData(target, phrase);
+            if (target != null) {
+              _queueData(target, phrase);
+              return;
+            }
+          }
+          // Do not steal a compound workflow, incomplete warehouse selection,
+          // or item input. A casual menu command only runs on a menu, after
+          // the final utterance independently confirms one available section.
+          if (_unified &&
+              _workflow == null &&
+              !_dataBusy &&
+              _exactPending == 0) {
+            final current = _targets.toList().reversed.where(_current).toList();
+            if (!current.any(
+              (target) =>
+                  target.widget.onWords != null ||
+                  target.widget.warehouseRows != null ||
+                  target.widget.startCommand != null ||
+                  target.widget.onData != null,
+            )) {
+              final allowed = <Command>{
+                for (final target in current)
+                  for (final action in target.widget.actions.entries)
+                    if (action.value != null) action.key,
+              };
+              final section = parseUnifiedMenuCommand(phrase, allowed);
+              if (section != null) {
+                for (final target in current) {
+                  if (target.run(section)) {
+                    result = 'Принято';
+                    notifyListeners();
+                    return;
+                  }
+                }
+              }
+            }
           }
           return;
         }
@@ -1065,20 +1118,18 @@ class VoiceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: voice,
-    builder: (context, _) => IconButton(
-      tooltip: voice.enabled
-          ? 'Выключить микрофон'
-          : 'Включить голосовые команды',
-      onPressed: voice.enabled
-          ? voice.stop
-          : () async {
+    builder: (context, _) => voice.enabled
+        ? const SizedBox(width: 48, height: 48)
+        : IconButton(
+            tooltip: 'Включить голосовое управление',
+            onPressed: () async {
               final start = await showDialog<bool>(
                 context: context,
                 builder: (dialog) => AlertDialog(
                   title: const Text('Включить микрофон?'),
                   content: const SingleChildScrollView(
                     child: Text(
-                      'Распознавание работает на телефоне, даже когда приложение свёрнуто. Звук не сохраняется. Для команды откройте приложение и повторите фразу. Выключить микрофон можно здесь или в уведомлении.',
+                      'Распознавание работает на телефоне. Говорите команды и данные подряд. Аудио не сохраняется. Микрофон отключается при выходе из приложения.',
                     ),
                   ),
                   actions: [
@@ -1095,8 +1146,8 @@ class VoiceButton extends StatelessWidget {
               );
               if (start == true && context.mounted) await voice.start();
             },
-      icon: Icon(voice.enabled ? Icons.mic : Icons.mic_none),
-    ),
+            icon: const Icon(Icons.mic_none),
+          ),
   );
 }
 
@@ -1123,30 +1174,6 @@ class _VoiceBannerState extends State<VoiceBanner> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (voice.enabled && expanded)
-                    SwitchListTile(
-                      key: const ValueKey('continuous-navigation-toggle'),
-                      title: const Text('Непрерывная навигация (тест)'),
-                      subtitle: const Text(
-                        'Только команды перехода внутри речи. Выключена при запуске.',
-                      ),
-                      value: voice.continuousNavigation,
-                      onChanged: voice.ready && !voice.modeChanging
-                          ? voice.setContinuousNavigation
-                          : null,
-                    ),
-                  if (voice.enabled && expanded)
-                    SwitchListTile(
-                      key: const ValueKey('voice-data-entry-toggle'),
-                      title: const Text('Голосовой ввод данных (тест)'),
-                      subtitle: const Text(
-                        'Диктуйте фразы подряд. Только локальный черновик, после полной фразы.',
-                      ),
-                      value: voice.dataEntryEnabled,
-                      onChanged: voice.ready && !voice.modeChanging
-                          ? voice.setDataEntry
-                          : null,
-                    ),
                   Row(
                     children: [
                       const SizedBox(width: 12),
@@ -1154,10 +1181,6 @@ class _VoiceBannerState extends State<VoiceBanner> {
                         child: Text(
                           voice.error ??
                               [
-                                if (voice.dataEntryEnabled)
-                                  'Ввод данных · тест',
-                                if (voice.continuousNavigation)
-                                  'Непрерывно · тест',
                                 if (expanded || voice.phrase.isEmpty)
                                   voice.stage,
                                 if (expanded && voice.signal.isNotEmpty)

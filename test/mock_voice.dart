@@ -10,6 +10,7 @@ class MockVoice {
   int id = -1, revision = 0;
   final bias = <String>[];
   Future<void> start({
+    bool unified = false,
     bool ready = true,
     bool play = true,
     Future<void> Function()? enable,
@@ -35,7 +36,7 @@ class MockVoice {
       await voice.stop();
       messenger.setMockMethodCallHandler(VoiceController.channel, null);
     });
-    await (enable ?? voice.start)();
+    await (enable ?? () => voice.start(unified: unified))();
     if (ready) await event('ready');
   }
 

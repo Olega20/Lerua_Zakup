@@ -431,29 +431,27 @@ void main() {
     expect(next, 0);
     expect(finish, 0);
   });
-  testWidgets('expanded banner exposes the default-off experimental toggle', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (_, child) => VoiceBanner(child: child!),
-        home: const Scaffold(body: Text('fixture')),
-      ),
-    );
-    final mic = MockVoice();
-    await mic.start();
-    await tester.pump();
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is Icon && w.semanticLabel == 'Показать диагностику',
-      ),
-    );
-    await tester.pumpAndSettle();
-    final f = find.byKey(const ValueKey('continuous-navigation-toggle'));
-    expect(tester.widget<SwitchListTile>(f).value, isFalse);
-    await tester.tap(f);
-    await tester.pumpAndSettle();
-    expect(voice.continuousNavigation, isTrue);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'unified user voice starts once and exposes diagnostics not modes',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (_, child) => VoiceBanner(child: child!),
+          home: const Scaffold(body: Text('fixture')),
+        ),
+      );
+      final mic = MockVoice();
+      await mic.start(enable: () => voice.start());
+      await tester.pump();
+      expect(voice.dataEntryEnabled, isTrue);
+      expect(voice.continuousNavigation, isFalse);
+      await tester.tap(find.byIcon(Icons.expand_more));
+      await tester.pumpAndSettle();
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.byIcon(Icons.copy), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await voice.stop();
+      expect(voice.dataEntryEnabled, isFalse);
+    },
+  );
 }

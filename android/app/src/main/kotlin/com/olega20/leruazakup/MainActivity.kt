@@ -61,7 +61,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onStop() {
-        voice?.cancelPrompt()
+        // Foreground-only capture; also stop while the model is loading.
+        voice?.stop()
         super.onStop()
     }
 
