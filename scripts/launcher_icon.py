@@ -13,8 +13,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / 'android/app/src/main/res'
-ART = ROOT / 'docs/branding/lerua_lz_green_approved.png'
-EXPECTED_SHA = 'd9f9243d618711c2d1c4da9c126f1666d5d9e0866bacb8de124876f10c1b988c'
+ART = ROOT / 'docs/branding/lerua_lz_navy_approved.png'
+EXPECTED_SHA = 'bd597333156c111a20b3277252b0f4c0b2e34da73e7cdcea9b65667b6e78d373'
 DENSITIES = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
 S = Image.Resampling.LANCZOS
 
@@ -59,7 +59,7 @@ def images(source):
         layer = round(108 * scale)
         # The artwork's visible monogram lies well inside the 66dp protected
         # zone. 80dp source area preserves its scale while extending only its
-        # dark-green edges into the 108dp adaptive layer's parallax margins.
+        # dark-navy edges into the 108dp adaptive layer's parallax margins.
         adaptive = extend_edges(source.resize((artwork, artwork), S), layer)
         yield RES / f'drawable-{name}/ic_launcher_foreground.png', adaptive
 
